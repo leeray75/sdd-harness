@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Gallery } from './Gallery';
+import { ProjectsScreen } from './projects/ProjectsScreen';
+import { NavRail } from './shell/NavRail';
 import { TitleBar } from './TitleBar';
+import './shell/Shell.css';
 
 export function App() {
   // Main appends #gallery to the URL only under `pnpm dev` or with HARNESS_GALLERY=1.
@@ -31,16 +34,16 @@ export function App() {
     );
   }
 
+  // The shell: the title bar, then the left rail and the active screen. Projects is the home page (D46).
   return (
     <>
       <TitleBar />
-      <main>
-        <h1>SDD Harness</h1>
-        <p>Empty shell. No screens yet.</p>
-        <p>
-          Version <span data-testid="app-version">{version}</span>
-        </p>
-      </main>
+      <div className="app-shell">
+        <NavRail version={version} />
+        <main className="app-main">
+          <ProjectsScreen />
+        </main>
+      </div>
     </>
   );
 }

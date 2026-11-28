@@ -1,0 +1,57 @@
+/* Native dialogs for rename and remove (design-notes §6, forms). Every value is a token from styles/tokens.css. */
+
+.dialog {
+  box-sizing: border-box;
+  width: min(420px, 90vw);
+  padding: var(--space-24);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-panel);
+}
+
+.dialog::backdrop {
+  background: color-mix(in srgb, var(--bg-titlebar) 70%, transparent);
+}
+
+.dialog__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.dialog__title {
+  margin: 0;
+  font-size: var(--size-section-title);
+  font-weight: var(--weight-semibold);
+  line-height: 1.4;
+}
+
+.dialog__label {
+  font-size: var(--size-meta);
+  color: var(--text-muted);
+}
+
+.dialog__input {
+  box-sizing: border-box;
+  height: var(--height-input);
+  padding: 0 var(--space-12);
+  background: var(--bg-app);
+  color: var(--text-primary);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-control);
+  font-family: var(--font-ui);
+  font-size: var(--size-control);
+}
+
+.dialog__alert {
+  margin: 0;
+  font-size: var(--size-meta);
+  color: var(--red-text);
+}
+
+.dialog__actions {
+  display: flex;
+  gap: var(--space-8);
+  justify-content: flex-end;
+}

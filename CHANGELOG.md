@@ -6,6 +6,11 @@ All notable changes to SDD Harness are recorded here. The format follows [Keep a
 
 ### Added
 
+- **Projects screen** (`p4-projects-screen`, D46): the Projects screen is the home page, with a left rail (Workspace, Builds and Models are shown disabled until their phases). Each project is a card with its environment, location, a six-segment stage bar, its state in words and one action. A side panel lists Needs you, Running and Shipped this week across the projects.
+  - The overview is built in main through each project's environment and pushed to the screen when a spec watcher refreshes, a connection changes or an action runs; nothing polls, and an unreachable project is never scanned. The shared model in `src/shared/project-overview.ts` derives every card text and panel item.
+  - Reconnect, Rename and Remove work from the card (Remove asks first, and the folder stays). They are gesture-checked project actions, not human-only actions. The other actions are shown disabled, each with its reason.
+  - An unreachable project shows the red state, its Reconnect button and no Needs you or Running items. An empty store shows "No projects yet".
+  - `HARNESS_USER_DATA` (an absolute path, unpackaged only) sets the app-data folder for end-to-end runs, which seed the store through it.
 - **Project checks** (`p4-project-checks`, D45): `runProjectChecks(env, root)` in `src/main/projects/checks.ts` computes the five checks the add wizard shows (git repository, code host, tracker, test command and earlier specs) through the project's environment. The result type and the helpers are in `src/shared/project-checks.ts`.
   - The code host is named from the origin remote, and only the host is kept: no user, token or URL reaches a result. The git part gains `originUrl` on every backend.
   - The tracker is inferred from the spec tickets and the host, and it is never connected. No check starts a program other than git, reads the network or signs in.

@@ -1,0 +1,90 @@
+/* The project card (design-notes §6, cards). Every value is a token from styles/tokens.css. */
+
+.project-card {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-width: 0;
+  padding: var(--space-16);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+}
+
+/* The border and background follow the status when something needs attention (design-notes §6). */
+.project-card--amber {
+  background: var(--amber-panel);
+  border-color: var(--amber-panel-border);
+}
+
+.project-card--red {
+  background: var(--red-panel);
+  border-color: var(--red-panel-border);
+}
+
+.project-card--running {
+  background: var(--accent-active-card-alt);
+  border-color: var(--accent);
+}
+
+.project-card__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  justify-content: space-between;
+}
+
+.project-card__name {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--size-section-title);
+  font-weight: var(--weight-semibold);
+  line-height: 1.3;
+}
+
+.project-card__location {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--size-label);
+  color: var(--text-muted);
+}
+
+.project-card__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  justify-content: space-between;
+}
+
+.project-card__state {
+  font-size: var(--size-control);
+  line-height: 1.4;
+}
+
+.project-card__state--red {
+  color: var(--red-text);
+}
+
+.project-card__state--amber {
+  color: var(--amber-text);
+}
+
+.project-card__state--running {
+  color: var(--accent-soft-text);
+}
+
+.project-card__state--neutral {
+  color: var(--text-muted);
+}
+
+.project-card__alert {
+  margin: 0;
+  font-size: var(--size-meta);
+  color: var(--red-text);
+}

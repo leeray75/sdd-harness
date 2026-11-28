@@ -64,8 +64,11 @@ export interface ProjectRegistryDeps {
   devProject?: Project;
   /** Makes a project's environment from its descriptor (environmentFor in the app, D41, D42, D43). */
   environmentFor: (descriptor: EnvironmentDescriptor) => EnvironmentResult;
-  /** Starts the spec-lock watcher for one root in an environment (createSpecLockWatcher in the app). */
-  startLock: (env: Environment, root: string) => SpecLockWatcher;
+  /**
+   * Starts the spec-lock watcher for one root in an environment (createSpecLockWatcher in the app). The
+   * callback is called after each completed refresh of that watcher (p4-projects-screen).
+   */
+  startLock: (env: Environment, root: string, onRefresh: () => void) => SpecLockWatcher;
   /** Builds a project's spec handlers from its root, rules and environment. */
   makeSpecHandlers: (input: ProjectHandlersInput) => SpecHandlers;
   /** Builds a project's ship handlers from its root, rules, environment and commit format. */
@@ -83,6 +86,13 @@ export interface ProjectRegistry {
   addProject(input: AddProjectInput): Promise<ProjectResult>;
   /** Closes the project's watcher, then drops it from the store. The folder is never touched. */
   removeProject(id: string): Promise<ProjectResult>;
+  /** Renames a stored project through the store. The dev project and an unknown id get the store's refusal. */
+  renameProject(id: string, name: string): Promise<ProjectResult>;
+  /**
+   * Calls the listener with the project id after each completed spec-lock refresh of that project's watcher
+   * (p4-projects-screen). Returns the function that stops it.
+   */
+  onSpecsRefresh(listener: (projectId: string) => void): () => void;
   /** The options a build controller takes for a project: its root and round limit (G3). Null when unreachable. */
   buildOptionsFor(id: string): { root: string; roundLimit: RoundLimit } | null;
   /** The project's environment (D41), or null for an unknown or unreachable project. */
@@ -145,6 +155,18 @@ export function createProjectRegistry(deps: ProjectRegistryDeps): ProjectRegistr
   const { store, startLock } = deps;
   const entries = new Map<string, Entry>();
   const stateListeners = new Set<(event: ProjectStateEvent) => void>();
+  const refreshListeners = new Set<(projectId: string) => void>();
+
+  /** Tells the refresh listeners that a project's spec lock was refreshed. A failing listener is contained. */
+  function announceRefresh(projectId: string): void {
+    for (const listener of [...refreshListeners]) {
+      try {
+        listener(projectId);
+      } catch {
+        // A failing listener must not stop the others.
+      }
+    }
+  }
 
   if (deps.devProject !== undefined && deps.devProject.id !== DEV_PROJECT_ID) {
     throw new Error('the dev project must have the id dev');
@@ -189,7 +211,8 @@ export function createProjectRegistry(deps: ProjectRegistryDeps): ProjectRegistr
       refreshOnce(entry.watcher);
       return;
     }
-    const watcher = startLock(entry.env, entry.project.root);
+    const projectId = entry.project.id;
+    const watcher = startLock(entry.env, entry.project.root, () => announceRefresh(projectId));
     const handlers = build(entry.project, entry.env, watcher);
     entry.watcher = watcher;
     entry.spec = handlers.spec;
@@ -356,6 +379,22 @@ export function createProjectRegistry(deps: ProjectRegistryDeps): ProjectRegistr
       return removed;
     },
 
+    async renameProject(id, name) {
+      // The store refuses the dev project and an unknown id with its own reason (it is not stored).
+      const renamed = await store.rename(id, name);
+      if (!renamed.ok) return renamed;
+      const entry = entries.get(id);
+      if (entry !== undefined && id !== DEV_PROJECT_ID) entry.project = renamed.project;
+      return renamed;
+    },
+
+    onSpecsRefresh(listener) {
+      refreshListeners.add(listener);
+      return () => {
+        refreshListeners.delete(listener);
+      };
+    },
+
     buildOptionsFor(id) {
       const entry = live(id);
       if (entry === undefined || entry.env === null || entry.state !== 'connected') return null;
@@ -409,6 +448,7 @@ export function createProjectRegistry(deps: ProjectRegistryDeps): ProjectRegistr
       }
       entries.clear();
       stateListeners.clear();
+      refreshListeners.clear();
     },
   };
 }

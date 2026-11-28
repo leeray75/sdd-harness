@@ -188,3 +188,55 @@ describe('createSpecLockWatcher (AC3)', () => {
     expect((await watcher.refresh()).approval).toBe('approved');
   });
 });
+
+describe('onRefresh (p4-projects-screen, AC3)', () => {
+  it('is called after each completed refresh, even when the value did not change', async () => {
+    await seedApprovedFeature();
+    const onRefresh = vi.fn();
+    const onChange = vi.fn<(value: SpecLockValue) => void>();
+    const watcher = createSpecLockWatcher({
+      env: localEnvironment(),
+      root,
+      debounceMs: 50,
+      onChange,
+      onRefresh,
+    });
+    watchers.push(watcher);
+    await watcher.refresh();
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+    await watcher.refresh();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onRefresh).toHaveBeenCalledTimes(2);
+  });
+
+  it('is not called after close(), even for a refresh that was queued before it', async () => {
+    await seedApprovedFeature();
+    const onRefresh = vi.fn();
+    const watcher = createSpecLockWatcher({
+      env: localEnvironment(),
+      root,
+      debounceMs: 50,
+      onChange: () => undefined,
+      onRefresh,
+    });
+    const pending = watcher.refresh();
+    watcher.close();
+    await pending;
+    expect(onRefresh).not.toHaveBeenCalled();
+  });
+
+  it('a throwing onRefresh does not stop the watcher from returning values', async () => {
+    await seedApprovedFeature();
+    const watcher = createSpecLockWatcher({
+      env: localEnvironment(),
+      root,
+      onChange: () => undefined,
+      onRefresh: () => {
+        throw new Error('refresh listener failed');
+      },
+    });
+    watchers.push(watcher);
+    expect((await watcher.refresh()).approval).toBe('approved');
+    expect(watcher.current().approval).toBe('approved');
+  });
+});

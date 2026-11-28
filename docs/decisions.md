@@ -627,3 +627,22 @@ Format: **Decision** · **Outcome** · **Why** · **Date**.
   - storing the last result in the project store: it would go stale with every change in the folder.
 - **Not in this decision:** IPC and the UI (the projects screen and the add wizard), connecting a tracker, sign-in, running the test command, reconnecting an unreachable environment, and any change to the command detector or the spec scanner.
 - **Date:** 2026-11-27
+
+## D46 · Projects screen: the overview model, push not poll, two IPC calls, and gesture-checked project actions
+
+- **Outcome:** the Projects screen (`p4-projects-screen`) is the app's home page: the left rail, the cards and the Needs you, Running and Shipped this week panel, as in `design/screens/Projects.dc.html`.
+  - **The overview model** (`src/shared/project-overview.ts`, no Node, Electron or DOM import) holds each project's facts: its environment kind, location, connection state, open features with their stage and round, and the features shipped in the last 7 days. Pure functions derive the card's state text and its one action, the stage bar, Needs you, Running, Shipped this week, the filters and the guard. The derived texts never contain a node id; the feature slug is the only value inserted.
+  - **Main builds the overview through each environment** (`src/main/projects/overview.ts`, D41). A project is recomputed only when its spec watcher refreshes, when its connection state changes, or after an action on it; each finished recompute pushes one `projects-changed` event. Nothing polls. An unreachable project, or one with no environment, is never scanned, and its last facts stay.
+  - **Freshness limit.** A project's watcher watches `docs/specs/` and the locked feature's folder (D36). A change inside another feature's folder, such as a PLAN.md status, shows at that project's next refresh, state change or action. Nothing polls to hide this.
+  - **Two IPC calls.** `harness:projects-list` is read-only. `harness:project-action` takes `{ action: 'rename' | 'remove' | 'reconnect', project }`, with `name` for rename. Both check the sender as the human-only channel does. The action passes the guard (exact keys, a plain object, a project id, a name of at most 200 characters), then the gesture check, then the registry. Each call writes one log line with a fixed reason and never the name (`src/main/projects/actions.ts`).
+  - **Gesture-checked, not human-only.** Reconnect, Rename and Remove need a real click or key press in the app window, as D33 does, but they are not human-only actions (D3). They approve, decide and change nothing that the workflow gates on. No agent tool can call them, and the human-only channel is unchanged.
+  - **The other actions are shown disabled, with their reason.** Approve spec, Approve spec again, Decide, Review result, Watch build, Start build, Continue planning and New feature each open in the workspace (phase 5) or the build view (phase 7). Add project waits for the wizard (row 8). Rules editing and `change-rules` also wait for the wizard.
+  - **Shipped this week includes the cached shipped features of an unreachable project,** because shipped is history and its facts stay cached. Needs you and Running leave unreachable projects out.
+  - **The watcher's refresh callback.** `createSpecLockWatcher` takes `onRefresh`, called after each completed refresh and never after `close()`. The registry passes it on as `onSpecsRefresh`, and `renameProject` renames through the store.
+  - **`HARNESS_USER_DATA`.** An absolute path, read only when the app is unpackaged, sets the user-data folder before any store loads. The e2e suite seeds its own `projects.json` with it. A packaged app ignores it.
+- **Alternatives not taken:**
+  - polling the projects on a timer: it would scan unreachable projects and read every folder at each interval;
+  - making the project actions human-only: they approve, decide and change nothing gated, so they need the gesture check only, and the human-only channel's registry is for the gated actions;
+  - leaving unreachable projects out of Shipped this week: shipped is history, and its facts are already cached.
+- **Not in this decision:** running the project checks from the screen (the wizard shows them, row 8), rules editing and the `change-rules` handler (row 8), the Add project wizard (row 8), read-only sessions (phase 5), the Workspace, Builds and Models screens (phases 5 to 8), and feature titles (the card shows the slug).
+- **Date:** 2026-11-28

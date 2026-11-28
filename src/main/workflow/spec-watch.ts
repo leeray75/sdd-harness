@@ -26,6 +26,11 @@ export interface SpecLockWatcherOptions {
   debounceMs?: number;
   /** Called with the new value when it differs from the last one. */
   onChange: (value: SpecLockValue) => void;
+  /**
+   * Called after every completed refresh, even when the value did not change (p4-projects-screen). Never
+   * after close(). A throw from it is contained.
+   */
+  onRefresh?: () => void;
 }
 
 export interface SpecLockWatcher {
@@ -47,7 +52,7 @@ async function isRealDir(env: Environment, path: string): Promise<boolean> {
 }
 
 export function createSpecLockWatcher(options: SpecLockWatcherOptions): SpecLockWatcher {
-  const { env, root, onChange } = options;
+  const { env, root, onChange, onRefresh } = options;
   const debounceMs = options.debounceMs ?? 150;
 
   let value: SpecLockValue = { feature: null, approval: 'unchecked' };
@@ -128,6 +133,13 @@ export function createSpecLockWatcher(options: SpecLockWatcherOptions): SpecLock
         onChange({ ...next });
       } catch {
         // A failing listener must not stop the watcher.
+      }
+    }
+    if (!closed && onRefresh !== undefined) {
+      try {
+        onRefresh();
+      } catch {
+        // A failing refresh listener must not stop the watcher.
       }
     }
     return { ...next };
