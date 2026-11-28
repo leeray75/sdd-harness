@@ -101,6 +101,8 @@ interface FakeWatcher {
   close: ReturnType<typeof vi.fn>;
   refresh: ReturnType<typeof vi.fn>;
   current: ReturnType<typeof vi.fn>;
+  /** The refresh callback the registry passed to startLock (p4-projects-screen). */
+  onRefresh: () => void;
 }
 
 let base: string;
@@ -163,13 +165,14 @@ async function makeRegistry(
   } = {},
 ) {
   const watchers: FakeWatcher[] = [];
-  const startLock = vi.fn((_env: Environment, root: string) => {
+  const startLock = vi.fn((_env: Environment, root: string, onRefresh: () => void) => {
     const value: SpecLockValue = { feature: null, approval: 'unchecked' };
     const watcher: FakeWatcher = {
       root,
       close: vi.fn(),
       refresh: vi.fn(async () => value),
       current: vi.fn(() => value),
+      onRefresh,
     };
     watchers.push(watcher);
     return watcher as unknown as SpecLockWatcher;
@@ -476,7 +479,7 @@ describe('environments (AC8, D41)', () => {
     const env = registry.environmentOf(added.project.id);
     expect(env).toBe(localEnvironment());
     expect(registry.environmentOf('no-such-project')).toBeNull();
-    expect(startLock).toHaveBeenCalledWith(env, projA);
+    expect(startLock).toHaveBeenCalledWith(env, projA, expect.any(Function));
   });
 
   it('refuses a project whose environment cannot be made, through handlerFor, with no watcher', async () => {
@@ -529,7 +532,7 @@ describe('WSL projects through the registry (AC8, D42)', () => {
     expect(made).toEqual([WSL]);
     const env = registry.environmentOf(added.project.id);
     expect(env?.path).toBe(posix);
-    expect(startLock).toHaveBeenCalledWith(env, '/home/u/project');
+    expect(startLock).toHaveBeenCalledWith(env, '/home/u/project', expect.any(Function));
   });
 
   it('refuses a WSL project off Windows with the fixed reason, and stores nothing', async () => {
@@ -622,7 +625,7 @@ describe('connections: unreachable projects, reconnect and the state (AC11, D43)
     if (!added.ok) return;
     expect(registry.stateOf(added.project.id)).toBe('connected');
     expect(registry.environmentOf(added.project.id)).not.toBeNull();
-    expect(startLock).toHaveBeenCalledWith(expect.anything(), '/srv/app');
+    expect(startLock).toHaveBeenCalledWith(expect.anything(), '/srv/app', expect.any(Function));
   });
 
   it('an SSH add to a server that cannot be reached is refused with its reason, and stores nothing', async () => {
@@ -690,7 +693,7 @@ describe('connections: unreachable projects, reconnect and the state (AC11, D43)
     transport.script.connectFailure = undefined;
     expect(await registry.reconnect(id)).toEqual({ ok: true });
     expect(registry.stateOf(id)).toBe('connected');
-    expect(startLock).toHaveBeenCalledWith(expect.anything(), '/srv/app');
+    expect(startLock).toHaveBeenCalledWith(expect.anything(), '/srv/app', expect.any(Function));
     expect(registry.environmentOf(id)).not.toBeNull();
   });
 
@@ -731,7 +734,7 @@ describe('connections: unreachable projects, reconnect and the state (AC11, D43)
     known = true;
     expect(await registry.reconnect(id)).toEqual({ ok: true });
     expect(registry.stateOf(id)).toBe('connected');
-    expect(startLock).toHaveBeenCalledWith(expect.anything(), '/srv/app');
+    expect(startLock).toHaveBeenCalledWith(expect.anything(), '/srv/app', expect.any(Function));
 
     // An unreachable, never-made project is removable too.
     const removed = await registry.removeProject(id);
@@ -824,7 +827,11 @@ describe('connections: unreachable projects, reconnect and the state (AC11, D43)
     transport.script.share = undefined;
     expect(await registry.reconnect(id)).toEqual({ ok: true });
     expect(registry.stateOf(id)).toBe('connected');
-    expect(startLock).toHaveBeenCalledWith(expect.anything(), '/home/u/project');
+    expect(startLock).toHaveBeenCalledWith(
+      expect.anything(),
+      '/home/u/project',
+      expect.any(Function),
+    );
   });
 });
 
@@ -861,7 +868,7 @@ describe('dev container projects through the registry (AC9, D44)', () => {
     expect(added.ok).toBe(true);
     if (!added.ok) return;
     expect(registry.stateOf(added.project.id)).toBe('connected');
-    expect(startLock).toHaveBeenCalledWith(expect.anything(), '/work');
+    expect(startLock).toHaveBeenCalledWith(expect.anything(), '/work', expect.any(Function));
   });
 
   it('an add to a container that cannot be reached is refused with the store root reason, and stores nothing', async () => {
@@ -896,7 +903,7 @@ describe('dev container projects through the registry (AC9, D44)', () => {
     docker.script.startFails = false;
     expect(await registry.reconnect(id)).toEqual({ ok: true });
     expect(registry.stateOf(id)).toBe('connected');
-    expect(startLock).toHaveBeenCalledWith(expect.anything(), '/work');
+    expect(startLock).toHaveBeenCalledWith(expect.anything(), '/work', expect.any(Function));
     expect(docker.containers[0]?.running).toBe(true);
   });
 
@@ -908,5 +915,89 @@ describe('dev container projects through the registry (AC9, D44)', () => {
     expect(registry.stateOf(id)).toBe('unreachable');
     expect((await registry.removeProject(id)).ok).toBe(true);
     expect(registry.projects()).toEqual([]);
+  });
+});
+
+describe('spec refreshes and renaming (AC3, p4-projects-screen)', () => {
+  it('reports the project id to each onSpecsRefresh listener when its watcher refreshes', async () => {
+    const { registry, watchers } = await makeRegistry();
+    const added = await registry.addProject({ name: 'A', environment: LOCAL, root: projA });
+    if (!added.ok) throw new Error('add failed');
+    const seen: string[] = [];
+    const stop = registry.onSpecsRefresh((projectId) => seen.push(projectId));
+    watchers[0]?.onRefresh();
+    expect(seen).toEqual([added.project.id]);
+    stop();
+    watchers[0]?.onRefresh();
+    expect(seen).toEqual([added.project.id]);
+  });
+
+  it('keeps the other listeners when one throws, and close() stops them all', async () => {
+    const { registry, watchers } = await makeRegistry();
+    const added = await registry.addProject({ name: 'A', environment: LOCAL, root: projA });
+    if (!added.ok) throw new Error('add failed');
+    const later = vi.fn();
+    registry.onSpecsRefresh(() => {
+      throw new Error('listener failed');
+    });
+    registry.onSpecsRefresh(later);
+    expect(() => watchers[0]?.onRefresh()).not.toThrow();
+    expect(later).toHaveBeenCalledWith(added.project.id);
+    registry.close();
+    later.mockClear();
+    watchers[0]?.onRefresh();
+    expect(later).not.toHaveBeenCalled();
+  });
+
+  it('renames a stored project through the store and returns the renamed project', async () => {
+    const { registry } = await makeRegistry();
+    const added = await registry.addProject({ name: 'A', environment: LOCAL, root: projA });
+    if (!added.ok) throw new Error('add failed');
+    const renamed = await registry.renameProject(added.project.id, '  Renamed  ');
+    expect(renamed.ok).toBe(true);
+    if (!renamed.ok) return;
+    expect(renamed.project.name).toBe('Renamed');
+    expect(registry.projects()[0]?.name).toBe('Renamed');
+    const reloaded = createProjectStore({
+      filePath: storePath,
+      newId: () => randomUUID(),
+      now: () => NOW,
+      platform: 'linux',
+      logger,
+    });
+    await reloaded.load();
+    expect(reloaded.get(added.project.id)?.name).toBe('Renamed');
+  });
+
+  it('refuses an unknown id and the dev project with the store reason, and changes nothing', async () => {
+    const { registry } = await makeRegistry({
+      devProject: {
+        id: 'dev',
+        name: 'dev',
+        environment: LOCAL,
+        root: projB,
+        rules: { roundLimit: 3, modelPolicy: 'defaults', commitFormat: '{ticket}: {summary}' },
+      },
+    });
+    expect(await registry.renameProject(UNKNOWN, 'X')).toEqual({
+      ok: false,
+      reason: STORE_REASONS.noProject,
+    });
+    expect(await registry.renameProject('dev', 'X')).toEqual({
+      ok: false,
+      reason: STORE_REASONS.noProject,
+    });
+    expect(registry.projects().map((project) => project.name)).toEqual(['dev']);
+  });
+
+  it('refuses a name that is empty or has a line break, with the store reason', async () => {
+    const { registry } = await makeRegistry();
+    const added = await registry.addProject({ name: 'A', environment: LOCAL, root: projA });
+    if (!added.ok) throw new Error('add failed');
+    expect(await registry.renameProject(added.project.id, '   ')).toEqual({
+      ok: false,
+      reason: STORE_REASONS.name,
+    });
+    expect(registry.projects()[0]?.name).toBe('A');
   });
 });

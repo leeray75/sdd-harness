@@ -1,6 +1,6 @@
 import { app, BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron';
 import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { EVENT_CHANNELS, IPC_CHANNELS } from '../shared/bridge';
 import { DEV_PROJECT_ID } from '../shared/human-actions';
@@ -8,11 +8,13 @@ import { DEFAULT_RULES } from '../shared/project-rules';
 import { tokens } from '../shared/tokens';
 import { startAgentHost, type LiveSupplier } from './agent/host';
 import { environmentFor } from './env';
-import { createHumanActionChannel } from './human/channel';
+import { createHumanActionChannel, type HumanActionSender } from './human/channel';
 import { createGestureTracker } from './human/gesture';
 import { createShipHandlers } from './human/ship-handlers';
 import { createSpecHandlers } from './human/spec-handlers';
 import { log } from './log';
+import { createProjectActions, type ProjectActions } from './projects/actions';
+import { createProjectsOverview } from './projects/overview';
 import { createProjectRegistry } from './projects/registry';
 import { createProjectStore, type Project } from './projects/store';
 import { createServerStore, SERVERS_FILE_NAME } from './projects/servers';
@@ -27,7 +29,20 @@ import { readSecretFromPipe } from './secrets/pipe';
 import { applyNavigationGuards, isTrustedSender } from './security';
 import { specStateOf } from './policy/context';
 import type { BuildController } from './workflow/build-loop';
+import { scanSpecFoldersWithLock } from './workflow/spec-lock';
 import { createSpecLockWatcher, type SpecLockWatcher } from './workflow/spec-watch';
+
+/**
+ * The app-data folder for an unpackaged run (p4-projects-screen, D46). HARNESS_USER_DATA, when it is an absolute
+ * path, replaces the default before any store loads; the e2e suite seeds its own store this way. Otherwise it is
+ * ignored, and a packaged app always ignores it.
+ */
+function applyUserDataOverride(): void {
+  const value = process.env['HARNESS_USER_DATA'];
+  if (app.isPackaged || value === undefined || !isAbsolute(value)) return;
+  app.setPath('userData', value);
+}
+applyUserDataOverride();
 
 // electron-vite sets ELECTRON_RENDERER_URL only under `electron-vite dev`.
 // Otherwise the app loads the built page from disk.
@@ -61,6 +76,24 @@ const humanActions = createHumanActionChannel({
   tracker: gestureTracker,
   logger: log,
 });
+
+/** The sender check the project channel and the human-only channel share (the app's own window and page). */
+function senderOf(sender: HumanActionSender): boolean {
+  return isTrustedSender({
+    senderId: sender.senderId,
+    expectedId: mainWindow?.webContents.id,
+    frameUrl: sender.frameUrl,
+    appUrl,
+  });
+}
+
+/** The Projects screen's action channel (p4-projects-screen, D46). Set up with the registry; a call before that is refused. */
+let projectActions: ProjectActions | null = null;
+
+function projectActionsOrThrow(): ProjectActions {
+  if (projectActions === null) throw new Error('the projects are not set up yet');
+  return projectActions;
+}
 
 // macOS keeps its native traffic lights, drawn inside the 40px title bar.
 // Windows and Linux get a frameless window and draw their own caption buttons.
@@ -170,6 +203,21 @@ function registerIpcHandlers(): void {
       raw,
     );
   });
+
+  // The Projects screen (D46): the read-only list, and the project action. Each checks the sender itself.
+  ipcMain.handle(IPC_CHANNELS.projectsList, (event: IpcMainInvokeEvent) => {
+    return projectActionsOrThrow().list({
+      senderId: event.sender.id,
+      frameUrl: event.senderFrame?.url,
+    });
+  });
+
+  ipcMain.handle(IPC_CHANNELS.projectAction, (event: IpcMainInvokeEvent, raw: unknown) => {
+    return projectActionsOrThrow().handle(
+      { senderId: event.sender.id, frameUrl: event.senderFrame?.url },
+      raw,
+    );
+  });
 }
 
 /**
@@ -232,7 +280,7 @@ async function setUpProjects(): Promise<void> {
     ...(devProject === undefined ? {} : { devProject }),
     environmentFor: (descriptor) =>
       environmentFor(descriptor, { ssh: { servers, secrets, logger: log } }),
-    startLock: (env, root) => {
+    startLock: (env, root, onRefresh) => {
       const lock = createSpecLockWatcher({
         env,
         root,
@@ -240,6 +288,7 @@ async function setUpProjects(): Promise<void> {
           const feature = value.feature === null ? '' : ` feature=${value.feature}`;
           log.info(`spec lock: ${value.approval}${feature}`);
         },
+        onRefresh,
       });
       if (firstDevStart && devProject !== undefined && root === devProject.root) {
         devWatcher = lock;
@@ -277,7 +326,31 @@ async function setUpProjects(): Promise<void> {
   humanActions.register('mark-done', createdRegistry.handlerFor('mark-done'));
   // change-rules has no handler (D40): it is answered not-available.
 
-  app.once('before-quit', () => createdRegistry.close());
+  // The overview (D46) recomputes a project after its watcher refreshes, its state changes or an action on it.
+  // Each finished recompute tells the main window, if it is still open.
+  const overview = createProjectsOverview({
+    registry: createdRegistry,
+    scan: scanSpecFoldersWithLock,
+    serverName: (serverId) => servers.get(serverId)?.name ?? null,
+    now: () => Date.now(),
+    onChanged: () => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(EVENT_CHANNELS.projectsChanged);
+      }
+    },
+  });
+  projectActions = createProjectActions({
+    isTrustedSender: senderOf,
+    tracker: gestureTracker,
+    logger: log,
+    registry: createdRegistry,
+    overview,
+  });
+
+  app.once('before-quit', () => {
+    overview.close();
+    createdRegistry.close();
+  });
 }
 
 /**

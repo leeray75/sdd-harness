@@ -1,0 +1,19 @@
+/* The app shell under the title bar (design-notes §5): the left rail beside the active screen. Every value is a token. */
+
+.app-shell {
+  display: flex;
+  height: calc(100vh - var(--height-titlebar));
+  min-height: 0;
+  background: var(--bg-app);
+}
+
+.app-main {
+  box-sizing: border-box;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-22) var(--space-28);
+}

@@ -98,7 +98,9 @@ test('shell: body uses bg/app and text/primary in Inter, with no margin', async 
   try {
     const page = await app.firstWindow();
     await page.waitForLoadState('domcontentloaded');
-    await expect(page.getByRole('heading', { name: 'SDD Harness' })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Projects', level: 1, exact: true }),
+    ).toBeVisible();
 
     const style = await page.evaluate(() => {
       const d = globalThis as unknown as DomLike;

@@ -30,9 +30,10 @@ test('shell boots with the bridge and no Node access in the renderer', async () 
     const page = await app.firstWindow();
     await page.waitForLoadState('domcontentloaded');
 
-    // The placeholder shell is shown.
-    await expect(page.getByRole('heading', { name: 'SDD Harness' })).toBeVisible();
-    await expect(page.getByText('Empty shell.')).toBeVisible();
+    // The Projects screen is the home page (p4-projects-screen).
+    await expect(
+      page.getByRole('heading', { name: 'Projects', level: 1, exact: true }),
+    ).toBeVisible();
 
     // The version shown comes from window.harness.getVersion(), and matches package.json.
     const appVersion = await app.evaluate(({ app }) => app.getVersion());
@@ -58,7 +59,7 @@ test('shell boots with the bridge and no Node access in the renderer', async () 
     const harnessKeys = await page.evaluate(() =>
       Object.keys((globalThis as unknown as RendererGlobal).harness).sort(),
     );
-    expect(harnessKeys).toEqual(['getVersion', 'humanAction', 'platform', 'window']);
+    expect(harnessKeys).toEqual(['getVersion', 'humanAction', 'platform', 'projects', 'window']);
 
     // window.harness.window has exactly the caption controls.
     const windowKeys = await page.evaluate(() =>

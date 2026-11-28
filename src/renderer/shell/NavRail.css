@@ -1,0 +1,56 @@
+/* The left icon rail (design-notes §5, §6). Every value is a token from styles/tokens.css, except the rail's own width. */
+
+.nav-rail {
+  box-sizing: border-box;
+  position: relative;
+  flex: 0 0 64px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-6);
+  padding: var(--space-12) 0;
+  background: var(--bg-rail);
+  border-right: 1px solid var(--border-subtle);
+}
+
+.nav-rail__item {
+  box-sizing: border-box;
+  width: var(--height-rail-target);
+  height: var(--height-rail-target);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-size: var(--size-label);
+  font-weight: var(--weight-medium);
+  line-height: 1.1;
+  cursor: pointer;
+}
+
+.nav-rail__item:hover:not(:disabled) {
+  background: var(--bg-chip);
+}
+
+.nav-rail__item--current {
+  background: var(--accent-selected);
+  color: var(--accent-selected-text);
+  cursor: default;
+}
+
+.nav-rail__item:disabled {
+  color: var(--text-faint);
+  cursor: not-allowed;
+}
+
+.nav-rail__version {
+  margin-top: auto;
+  font-size: var(--size-label);
+  color: var(--text-muted);
+}

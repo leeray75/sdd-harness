@@ -244,7 +244,8 @@ test('foreign navigation is blocked and the page stays on the app URL', async ()
       const d = globalThis as unknown as DomLike;
       return d.document.querySelector('h1')?.textContent ?? null;
     });
-    expect(heading).toBe('SDD Harness');
+    // The first h1 is the Projects screen, the home page (p4-projects-screen).
+    expect(heading).toBe('Projects');
   } finally {
     await app.close();
   }

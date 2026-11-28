@@ -1,0 +1,29 @@
+/* The stage bar (design-notes §6): six segments, coloured by the stage. Every colour is a token. */
+
+.stage-bar {
+  display: flex;
+  gap: var(--space-4);
+}
+
+.stage-bar__segment {
+  flex: 1 1 0;
+  height: 4px;
+  border-radius: var(--space-2);
+  background: var(--border-control);
+}
+
+.stage-bar__segment--done {
+  background: var(--green-strong);
+}
+
+.stage-bar__segment--current {
+  background: var(--accent);
+}
+
+.stage-bar__segment--paused {
+  background: var(--amber-strong);
+}
+
+.stage-bar__segment--todo {
+  background: var(--border-control);
+}

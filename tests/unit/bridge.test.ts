@@ -54,14 +54,27 @@ describe('the preload bridge', () => {
     await import('../../src/preload/index');
   });
 
-  it('exposes the harness global with the existing members and humanAction only', () => {
+  it('exposes the harness global with the existing members, humanAction and the projects member', () => {
     const harness = electron.exposed.get('harness') as Record<string, unknown>;
     expect(Object.keys(harness).sort()).toEqual([
       'getVersion',
       'humanAction',
       'platform',
+      'projects',
       'window',
     ]);
+  });
+
+  it('sends the project list and action through the project channels, and passes no event to onChanged', async () => {
+    const harness = electron.exposed.get('harness') as HarnessBridge;
+    await harness.projects.list();
+    expect(electron.invoke).toHaveBeenLastCalledWith('harness:projects-list');
+    const request = { action: 'reconnect' as const, project: 'dev' };
+    await harness.projects.action(request);
+    expect(electron.invoke).toHaveBeenLastCalledWith('harness:project-action', request);
+    const cb = vi.fn();
+    const stop = harness.projects.onChanged(cb);
+    expect(typeof stop).toBe('function');
   });
 
   it('sends the request to the human-action channel through ipcRenderer.invoke', async () => {

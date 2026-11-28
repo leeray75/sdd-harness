@@ -2,6 +2,11 @@
 // sides, so it must not import Node, Electron or DOM APIs.
 
 import type { HumanActionRequest, HumanActionResult } from './human-actions';
+import type {
+  ProjectActionRequest,
+  ProjectActionResult,
+  ProjectsOverview,
+} from './project-overview';
 
 /** Name of the single global the preload exposes to the renderer. */
 export const BRIDGE_GLOBAL_NAME = 'harness' as const;
@@ -14,11 +19,14 @@ export const IPC_CHANNELS = {
   windowClose: 'harness:window-close',
   windowIsMaximized: 'harness:window-is-maximized',
   humanAction: 'harness:human-action',
+  projectsList: 'harness:projects-list',
+  projectAction: 'harness:project-action',
 } as const;
 
 /** Event channel names. Main sends these to the renderer; each one must also be sent from src/main. */
 export const EVENT_CHANNELS = {
   windowMaximizedChanged: 'harness:window-maximized-changed',
+  projectsChanged: 'harness:projects-changed',
 } as const;
 
 /** The operating system the renderer runs on. Anything else is reported as 'win32'. */
@@ -46,4 +54,13 @@ export interface HarnessBridge {
   window: HarnessWindowControls;
   /** Asks main to run a human-only action. Main accepts it only right after a user gesture (D33). */
   humanAction(request: HumanActionRequest): Promise<HumanActionResult>;
+  /** The Projects screen (p4-projects-screen, D46): the overview, the three project actions and the change event. */
+  projects: {
+    /** The overview. Rejects for a sender that is not the app window. */
+    list(): Promise<ProjectsOverview>;
+    /** Rename, remove or reconnect. Main checks the request, the sender and the gesture. */
+    action(request: ProjectActionRequest): Promise<ProjectActionResult>;
+    /** Calls `cb` (with no argument) when the overview changed. Returns a function that removes this listener. */
+    onChanged(cb: () => void): () => void;
+  };
 }
