@@ -14,7 +14,16 @@ export function NextBar({ title, text, children }: NextBarProps) {
   return (
     <div role="region" aria-label="Next action" className="add-next">
       <span className="add-next__icon" aria-hidden="true">
-        →
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+        >
+          <path d="M5 12h14M13 6l6 6-6 6" />
+        </svg>
       </span>
       <span className="add-next__text">
         <span className="add-next__kicker">Next</span>

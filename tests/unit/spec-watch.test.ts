@@ -100,8 +100,27 @@ describe('createSpecLockWatcher (AC3)', () => {
     expect(await watcher.refresh()).toEqual({ feature: 'p3-x', approval: 'approved' });
     expect(watcher.current()).toEqual({ feature: 'p3-x', approval: 'approved' });
 
-    await put('p3-x/SPECS.md', `${SPEC}\nan edit\n`);
-    const seen = await nextMatching(onChange, (value) => value.approval === 'changed', WAIT_MS);
+    // Why the repeated edits: on macOS, FSEvents can start its stream after the first edit,
+    // so a single edit made right after the watch starts is never reported. Keep editing
+    // (each edit changes the text, so the hash changes) until `changed` arrives or WAIT_MS passes.
+    let settled = false;
+    const seenPromise = nextMatching(onChange, (value) => value.approval === 'changed', WAIT_MS);
+    void seenPromise.then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      },
+    );
+    const started = Date.now();
+    let edit = 0;
+    while (!settled && Date.now() - started < WAIT_MS) {
+      edit += 1;
+      await put('p3-x/SPECS.md', `${SPEC}\nan edit ${edit}\n`);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    const seen = await seenPromise;
     expect(seen).toEqual({ feature: 'p3-x', approval: 'changed' });
     expect(watcher.current()).toEqual({ feature: 'p3-x', approval: 'changed' });
   }, 10_000);

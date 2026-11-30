@@ -44,6 +44,18 @@
   color: var(--text-muted);
 }
 
+/* Each crumb is a flex row, so the "/" has a space on each side; the current crumb is the primary text. */
+.titlebar__crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  white-space: nowrap;
+}
+
+.titlebar__location [aria-current='page'] {
+  color: var(--text-primary);
+}
+
 .titlebar__spacer {
   flex: 1 1 auto;
 }

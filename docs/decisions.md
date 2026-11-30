@@ -650,6 +650,7 @@ Format: **Decision** · **Outcome** · **Why** · **Date**.
 ## D47 · Add project wizard and project rules: three steps, gesture-checked wizard calls, and the change-rules request
 
 - **Outcome:** the Add project wizard (`p4-add-project-wizard`) adds a project in This computer, WSL, on a saved SSH server or in a running dev container, and the Rules dialog changes an existing project's rules (`change-rules`, D3, D33). The screen is `design/screens/Projects2Env.dc.html` and `Projects3Setup.dc.html`.
+  - **Amended by D49:** the wizard has two steps, not three, and the project name comes from the folder. The text below is the D47 record.
   - **Three steps.** Where (four cards, in the order This computer, WSL, a server over SSH and a dev container, each available only when its facts allow it), Folder and checks (the folder with Browse for This computer and WSL, the project name, and the five checks), and Rules and models (the two locked rules shown as switches, the round limit, the model policy and the commit message). Custom models are shown disabled until model routing (phase 8).
   - **Five wizard calls in main** (`src/main/projects/add.ts`, the shared model in `src/shared/add-project.ts`). `where` lists the platform, WSL and the saved servers, each with only its id, name and whether its host key is pinned. `docker` detects one Docker host (D44). `checks` runs the five checks on a folder through its environment and stores nothing. `browse` opens the folder dialog. `add` stores the project. Each call checks the sender first; a read-only call from an untrusted sender rejects, and browse and add answer a refusal. Browse and add also need a real user gesture, checked after the guard. Every call writes one log line with its outcome, its environment kind when known, and never a path, a name, a distribution, a server id or a rules value. Every reason is fixed text.
   - **Detection only when asked.** The Where step asks for This computer's Docker and for WSL, but a WSL Docker host is detected only when the user picks it. Each card waits only for its own facts.
@@ -683,4 +684,18 @@ Format: **Decision** · **Outcome** · **Why** · **Date**.
   - replacing a changed host key from the dialog: a changed key always refuses (D43), and changing it waits for an edit flow;
   - a server management screen, editing a saved server, and browsing folders on the server.
 - **Not in this decision:** generating keys, reading `~/.ssh/config` or `known_hosts`, re-probing a trusted server, and a live SSH run in CI (the unit tests use fakes and the e2e uses the `HARNESS_SSH_PROBE_FAKE` probe).
+- **Date:** 2026-11-30
+
+## D49 · Add project wizard: two steps, name from the folder
+
+- **Outcome:** the Add project wizard (`p4-projects-design-match`) has two steps, as `design/screens/Projects2Env.dc.html` and `Projects3Setup.dc.html` draw them: Where, then one page, Folder and checks. The folder is a full-width row; the checks are rows at the left; "Rules for this project" is at the right, with the same two locked switches, round limit, model policy and commit message as the old Rules step; a Next bar ends the page with Add project and Back. This amends D47's three steps, and D47's other parts stand.
+  - **The name comes from the folder.** The project name is `defaultProjectName(root)`, the folder's last part. The name field is removed; Rename on the card changes the name after the add. The Next bar reads "Add <name>".
+  - **A folder with no usable name blocks Add project** with `FOLDER_NAME_REASON` ("Choose a folder with a name, not a drive or the file system root"): an empty name (the file system root), a drive letter alone (`C:\`), or a name with a line break.
+  - **The reason Add project waits for** is one function, `addBlock(root, checks, commitFormat)`, in this order: no folder; no usable name; a git check that is not ok; a commit message that `parseRules` refuses. Main still runs the git gate again (D47), and the `add` request keeps its shape.
+  - **Kept differences** are listed in `docs/design-notes.md` §7 with their reasons, and the subtitle keeps the "This computer" line (D6, D31).
+- **Alternatives not taken:**
+  - keeping three steps, with the rules on their own page: the design draws the rules beside the checks, and the wizard's extra page was the gap the capture showed;
+  - keeping a Project name field: the folder already names the project, and a second name to type is an extra place to get it wrong;
+  - "Add and open": opening the project after the add waits for the workspace (phase 5), so the button keeps "Add project".
+- **Not in this decision:** the wizard's five calls, the rules model, `parseRules`, main's checks, opening the project after the add (phase 5), and connecting a tracker (its row's Connect stays disabled).
 - **Date:** 2026-11-30

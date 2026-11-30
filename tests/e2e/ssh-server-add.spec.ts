@@ -86,7 +86,7 @@ test('an SSH server is added, its fingerprint is shown and trusted, the card sel
     await expect(page.getByRole('heading', { name: 'No projects yet', exact: true })).toBeVisible();
 
     await page
-      .getByRole('region', { name: 'Project list' })
+      .locator('.projects__empty')
       .getByRole('button', { name: 'Add project', exact: true })
       .click();
     await expect(page.getByRole('heading', { name: 'Add a project', exact: true })).toBeVisible();

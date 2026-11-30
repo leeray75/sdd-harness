@@ -13,13 +13,12 @@ import {
   EMPTY_CHOICE,
   environmentKey,
   environmentOfChoice,
+  FOLDER_NAME_REASON,
   FOLDER_REASON,
-  folderBlock,
+  folderName,
   addBlock,
   LOCKED_RULES,
   MODEL_OPTIONS,
-  nameProblem,
-  NAME_REASON,
   placeText,
   ROUND_OPTIONS,
   rulesFromForm,
@@ -48,24 +47,22 @@ function card(kind: WhereCard['kind'], available: boolean): WhereCard {
 }
 
 describe('stepPills', () => {
-  it('marks the steps before the current one as done, and the ones after as future', () => {
-    expect(stepPills(1).map((pill) => pill.state)).toEqual(['current', 'future', 'future']);
-    expect(stepPills(2).map((pill) => pill.state)).toEqual(['done', 'current', 'future']);
-    expect(stepPills(3).map((pill) => pill.state)).toEqual(['done', 'done', 'current']);
-    expect(stepPills(2).map((pill) => pill.label)).toEqual([
-      'Where',
-      'Folder and checks',
-      'Rules and models',
-    ]);
+  it('has two steps: the current one is blue, the one before is done, the one after is future', () => {
+    expect(stepPills(1).map((pill) => pill.state)).toEqual(['current', 'future']);
+    expect(stepPills(2).map((pill) => pill.state)).toEqual(['done', 'current']);
+    expect(stepPills(2).map((pill) => pill.label)).toEqual(['Where', 'Folder and checks']);
   });
 });
 
 describe('the name and the folder', () => {
-  it('refuses an empty name, a name over 80 characters and a name with a line break', () => {
-    expect(nameProblem('')).toBe('Name the project');
-    expect(nameProblem('n'.repeat(81))).toBe(NAME_REASON);
-    expect(nameProblem('a\nb')).toBe(NAME_REASON);
-    expect(nameProblem('repo')).toBeNull();
+  it('takes the name from the folder, and refuses a folder with no usable name (D49)', () => {
+    expect(folderName('C:\\repo')).toBe('repo');
+    expect(folderName('/home/me/api-gateway/')).toBe('api-gateway');
+    expect(folderName('C:\\')).toBeNull();
+    expect(folderName('C:/')).toBeNull();
+    expect(folderName('/')).toBeNull();
+    expect(folderName('/home/me/a\nb')).toBeNull();
+    expect(folderName('/home/me/' + 'n'.repeat(81))).toBe('n'.repeat(80));
   });
 
   it('starts a container folder at its root inside the container, and other places empty', () => {
@@ -78,17 +75,22 @@ describe('the name and the folder', () => {
     expect(canBrowse({ kind: 'ssh', server: SERVER })).toBe(false);
   });
 
-  it('blocks on no folder, then a bad name, then a git check that is not ok', () => {
+  it('blocks Add project on no folder, then a folder with no usable name, then the checks', () => {
+    const passing: ProjectCheck[] = [{ id: 'git', status: 'ok', title: 'Git', detail: 'ok' }];
     const git = (status: ProjectCheck['status'], detail = 'x'): ProjectCheck[] => [
       { id: 'git', status, title: 'Git', detail },
     ];
-    expect(folderBlock('', 'repo', null)).toBe(FOLDER_REASON);
-    expect(folderBlock('C:\\repo', '', git('ok'))).toBe('Name the project');
-    expect(folderBlock('C:\\repo', 'repo', null)).toBe('Check the folder first');
-    expect(folderBlock('C:\\repo', 'repo', git('fail', 'not a git repository'))).toBe(
+    expect(addBlock('', null, '{ticket}: {summary}')).toBe(FOLDER_REASON);
+    expect(addBlock('C:\\', passing, '{ticket}: {summary}')).toBe(FOLDER_NAME_REASON);
+    expect(addBlock('/', passing, '{ticket}: {summary}')).toBe(FOLDER_NAME_REASON);
+    expect(addBlock('/home/me/a\nb', passing, '{ticket}: {summary}')).toBe(FOLDER_NAME_REASON);
+    expect(addBlock('C:\\repo', null, '{ticket}: {summary}')).toBe('Check the folder first');
+    expect(addBlock('C:\\repo', git('fail', 'not a git repository'), '{ticket}: {summary}')).toBe(
       'not a git repository',
     );
-    expect(folderBlock('C:\\repo', 'repo', git('ok'))).toBeNull();
+    expect(FOLDER_NAME_REASON).toBe(
+      'Choose a folder with a name, not a drive or the file system root',
+    );
   });
 });
 
@@ -210,15 +212,13 @@ describe('the checks and the rules', () => {
     });
   });
 
-  it('blocks Add project on the name, the checks or the commit message', () => {
+  it('blocks Add project on the commit message last, after the folder and the checks', () => {
     const passing: ProjectCheck[] = [{ id: 'git', status: 'ok', title: 'Git', detail: 'ok' }];
-    expect(addBlock('C:\\repo', 'repo', passing, '{ticket}: {summary}')).toBeNull();
-    expect(addBlock('C:\\repo', 'repo', passing, '{ticket}')).toBe(
+    expect(addBlock('C:\\repo', passing, '{ticket}: {summary}')).toBeNull();
+    expect(addBlock('C:\\repo', passing, '{ticket}')).toBe(
       'the commit format must contain {summary} once',
     );
-    expect(addBlock('C:\\repo', 'repo', null, '{ticket}: {summary}')).toBe(
-      'Check the folder first',
-    );
+    expect(addBlock('C:\\', null, '{ticket}')).toBe(FOLDER_NAME_REASON);
   });
 
   it('keeps the two locked rules, the round options and Custom disabled', () => {

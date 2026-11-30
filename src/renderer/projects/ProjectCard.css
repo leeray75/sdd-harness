@@ -35,7 +35,14 @@
   justify-content: space-between;
 }
 
+/* The name takes the free space, so the environment chip sits at the card's right, then the "…" menu. */
+.project-card__head .chip {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
 .project-card__name {
+  flex: 1 1 auto;
   margin: 0;
   min-width: 0;
   overflow: hidden;
@@ -65,6 +72,19 @@
 .project-card__state {
   font-size: var(--size-control);
   line-height: 1.4;
+}
+
+/* The card's one action: 12px semibold, as drawn. A decision (gate) keeps the warning fill even while it is
+   disabled with its reason (design-notes §6), so it is not the grey disabled style. */
+.project-card__foot .button {
+  font-size: var(--size-meta);
+  font-weight: var(--weight-semibold);
+}
+
+.project-card .button--gate:disabled {
+  background: var(--amber-strong);
+  color: var(--amber-on);
+  cursor: not-allowed;
 }
 
 .project-card__state--red {

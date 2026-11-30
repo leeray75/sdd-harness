@@ -1,12 +1,14 @@
 /* The Add project wizard (p4-add-project-wizard, D47). Every value is a token from styles/tokens.css: no hex literal. */
 
+/* No width cap: the wizard fills the main area (p4-projects-design-match). The main area already pads 22px 28px. */
 .add-wizard {
   display: flex;
   flex-direction: column;
   gap: var(--space-18);
   box-sizing: border-box;
-  max-width: 880px;
-  padding: var(--space-22) var(--space-28);
+  width: 100%;
+  min-width: 0;
+  padding: 0;
   color: var(--text-primary);
   font-family: var(--font-ui);
   font-size: var(--size-body);
@@ -27,7 +29,7 @@
 
 .add-subtitle {
   margin: 0;
-  font-size: var(--size-meta);
+  font-size: var(--size-control);
   color: var(--text-muted);
 }
 
@@ -107,15 +109,16 @@
   flex-direction: column;
   gap: var(--space-6);
   padding: var(--space-16);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius-panel);
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
   cursor: pointer;
 }
 
+/* The selected card: the accent-soft fill is the nearest token to the design's selected fill (design-notes §7). */
 .add-card--selected {
   border-color: var(--accent);
-  background: var(--accent-active-card);
+  background: var(--accent-soft);
 }
 
 .add-card--unavailable {
@@ -131,7 +134,7 @@
 }
 
 .add-card__title {
-  font-size: var(--size-feature-title);
+  font-size: var(--size-section-title);
   font-weight: var(--weight-semibold);
 }
 
@@ -189,9 +192,11 @@
   gap: var(--space-8);
 }
 
+/* The folder row fills the page width, with Browse at its right (D49). */
 .add-row .add-input {
   flex: 1;
   min-width: 0;
+  max-width: none;
 }
 
 .add-container {
@@ -200,35 +205,55 @@
   gap: var(--space-12);
 }
 
-/* The folder step and the checks. */
+/* The folder step (D49): the folder row across the page, then the checks and the rules side by side. */
 .add-folder {
   display: flex;
   flex-direction: column;
-  gap: var(--space-14);
+  gap: var(--space-18);
+  min-width: 0;
 }
 
-.add-checks {
+.add-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-18);
+  align-items: start;
+  min-width: 0;
+}
+
+@media (max-width: 760px) {
+  .add-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.add-checks,
+.add-rules {
   display: flex;
   flex-direction: column;
   gap: var(--space-10);
+  min-width: 0;
 }
 
-.add-checks__head {
+.add-checks__head,
+.add-rules__head {
   display: flex;
-  align-items: center;
-  gap: var(--space-12);
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-10);
 }
 
-.add-checks__title {
+.add-checks__title,
+.add-rules__title {
   margin: 0;
   font-size: var(--size-section-title);
   font-weight: var(--weight-semibold);
 }
 
+/* The check rows: no box per check, a border line between rows. */
 .add-check-list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -236,43 +261,41 @@
 
 .add-check {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--space-12);
-  padding: var(--space-10) var(--space-12);
-  border-radius: var(--radius-control);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-surface);
+  padding: var(--space-10) 0;
+  border-top: 1px solid var(--border-subtle);
 }
 
 .add-check--skeleton {
   min-height: 44px;
+  margin: var(--space-4) 0;
+  border-top: 0;
+  border-radius: var(--radius-control);
   background: var(--bg-raised);
-  border-color: transparent;
 }
 
-.add-check__status {
-  display: flex;
-  align-items: center;
-  gap: var(--space-6);
-  min-width: 96px;
-  font-size: var(--size-meta);
-  font-weight: var(--weight-semibold);
+.add-check__icon {
+  flex: 0 0 auto;
 }
 
-.add-check--ok .add-check__status {
-  color: var(--green-text);
+.add-check--ok .add-check__icon {
+  color: var(--green-strong);
 }
 
-.add-check--warn .add-check__status {
+.add-check--warn .add-check__icon {
   color: var(--amber-text);
 }
 
-.add-check--fail .add-check__status {
-  color: var(--red-text);
+.add-check--fail .add-check__icon {
+  color: var(--red-strong);
 }
 
-.add-check--info .add-check__status,
-.add-check--not-checked .add-check__status {
+.add-check--info .add-check__icon {
+  color: var(--accent-soft-text);
+}
+
+.add-check--not-checked .add-check__icon {
   color: var(--text-muted);
 }
 
@@ -285,6 +308,7 @@
 }
 
 .add-check__title {
+  font-size: var(--size-control);
   font-weight: var(--weight-medium);
 }
 
@@ -294,49 +318,79 @@
   color: var(--text-muted);
 }
 
-/* The rules step. */
-.add-rules {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-12);
-}
-
-.add-rules__section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-14);
-}
-
-.add-rules__title {
-  margin: 0;
-  font-size: var(--size-section-title);
-  font-weight: var(--weight-semibold);
-}
-
-.add-switch {
+/* The rule rows: the title and line at the left, the control at the right; the commit message stacks. */
+.add-rule {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-16);
-  padding: var(--space-12) var(--space-16);
-  border-radius: var(--radius-control);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-surface);
+  gap: var(--space-12);
+  padding: var(--space-10) 0;
+  border-top: 1px solid var(--border-subtle);
 }
 
-.add-switch__text {
+.add-rule--stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-6);
+}
+
+.add-rule__text {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: var(--space-2);
+  min-width: 0;
 }
 
-.add-switch__title {
+.add-rule__title {
+  font-size: var(--size-control);
   font-weight: var(--weight-medium);
 }
 
-.add-switch__line {
+.add-rule__line {
   font-size: var(--size-meta);
   color: var(--text-muted);
+}
+
+/* A switch drawn from tokens: the native checkbox keeps its role, and the track and knob are the design's (40 by 22). The
+   locked rules are on, so the knob sits at the right. */
+.add-rule__switch {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex: 0 0 auto;
+  width: 40px;
+  height: 22px;
+  margin: 0;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-pill);
+  background: var(--accent-selected);
+  cursor: not-allowed;
+}
+
+.add-rule__switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 21px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent-selected-text);
+}
+
+.add-rule__select {
+  flex: 0 0 auto;
+  width: auto;
+  max-width: none;
+  height: 34px;
+  padding: 0 var(--space-10);
+}
+
+.add-input--commit {
+  height: 36px;
+  max-width: none;
+  width: 100%;
+  font-size: var(--size-meta);
 }
 
 /* The Next bar. */
@@ -346,7 +400,7 @@
   align-items: center;
   gap: var(--space-12);
   padding: var(--space-12) var(--space-14);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius-panel);
   border: 1px solid var(--accent-active-card-border);
   background: var(--accent-active-card-alt);
 }
@@ -379,7 +433,7 @@
 }
 
 .add-next__title {
-  font-size: var(--size-control);
+  font-size: var(--size-body);
   font-weight: var(--weight-semibold);
 }
 

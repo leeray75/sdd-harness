@@ -95,8 +95,8 @@ test('title bar is 40px tall, uses the title bar background and shows the app na
     // The app mark is decorative.
     await expect(header.locator('svg').first()).toHaveAttribute('aria-hidden', 'true');
 
-    // The location slot is present and empty.
-    await expect(header.getByRole('navigation', { name: 'Location' })).toBeEmpty();
+    // The location slot shows the Projects home (p4-projects-design-match, Design §1).
+    await expect(header.getByRole('navigation', { name: 'Location' })).toHaveText('Projects');
   } finally {
     await app.close();
   }

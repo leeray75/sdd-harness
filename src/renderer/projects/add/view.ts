@@ -5,6 +5,7 @@
 import {
   checksBlockAdd,
   defaultContainerRoot,
+  defaultProjectName,
   MAX_WIZARD_NAME_LENGTH,
   type BrowseEnvironment,
   type DockerInfo,
@@ -23,10 +24,10 @@ import {
   type RoundLimit,
 } from '../../../shared/project-rules';
 
-/** The three steps, in order. */
-export const STEP_LABELS = ['Where', 'Folder and checks', 'Rules and models'] as const;
+/** The two steps, in order (D49, amends D47's three steps). */
+export const STEP_LABELS = ['Where', 'Folder and checks'] as const;
 
-export type WizardStep = 1 | 2 | 3;
+export type WizardStep = 1 | 2;
 
 /** One step pill: done (green, a check), the current step (blue) or a future step (dashed). */
 export type PillState = 'done' | 'current' | 'future';
@@ -36,7 +37,7 @@ export interface StepPill {
   state: PillState;
 }
 
-/** The three pills for the step the wizard is on. */
+/** The two pills for the step the wizard is on. */
 export function stepPills(step: WizardStep): StepPill[] {
   return STEP_LABELS.map((label, index) => {
     const number = index + 1;
@@ -48,19 +49,25 @@ export function stepPills(step: WizardStep): StepPill[] {
 /** The delay between the last folder edit and the checks, in milliseconds (Design §5). */
 export const CHECK_DELAY_MS = 600;
 
-/** The reason a name is refused (the store's own rule, for the wizard's field). */
-export const NAME_REASON = `the name must be 1 to ${MAX_WIZARD_NAME_LENGTH} characters with no line break`;
-
-/** The reason Continue waits for a folder. */
+/** The reason Add project waits for an empty folder. */
 export const FOLDER_REASON = 'Enter the folder first';
 
-/** The reason Add project waits for a name that the store would refuse. */
-export function nameProblem(name: string): string | null {
-  if (name.length === 0) return 'Name the project';
-  if (Array.from(name).length > MAX_WIZARD_NAME_LENGTH || hasLineBreak(name)) {
-    return NAME_REASON;
-  }
-  return null;
+/** The reason Add project waits for when the folder has no usable name (D49: the name comes from the folder). */
+export const FOLDER_NAME_REASON =
+  'Choose a folder with a name, not a drive or the file system root';
+
+/** A drive letter alone, as `lastSegment` returns it for `C:\`. */
+const DRIVE_NAME = /^[A-Za-z]:$/;
+
+/**
+ * The name a folder gives its project (`defaultProjectName`), or null when the folder has no usable name: an empty
+ * name (the file system root), a drive, a name with a line break, or a name the store would refuse (D49).
+ */
+export function folderName(root: string): string | null {
+  const name = defaultProjectName(root);
+  if (name === '' || DRIVE_NAME.test(name) || hasLineBreak(name)) return null;
+  if (Array.from(name).length > MAX_WIZARD_NAME_LENGTH) return null;
+  return name;
 }
 
 /** The choice on the Where step. `kind` is null until a card is picked. */
@@ -208,18 +215,6 @@ export function checkStatusText(status: CheckStatus): { glyph: string; word: str
   }
 }
 
-/** The reason the Folder step blocks Continue: no folder, a bad name, or a git check that is not ok. */
-export function folderBlock(
-  root: string,
-  name: string,
-  checks: readonly ProjectCheck[] | null,
-): string | null {
-  if (root === '') return FOLDER_REASON;
-  const named = nameProblem(name);
-  if (named !== null) return named;
-  return checksBlockAdd(checks);
-}
-
 /** The reason a commit message is refused, or null when it passes (parseRules, the store's rule). */
 export function commitProblem(commitFormat: string): string | null {
   const parsed = parseRules({ commitFormat });
@@ -236,15 +231,19 @@ export function rulesFromForm(
   return parsed.ok ? { ok: true, rules: parsed.rules } : { ok: false, reason: parsed.reason };
 }
 
-/** The reason Add project waits for on the Rules step: the name, the folder's checks, or the commit message. */
+/**
+ * The reason Add project waits for, in this order (D49): no folder; a folder with no usable name; a git check that is
+ * not ok; a commit message that parseRules refuses. Null when Add project can run.
+ */
 export function addBlock(
   root: string,
-  name: string,
   checks: readonly ProjectCheck[] | null,
   commitFormat: string,
 ): string | null {
-  const folder = folderBlock(root, name, checks);
-  if (folder !== null) return folder;
+  if (root === '') return FOLDER_REASON;
+  if (folderName(root) === null) return FOLDER_NAME_REASON;
+  const git = checksBlockAdd(checks);
+  if (git !== null) return git;
   return commitProblem(commitFormat);
 }
 

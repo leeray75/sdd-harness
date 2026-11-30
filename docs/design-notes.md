@@ -242,7 +242,8 @@ Labels above fields (12px, `text/muted`). Inputs 38–40px, `bg/app` fill, `bord
 
 ### Add project (page 4, the wizard, D47)
 
-- **Three steps, not one page.** Where, Folder and checks, and Rules and models, shown as step pills: a done step is green with a check, the current one blue, a future one dashed. The pills are not buttons; Back moves one step.
+- **Two steps, as drawn (D49; this replaces the earlier one-step-per-page note).** Where, then Folder and checks, shown as two step pills: a done step is green with a check, the current one blue, a future one dashed. The pills are not buttons; Back moves to Where. The second page draws the folder row across the page, the checks at the left and "Rules for this project" at the right, then the Next bar. The page fills the main area's width, with no width cap.
+- **The name comes from the folder (D49).** There is no Project name field: the name is the folder's last part (`defaultProjectName`), and Rename on the card changes it after the add. A folder with no usable name (a drive, the file system root, a name with a line break) blocks Add project with "Choose a folder with a name, not a drive or the file system root".
 - **The This computer line.** It reads `<OS> · runs commands on this computer` (Windows, macOS or Linux), not the words "PowerShell or Git Bash": the command runner starts programs with no shell (D6, D31).
 - **The Where cards.** Four radio cards in the order This computer, WSL, a server over SSH and a dev container. Each shows its fact in words; an unavailable card is disabled and shows its fix. Docker is looked for on its own, so the other cards never wait for it.
 - **Custom models.** Shown in the model select and disabled, with the reason "Comes with model routing (later phase)".
@@ -258,6 +259,24 @@ Labels above fields (12px, `text/muted`). Inputs 38–40px, `bg/app` fill, `bord
   3. Host key: the server name, the fingerprint in monospace and selectable, "Check this matches the server's key (run ssh-keygen -lf on the server's host key) before you trust it.", with **Trust this key** (primary) and **Not now**. A changed key shows "This server's host key has changed, so it cannot be trusted here" with Close. A failed check shows its reason with **Try again**.
   4. Result: "Signed in to <name>", or "The key is trusted, but sign-in failed: <reason>", with **Done**.
 - **After the dialog closes,** the Where step reads the facts again. A server pinned in the dialog is selected with the SSH card.
+
+### Kept differences from the Projects designs (p4-projects-design-match, AC7)
+
+The capture at 1440 by 900 was compared with `docs/design/png/Projects.png`, `Projects2Env.png` and `Projects3Setup.png`. Each difference that is kept, and why:
+
+- **The This computer line** reads `<OS> · runs commands on this computer`, not the design's "runs commands in PowerShell or Git Bash": the command runner starts programs with no shell (D6, D31).
+- **"Add project" rather than "Add and open"** on the second page: opening the project waits for the workspace (phase 5).
+- **The card's "…" menu** (Rules…, Rename, Remove) is not in the design: Rules and Rename are the project's settings (D46, D47).
+- **No Project name field** (D49): the name is the folder's, and Rename changes it.
+- **Connect tracker stays disabled**, with its reason: connecting a tracker is a later phase. The design draws it enabled.
+- **Check again** is on the Checks heading: it runs the five checks again on demand, which the design does not draw.
+- **The SSH card's Add server, Check host key and Remove controls**, and the untrusted-server rows: the server dialogs (D48) are not drawn in any design.
+- **The empty state** has no design. It keeps its own layout inside the new frame, with its own Add project.
+- **The Next bar's line** reads "You can change these later from the project's menu" rather than the design's Jira line: the tracker is not connected in this phase.
+- **Two step pills, not three** (D49): the Rules step is the right column of the second page.
+- **The selected card's fill** is `--accent-soft` (`#1a2333`), the nearest token to the design's `#16233A`. The design's exact value is not a token, and a new token is not allowed in this subtask.
+- **The side panel's padding** is 18 px (`--space-18`): the design's 20 px is not on the spacing scale.
+- **Small sizes:** the card's action is the small button (32 px, the design's 34 px is not a token), the stage bar gap is 4 px (the design's 3 px is not on the scale), and the muted lines are 12 px (`--size-meta`; the design's 12.5 px is not a token).
 
 ## 8. Rules the app enforces (and the UI must show)
 

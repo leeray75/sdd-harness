@@ -26,7 +26,7 @@ import {
   EMPTY_CHOICE,
   environmentKey,
   environmentOfChoice,
-  folderBlock,
+  folderName,
   placeText,
   rulesFromForm,
   startingFolder,
@@ -44,13 +44,15 @@ export interface AddProjectWizardProps {
 const FAILED_REASON = 'the action failed';
 
 /**
- * The Add project wizard (p4-add-project-wizard, D47): three steps, Where, Folder and checks, and Rules and models. Each
- * step reads its facts through the wizard's bridge calls, and main checks each request again. Nothing is stored until
- * Add project on the last step succeeds.
+ * The Add project wizard (p4-add-project-wizard, D47; two steps since D49): Where, then Folder and checks, with the
+ * rules beside the checks. The project name is the folder's name. Each step reads its facts through the wizard's bridge
+ * calls, and main checks each request again. Nothing is stored until Add project succeeds.
  */
 export function AddProjectWizard({ onDone }: AddProjectWizardProps) {
   const [step, setStep] = useState<WizardStep>(1);
   const reasonId = useId();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const shownStep = useRef<WizardStep>(1);
 
   // The Where step: the facts, the Docker detection and the choice.
   const [where, setWhere] = useState<WhereInfo | null>(null);
@@ -59,18 +61,16 @@ export function AddProjectWizard({ onDone }: AddProjectWizardProps) {
   const [choice, setChoice] = useState<WhereChoice>(EMPTY_CHOICE);
   const dockerGate = useRef(createLatestGate());
 
-  // The place the user chose, and the folder step's fields.
+  // The place the user chose, and the folder.
   const [environment, setEnvironment] = useState<WizardEnvironment | null>(null);
   const [folder, setFolder] = useState('');
-  const [name, setName] = useState('');
-  const [nameEdited, setNameEdited] = useState(false);
   const [checks, setChecks] = useState<ProjectCheck[] | null>(null);
   const [checking, setChecking] = useState(false);
   const [checkRefusal, setCheckRefusal] = useState<string | null>(null);
   const [browseRefusal, setBrowseRefusal] = useState<string | null>(null);
   const checkGate = useRef(createLatestGate());
 
-  // The rules step.
+  // The rules, beside the checks on the second step.
   const [roundLimit, setRoundLimit] = useState<RoundLimit>(3);
   const [modelPolicy, setModelPolicy] = useState<ModelPolicy>('defaults');
   const [commitFormat, setCommitFormat] = useState('{ticket}: {summary}');
@@ -101,6 +101,13 @@ export function AddProjectWizard({ onDone }: AddProjectWizardProps) {
       active = false;
     };
   }, []);
+
+  // A step change moves focus to the step's heading (D49, AC5). The first render does not move it.
+  useEffect(() => {
+    if (shownStep.current === step) return;
+    shownStep.current = step;
+    headingRef.current?.focus();
+  }, [step]);
 
   const cards: WhereCard[] = where === null ? [] : whereCards(where, docker);
 
@@ -156,17 +163,11 @@ export function AddProjectWizard({ onDone }: AddProjectWizardProps) {
     return () => window.clearTimeout(timer);
   }, [step, environment, folder, runChecks]);
 
-  /** A new folder: the checks of the old one no longer count, and the name follows it until the user types one. */
+  /** A new folder: the checks of the old one no longer count. The project name follows the folder (D49). */
   function changeFolder(value: string) {
     setFolder(value);
     setChecks(null);
     setCheckRefusal(null);
-    if (!nameEdited) setName(defaultProjectName(value));
-  }
-
-  function changeName(value: string) {
-    setName(value);
-    setNameEdited(true);
   }
 
   /**
@@ -191,11 +192,8 @@ export function AddProjectWizard({ onDone }: AddProjectWizardProps) {
     const next = environmentOfChoice(choice);
     if (next === null) return;
     if (environment === null || environmentKey(environment) !== environmentKey(next)) {
-      const start = startingFolder(next);
       setEnvironment(next);
-      setFolder(start);
-      setName(defaultProjectName(start));
-      setNameEdited(false);
+      setFolder(startingFolder(next));
       setChecks(null);
       setCheckRefusal(null);
       setBrowseRefusal(null);
@@ -226,7 +224,7 @@ export function AddProjectWizard({ onDone }: AddProjectWizardProps) {
     }
   }
 
-  /** Add project on the last step. A refusal shows in the alert line; success goes back to Projects. */
+  /** Add project on the second step. A refusal shows in the alert line; success goes back to Projects. */
   async function addProject() {
     if (environment === null) return;
     const rules = rulesFromForm(roundLimit, modelPolicy, commitFormat);
@@ -234,7 +232,12 @@ export function AddProjectWizard({ onDone }: AddProjectWizardProps) {
       setAddRefusal(rules.reason);
       return;
     }
-    const request: AddProjectRequest = { name, environment, root: folder, rules: rules.rules };
+    const request: AddProjectRequest = {
+      name: defaultProjectName(folder),
+      environment,
+      root: folder,
+      rules: rules.rules,
+    };
     setBusy(true);
     setAddRefusal(null);
     try {
@@ -268,16 +271,18 @@ export function AddProjectWizard({ onDone }: AddProjectWizardProps) {
 
   // The reason each step's primary action waits, shown beside it and on its title.
   const whereReason = step === 1 ? whereBlock(choice, cards) : null;
-  const folderReason =
-    step === 2 && environment !== null ? folderBlock(folder, name, checks) : null;
-  const rulesReason = step === 3 ? addBlock(folder, name, checks, commitFormat) : null;
+  const addReason =
+    step === 2 && environment !== null ? addBlock(folder, checks, commitFormat) : null;
   const rulesCheck = rulesFromForm(roundLimit, modelPolicy, commitFormat);
-  const commitReason = step === 3 && !rulesCheck.ok ? rulesCheck.reason : null;
+  const commitReason = step === 2 && !rulesCheck.ok ? rulesCheck.reason : null;
+  const projectName = folderName(folder);
 
   return (
     <div className="add-wizard">
       <div className="add-head">
-        <h1 className="add-title">Add a project</h1>
+        <h1 className="add-title" ref={headingRef} tabIndex={-1}>
+          Add a project
+        </h1>
         <p className="add-subtitle">{subtitle}</p>
       </div>
 
@@ -302,25 +307,22 @@ export function AddProjectWizard({ onDone }: AddProjectWizardProps) {
           folder={folder}
           onFolder={changeFolder}
           onBrowse={() => void browse()}
-          name={name}
-          onName={changeName}
           checks={checks}
           checking={checking}
           checkRefusal={checkRefusal}
           browseRefusal={browseRefusal}
           onCheckAgain={() => runChecks(environment, folder)}
-        />
-      ) : null}
-
-      {step === 3 ? (
-        <RulesStep
-          roundLimit={roundLimit}
-          onRoundLimit={setRoundLimit}
-          modelPolicy={modelPolicy}
-          onModelPolicy={setModelPolicy}
-          commitFormat={commitFormat}
-          onCommitFormat={setCommitFormat}
-          commitReason={commitReason}
+          rules={
+            <RulesStep
+              roundLimit={roundLimit}
+              onRoundLimit={setRoundLimit}
+              modelPolicy={modelPolicy}
+              onModelPolicy={setModelPolicy}
+              commitFormat={commitFormat}
+              onCommitFormat={setCommitFormat}
+              commitReason={commitReason}
+            />
+          }
         />
       ) : null}
 
@@ -347,48 +349,26 @@ export function AddProjectWizard({ onDone }: AddProjectWizardProps) {
       ) : null}
 
       {step === 2 ? (
-        <NextBar title="Next: set the rules and models">
-          <Button variant="ghost" onClick={() => setStep(1)}>
-            Back
-          </Button>
-          <Button
-            variant="primary"
-            disabled={folderReason !== null}
-            title={folderReason ?? undefined}
-            aria-describedby={folderReason === null ? undefined : reasonId}
-            onClick={() => setStep(3)}
-          >
-            Continue
-          </Button>
-          {folderReason === null ? null : (
-            <span id={reasonId} className="add-reason">
-              {folderReason}
-            </span>
-          )}
-        </NextBar>
-      ) : null}
-
-      {step === 3 ? (
         <NextBar
-          title={name === '' ? 'Add project' : `Add ${name}`}
+          title={projectName === null ? 'Add a project' : `Add ${projectName}`}
           text="You can change these later from the project's menu"
         >
-          <Button variant="ghost" onClick={() => setStep(2)} disabled={busy}>
-            Back
-          </Button>
           <Button
             variant="primary"
-            disabled={busy || rulesReason !== null}
-            title={rulesReason ?? undefined}
-            aria-describedby={rulesReason === null ? undefined : reasonId}
+            disabled={busy || addReason !== null}
+            title={addReason ?? undefined}
+            aria-describedby={addReason === null ? undefined : reasonId}
             onClick={() => void addProject()}
           >
             {busy ? <span className="add-spinner" aria-hidden="true" /> : null}
             Add project
           </Button>
-          {rulesReason === null ? null : (
+          <Button variant="ghost" onClick={() => setStep(1)} disabled={busy}>
+            Back
+          </Button>
+          {addReason === null ? null : (
             <span id={reasonId} className="add-reason">
-              {rulesReason}
+              {addReason}
             </span>
           )}
           {addRefusal === null ? null : (
