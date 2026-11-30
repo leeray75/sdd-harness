@@ -38,11 +38,14 @@ async function launchApp(userData: string): Promise<ElectronApplication> {
     // The developer's own values for these must not change the run.
     if (value === undefined || key === 'ELECTRON_RENDERER_URL') continue;
     if (key === 'HARNESS_SPIKE_ROOT' || key === 'HARNESS_USER_DATA') continue;
-    if (key === 'HARNESS_SSH_PROBE_FAKE') continue;
+    if (key === 'HARNESS_SSH_PROBE_FAKE' || key === 'HARNESS_ALLOW_WEAK_SECRETS') continue;
     env[key] = value;
   }
   env['HARNESS_USER_DATA'] = userData;
   env['HARNESS_SSH_PROBE_FAKE'] = '1';
+  // Saving a server saves its password in the secret store. Linux CI has no keyring, so the store refuses unless the
+  // test-only override is on (D25), as in the spike e2e. It has no effect on Windows and macOS.
+  env['HARNESS_ALLOW_WEAK_SECRETS'] = '1';
   return electron.launch({ args: [root], cwd: root, env });
 }
 
