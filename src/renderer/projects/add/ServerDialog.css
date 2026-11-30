@@ -1,0 +1,79 @@
+/* The Add server dialog and the remove confirmation (D48). Every value is a token from styles/tokens.css. */
+
+.server-dialog {
+  width: min(480px, 92vw);
+}
+
+.server-dialog__methods {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.server-dialog__choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  font-size: var(--size-meta);
+  color: var(--text-primary);
+}
+
+.server-dialog__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.server-dialog__row .dialog__input {
+  flex: 1;
+  min-width: 0;
+}
+
+.server-dialog__text {
+  margin: 0;
+  font-size: var(--size-meta);
+  color: var(--text-muted);
+}
+
+/* The Where step's SSH card and the saved servers under it: one grid cell per card (D48). */
+.add-card-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.add-server-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-8);
+  padding-left: var(--space-16);
+}
+
+.add-server-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  font-size: var(--size-meta);
+}
+
+.add-server-row__name {
+  margin-right: var(--space-4);
+  color: var(--text-primary);
+}
+
+/* The fingerprint is set in mono and can be selected and copied, so the user can compare it. */
+.server-dialog__fingerprint {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--size-meta);
+  color: var(--text-primary);
+  word-break: break-all;
+  user-select: text;
+  -webkit-user-select: text;
+}

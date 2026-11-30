@@ -67,6 +67,8 @@ export interface FakeSsh extends SshTransport {
   readonly bytesServed: number;
   /** The temp folder that stands for the remote `/`. */
   readonly remoteRoot: string;
+  /** The number of times close() was called (the throwaway transports of D48 close after each check). */
+  readonly closes: number;
   /** Takes the session down, as a dropped connection would: the state changes and listeners are told. */
   drop(): void;
   /** Brings the session up again, with no connect check (a test's own reset). */
@@ -137,6 +139,7 @@ export function fakeSshTransport(remoteRoot: string, script: FakeSshScript = {})
   let identityValue: { uid: number; gids: number[] } | null = null;
   let sessions = 0;
   let served = 0;
+  let closed = 0;
   let state: ConnectionState = 'unreachable';
   const listeners = new Set<(next: ConnectionState) => void>();
   /** The running programs, by group id, and how to stop each one. */
@@ -467,6 +470,9 @@ export function fakeSshTransport(remoteRoot: string, script: FakeSshScript = {})
     get bytesServed() {
       return served;
     },
+    get closes() {
+      return closed;
+    },
     remoteRoot,
     state: () => state,
     onChange: (listener) => {
@@ -534,6 +540,11 @@ export function fakeSshTransport(remoteRoot: string, script: FakeSshScript = {})
       if (words[0] === 'kill') return killGroup(words);
       if (words[0] === 'cd') return launched(words, options);
       return unsupported();
+    },
+    close: () => {
+      closed += 1;
+      up = false;
+      setState('unreachable');
     },
     drop: () => {
       up = false;

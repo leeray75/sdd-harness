@@ -92,6 +92,17 @@ function sshTransportFor(server: SshServer, ssh: SshDeps): SshTransport {
 }
 
 /**
+ * Closes and drops the shared transport of a saved server, when one was made (D48, after a server is removed). Its
+ * session ends quietly. Nothing happens for a server with no transport.
+ */
+export function forgetSshTransport(serverId: string): void {
+  const transport = sshTransports.get(serverId);
+  if (transport === undefined) return;
+  sshTransports.delete(serverId);
+  transport.close();
+}
+
+/**
  * The backend for a project's environment descriptor. The local kind is the local backend. The WSL kind is
  * built on Windows for a valid distribution name. The name is checked first (UNSUPPORTED_ENVIRONMENT for a
  * bad or missing name, on any platform), then the platform (WSL_UNAVAILABLE off Windows). The container kind is built

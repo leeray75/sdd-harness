@@ -62,8 +62,44 @@ describe('the preload bridge', () => {
       'humanAction',
       'platform',
       'projects',
+      'servers',
       'window',
     ]);
+  });
+
+  it('names the five SSH server channels, and sends each request through its own channel only (D48)', async () => {
+    expect(IPC_CHANNELS.sshServerAdd).toBe('harness:ssh-server-add');
+    expect(IPC_CHANNELS.sshServerProbe).toBe('harness:ssh-server-probe');
+    expect(IPC_CHANNELS.sshServerTrust).toBe('harness:ssh-server-trust');
+    expect(IPC_CHANNELS.sshServerRemove).toBe('harness:ssh-server-remove');
+    expect(IPC_CHANNELS.sshKeyBrowse).toBe('harness:ssh-key-browse');
+    const harness = electron.exposed.get('harness') as HarnessBridge;
+    const id = '0f8fad5b-d9cb-469f-a165-8c45a0b1c2d3';
+    expect(Object.keys(harness.servers).sort()).toEqual([
+      'add',
+      'browseKey',
+      'probe',
+      'remove',
+      'trust',
+    ]);
+    await harness.servers.probe({ server: id });
+    expect(electron.invoke).toHaveBeenLastCalledWith('harness:ssh-server-probe', { server: id });
+    const trust = { server: id, fingerprint: `SHA256:${'A'.repeat(43)}` };
+    await harness.servers.trust(trust);
+    expect(electron.invoke).toHaveBeenLastCalledWith('harness:ssh-server-trust', trust);
+    await harness.servers.remove({ server: id });
+    expect(electron.invoke).toHaveBeenLastCalledWith('harness:ssh-server-remove', { server: id });
+    await harness.servers.browseKey({});
+    expect(electron.invoke).toHaveBeenLastCalledWith('harness:ssh-key-browse', {});
+    const add = {
+      name: 'Box',
+      host: 'box.example',
+      port: 22,
+      user: 'me',
+      auth: { method: 'agent' as const },
+    };
+    await harness.servers.add(add);
+    expect(electron.invoke).toHaveBeenLastCalledWith('harness:ssh-server-add', add);
   });
 
   it('names the five add-project channels, and sends each request through its own channel only', async () => {

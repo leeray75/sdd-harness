@@ -13,9 +13,18 @@
 // environment's files part (D41), so it does not import node:fs.
 
 import { randomUUID } from 'node:crypto';
-import { isIPv6 } from 'node:net';
-import { dirname, isAbsolute } from 'node:path';
-import { hasLineBreak } from '../../shared/project-rules';
+import { dirname } from 'node:path';
+import {
+  cleanServerAuth,
+  cleanServerHost,
+  cleanServerName,
+  cleanServerPort,
+  cleanServerUser,
+  DEFAULT_SSH_PORT,
+  FINGERPRINT_PATTERN,
+  SERVER_REASONS,
+  type ServerAuthInput,
+} from '../../shared/ssh-server-form';
 import { localEnvironment } from '../env';
 import { secretName, type SecretKind } from '../env/ssh-command';
 import type { Logger } from '../log';
@@ -26,12 +35,10 @@ import { writeFileAtomic } from '../tools/atomic-write';
 export const SERVERS_FILE_NAME = 'ssh-servers.json';
 
 export { secretName, type SecretKind } from '../env/ssh-command';
+export { DEFAULT_SSH_PORT, SERVER_REASONS };
 
 /** How the app signs in to a server (D43). The key's passphrase and a password are never here. */
-export type SshAuth =
-  | { method: 'key'; keyPath: string; hasPassphrase: boolean }
-  | { method: 'agent' }
-  | { method: 'password' };
+export type SshAuth = ServerAuthInput;
 
 /** One saved server. `hostKey` is a pinned `SHA256:<base64>` fingerprint, or null until it is trusted. */
 export interface SshServer {
@@ -46,33 +53,6 @@ export interface SshServer {
 
 /** The result of a write: the server it touched, or the fixed reason it was refused. */
 export type ServerResult = { ok: true; server: SshServer } | { ok: false; reason: string };
-
-/** The fixed refusal reasons. None echoes a value from the input. */
-export const SERVER_REASONS = {
-  noServer: 'no saved server with this id',
-  invalid: 'the server details are not valid',
-  name: 'the name must be 1 to 80 characters with no line break',
-  host: 'the host must be a DNS name, an IPv4 address or an IPv6 address',
-  port: 'the port must be a whole number from 1 to 65535',
-  user: 'the user name is not valid',
-  auth: 'the sign-in method is not valid',
-  keyPath: 'the key file must be an absolute path to a file',
-  secret: 'the password or key passphrase is not valid',
-  secretRequired: 'a password or key passphrase is needed for this sign-in method',
-  secretUnexpected: 'no password or key passphrase is used with this sign-in method',
-  secretSave: 'the password or key passphrase could not be saved, so nothing changed',
-  fingerprint: 'the host key fingerprint must be a SHA256 fingerprint',
-  hostKey: 'the host key is pinned only by trusting it',
-  inUse: 'a project uses this server, so it cannot be removed',
-  save: 'the servers could not be saved, so nothing changed',
-  failed: 'the action failed',
-} as const;
-
-/** The longest server name, in characters. */
-export const MAX_SERVER_NAME_LENGTH = 80;
-
-/** The default SSH port. */
-export const DEFAULT_SSH_PORT = 22;
 
 /** The fields a caller may set when a server is added or changed. */
 const FIELD_KEYS = ['name', 'host', 'port', 'user', 'auth'] as const;
@@ -127,71 +107,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const DNS_NAME = /^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/;
-const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
-const USER_NAME = /^[a-z_][a-z0-9_.-]{0,31}$/;
-const FINGERPRINT = /^SHA256:[A-Za-z0-9+/]{43}$/;
-const MAX_KEY_PATH_LENGTH = 1024;
-
-/** The trimmed name when it is 1 to 80 characters with no line break; otherwise null. */
-function cleanName(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const trimmed = value.trim();
-  const length = Array.from(trimmed).length;
-  if (length < 1 || length > MAX_SERVER_NAME_LENGTH) return null;
-  if (hasLineBreak(trimmed)) return null;
-  return trimmed;
-}
-
-/** A DNS name, an IPv4 literal, or an IPv6 literal (bare or in brackets). No space, no `@`, no leading `-`. */
-function cleanHost(value: unknown): string | null {
-  if (typeof value !== 'string' || value.length === 0 || value.length > 255) return null;
-  if (value.startsWith('[') && value.endsWith(']')) {
-    return isIPv6(value.slice(1, -1)) ? value : null;
-  }
-  if (IPV4.test(value)) {
-    return value.split('.').every((octet) => Number(octet) <= 255) ? value : null;
-  }
-  if (isIPv6(value)) return value;
-  return DNS_NAME.test(value) ? value : null;
-}
-
-function cleanPort(value: unknown): number | null {
-  if (typeof value !== 'number' || !Number.isInteger(value)) return null;
-  return value >= 1 && value <= 65535 ? value : null;
-}
-
-function cleanUser(value: unknown): string | null {
-  return typeof value === 'string' && USER_NAME.test(value) ? value : null;
-}
-
-/** The sign-in method, with exactly the keys of its shape. A key file must be an absolute local path. */
-function cleanAuth(value: unknown): Check<SshAuth> {
-  if (!isRecord(value)) return fail(SERVER_REASONS.auth);
-  const keys = Object.keys(value).sort().join(',');
-  if (value['method'] === 'agent' || value['method'] === 'password') {
-    if (keys !== 'method') return fail(SERVER_REASONS.auth);
-    return ok<SshAuth>({ method: value['method'] === 'agent' ? 'agent' : 'password' });
-  }
-  if (value['method'] === 'key') {
-    if (keys !== 'hasPassphrase,keyPath,method') return fail(SERVER_REASONS.auth);
-    const keyPath = value['keyPath'];
-    if (
-      typeof keyPath !== 'string' ||
-      keyPath === '' ||
-      keyPath.length > MAX_KEY_PATH_LENGTH ||
-      keyPath.includes('\0') ||
-      hasLineBreak(keyPath) ||
-      !isAbsolute(keyPath)
-    ) {
-      return fail(SERVER_REASONS.keyPath);
-    }
-    const hasPassphrase = value['hasPassphrase'];
-    if (typeof hasPassphrase !== 'boolean') return fail(SERVER_REASONS.auth);
-    return ok<SshAuth>({ method: 'key', keyPath, hasPassphrase });
-  }
-  return fail(SERVER_REASONS.auth);
-}
+const FINGERPRINT = FINGERPRINT_PATTERN;
 
 /** The fields of a server, each checked. The port defaults to 22 when it is not given. */
 interface ServerFields {
@@ -203,15 +119,15 @@ interface ServerFields {
 }
 
 function fieldsOf(input: Record<string, unknown>): Check<ServerFields> {
-  const name = cleanName(input['name']);
+  const name = cleanServerName(input['name']);
   if (name === null) return fail(SERVER_REASONS.name);
-  const host = cleanHost(input['host']);
+  const host = cleanServerHost(input['host']);
   if (host === null) return fail(SERVER_REASONS.host);
-  const port = input['port'] === undefined ? DEFAULT_SSH_PORT : cleanPort(input['port']);
+  const port = input['port'] === undefined ? DEFAULT_SSH_PORT : cleanServerPort(input['port']);
   if (port === null) return fail(SERVER_REASONS.port);
-  const user = cleanUser(input['user']);
+  const user = cleanServerUser(input['user']);
   if (user === null) return fail(SERVER_REASONS.user);
-  const auth = cleanAuth(input['auth']);
+  const auth = cleanServerAuth(input['auth']);
   if (!auth.ok) return auth;
   return ok({ name, host, port, user, auth: auth.value });
 }

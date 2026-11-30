@@ -249,6 +249,16 @@ Labels above fields (12px, `text/muted`). Inputs 38–40px, `bg/app` fill, `bord
 - **The last button** reads Add project, not "Add and open": the workspace it would open is phase 5.
 - **Rules dialog.** The card's menu holds Rules… above Rename. The dialog has the round limit, the model policy and the commit message, and saves through the human-only rules change. For the dev project the item is disabled with "The dev project's rules are fixed".
 
+### Add server dialog (under Add project, D48)
+
+- **Opened from the SSH card.** The card has an **Add server…** button outside its radio, so it works while the card is disabled. Each saved server that is not trusted is listed under the card with **Check host key** and **Remove**. Remove asks first in a modal: "Remove <name>? Its password or passphrase is deleted too."
+- **Panels of one `<dialog>`** (`showModal()`, focus back to the button that opened it, Escape and Not now close it and leave the server saved and untrusted):
+  1. Details: name, host, port (22), user, and the sign-in method (Key file, SSH agent, Password). A key file has a monospace path, **Browse…**, and "The key has a passphrase" with a password field. Save shows the form's reason live, linked with `aria-describedby`, and stays disabled while there is one. Save only saves.
+  2. Before a probe: "Saved, not trusted yet. Check its host key to use it." with **Check host key** (primary) and **Not now**. Nothing is checked until that click. The card's Check host key opens this panel.
+  3. Host key: the server name, the fingerprint in monospace and selectable, "Check this matches the server's key (run ssh-keygen -lf on the server's host key) before you trust it.", with **Trust this key** (primary) and **Not now**. A changed key shows "This server's host key has changed, so it cannot be trusted here" with Close. A failed check shows its reason with **Try again**.
+  4. Result: "Signed in to <name>", or "The key is trusted, but sign-in failed: <reason>", with **Done**.
+- **After the dialog closes,** the Where step reads the facts again. A server pinned in the dialog is selected with the SSH card.
+
 ## 8. Rules the app enforces (and the UI must show)
 
 1. **Human-only actions** (approve spec, approve result, change an approved spec, decide after the round limit, mark as done, change project rules) exist only as buttons the app accepts from a click in its own window. No agent tool can trigger them.

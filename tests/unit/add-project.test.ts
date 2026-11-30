@@ -302,7 +302,7 @@ describe('whereCards', () => {
     const none = whereCards(where(), null)[2];
     expect(none).toMatchObject({
       line: 'Code and commands stay on the server',
-      detail: 'No saved server yet: adding one comes next',
+      detail: 'No saved server yet: add one to use this',
       available: false,
     });
     const trusted = whereCards(where({ servers: [TRUSTED_SERVER] }), null)[2];
@@ -316,7 +316,7 @@ describe('whereCards', () => {
       null,
     )[2];
     expect(untrusted).toMatchObject({
-      detail: 'Host key not trusted yet: trust it to use this',
+      detail: 'Host key not trusted yet: check it to use this',
       tone: 'fix',
       available: false,
     });
