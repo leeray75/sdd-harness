@@ -169,6 +169,22 @@ export function AddProjectWizard({ onDone }: AddProjectWizardProps) {
     setNameEdited(true);
   }
 
+  /**
+   * A saved server changed in the Add server dialog or the remove confirmation: the facts are read again (D48). When a
+   * server was pinned, the SSH card is chosen with that server, so the user can continue at once.
+   */
+  function serversChanged(trusted: string | null) {
+    void window.harness.addProject.where().then(
+      (info) => {
+        setWhere(info);
+        if (trusted !== null) {
+          setChoice((previous) => ({ ...previous, kind: 'ssh', server: trusted }));
+        }
+      },
+      () => undefined,
+    );
+  }
+
   /** Continue on the Where step: the chosen place becomes the environment, and its folder starts. */
   function continueToFolder() {
     if (!canContinueWhere(choice, cards)) return;
@@ -276,6 +292,7 @@ export function AddProjectWizard({ onDone }: AddProjectWizardProps) {
           choice={choice}
           onChoice={setChoice}
           onDockerHost={detectDocker}
+          onServersChanged={serversChanged}
         />
       ) : null}
 

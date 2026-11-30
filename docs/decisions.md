@@ -663,5 +663,24 @@ Format: **Decision** · **Outcome** · **Why** · **Date**.
   - a separate `add` path that skips main's git gate: the wizard's checks are advisory, and main runs its own;
   - a `change-rules` request that names a feature: a rules change names no feature, and the log would carry one that does not exist;
   - browsing an SSH server or a container's folder: the dialog is local, and a remote listing is a later phase.
-- **Not in this decision:** the add-server form and the host-key fingerprint trust (`p4-ssh-server-add`), opening the project after the add (the workspace, phase 5), sessions, connecting a tracker, model routing (phase 8), running the test command (D45), and editing the dev project's rules (it is not in the store).
+- **Not in this decision:** the add-server form and the host-key fingerprint trust (`p4-ssh-server-add`, D48), opening the project after the add (the workspace, phase 5), sessions, connecting a tracker, model routing (phase 8), running the test command (D45), and editing the dev project's rules (it is not in the store).
 - **Date:** 2026-11-29
+
+## D48 · Add server dialog: save, then probe on its own click; trust only the probed fingerprint; gesture-checked server calls
+
+- **Outcome:** a saved SSH server can be added, checked and trusted from the app (`p4-ssh-server-add`). The Add server dialog is opened from the Where step's SSH card, and the card's Check host key and Remove act on the untrusted servers. The screens are the dialog and its panels in `design-notes.md` §7.
+  - **The dialog's panels.** Details (name, host, port, user and the sign-in method: key file with an optional passphrase, SSH agent, or password). Before a probe (the saved server, "Saved, not trusted yet", with Check host key and Not now). Host key (the fingerprint, in monospace, for the user to compare with `ssh-keygen -lf`, with Trust this key and Not now; or the changed and failed answers). Result (the sign-in check).
+  - **One click, one request (D33).** Save only saves: it is one gesture for one `add` call, and it makes no probe. Check host key on the before-a-probe panel is a second click, and it is the only click that probes. Trust this key is a third click for `trust`, which runs the sign-in check itself. A probe runs on no other trigger: not after Save, and not when the dialog opens. The card's Check host key opens the dialog at the before-a-probe panel with no probe. This amends the first draft, which probed straight after Save; the add call had consumed that click, so the probe was refused `no-gesture`.
+  - **Trust pins only main's own probe.** The probe's fingerprint is kept in main for that server, for five minutes, replacing any earlier entry. `trust` refuses unless the request's fingerprint matches an unexpired entry, and a `changed` answer is never kept. The pin stays even when the sign-in check fails.
+  - **Sign-in check after the pin.** After a successful pin main connects once more and reports the result. Both outcomes are shown, and the wizard then selects the server.
+  - **Only untrusted servers are removed here.** A trusted server cannot be removed from the card, and a server a project uses cannot be removed either (the store's rule). Removing deletes the server's password or passphrase with it.
+  - **Throwaway connections close.** `SshTransport.close()` ends the session quietly, and only the probe and sign-in transports call it. The shared transport of a server is closed and dropped when the server is removed (`forgetSshTransport`). Environments still have no close (D41).
+  - **Five gesture-checked calls.** `add`, `probe`, `trust`, `remove` and the key file dialog (`keyBrowse`, which opens at the user's `.ssh` folder) run in `src/main/projects/server-calls.ts`. Each checks the sender, then the request, then the gesture, and answers a result without rejecting. Each writes one log line with no name, host, user, key path, fingerprint, secret or server id. The secret is never sent back to the renderer.
+- **Alternatives not taken:**
+  - probing straight after Save, or adding the probe to the `add` call: both need a second gesture from one click (D33), and the add-then-probe order was refused in the e2e run;
+  - a probe that needs no gesture: it would give a read-only connection a call the user did not make, against "all five need a gesture";
+  - amending D33 to let one gesture serve a save and its probe: a wider change to the gesture rule than this feature needs;
+  - replacing a changed host key from the dialog: a changed key always refuses (D43), and changing it waits for an edit flow;
+  - a server management screen, editing a saved server, and browsing folders on the server.
+- **Not in this decision:** generating keys, reading `~/.ssh/config` or `known_hosts`, re-probing a trusted server, and a live SSH run in CI (the unit tests use fakes and the e2e uses the `HARNESS_SSH_PROBE_FAKE` probe).
+- **Date:** 2026-11-30

@@ -121,6 +121,11 @@ export interface SshTransport {
   readonly sftp: SshSftp;
   /** Runs one command string on a new channel. Never rejects; `{ started: false }` when not connected. */
   exec(command: string, options: SshExecOptions): Promise<SshExecResult>;
+  /**
+   * Ends the session and forgets it, quietly: no lost-connection line, the state becomes `unreachable`, and nothing
+   * happens with no session. Only a throwaway transport (the probe and sign-in check, D48) calls it.
+   */
+  close(): void;
 }
 
 // -- the host key (D43) ---------------------------------------------------------------------------
@@ -518,6 +523,15 @@ export function appSshTransport(server: SshServer, deps: AppSshDeps): SshTranspo
     connectionId: () => sessions,
     sftp: sftpOver(() => session),
     exec: (command, options) => execOver(() => client, state, command, options),
+    close: () => {
+      const current = client;
+      if (current === null) return;
+      // The same quiet path as a deliberate reconnect: no lost-connection note.
+      client = null;
+      session = null;
+      setState('unreachable');
+      current.end();
+    },
   };
   return transport;
 }

@@ -7,8 +7,10 @@ import { DEV_PROJECT_ID } from '../shared/human-actions';
 import { DEFAULT_RULES } from '../shared/project-rules';
 import { tokens } from '../shared/tokens';
 import { startAgentHost, type LiveSupplier } from './agent/host';
-import { environmentFor } from './env';
+import { environmentFor, forgetSshTransport } from './env';
 import { detectDocker } from './env/container-detect';
+import { fakeProbeTransport } from './env/ssh-probe-fake';
+import { appSshTransport, type SshTransport } from './env/ssh-transport';
 import { detectWsl } from './env/wsl-detect';
 import { createHumanActionChannel, type HumanActionSender } from './human/channel';
 import { createGestureTracker } from './human/gesture';
@@ -21,7 +23,8 @@ import { runProjectChecks } from './projects/checks';
 import { createProjectsOverview } from './projects/overview';
 import { createProjectRegistry } from './projects/registry';
 import { createProjectStore, type Project } from './projects/store';
-import { createServerStore, SERVERS_FILE_NAME } from './projects/servers';
+import { createServerCalls, type ServerCalls } from './projects/server-calls';
+import { createServerStore, SERVERS_FILE_NAME, type SshServer } from './projects/servers';
 import {
   parseSecretsArgs,
   runSecretsCommand,
@@ -107,6 +110,14 @@ function addProjectCallsOrThrow(): AddProjectCalls {
   return addProjectCalls;
 }
 
+/** The saved SSH servers' calls (p4-ssh-server-add, D48). Set up with the registry; a call before that is refused. */
+let serverCalls: ServerCalls | null = null;
+
+function serverCallsOrThrow(): ServerCalls {
+  if (serverCalls === null) throw new Error('the projects are not set up yet');
+  return serverCalls;
+}
+
 /**
  * The folder dialog of the wizard's browse call (D47). It is opened only from that call. With no window it gives null.
  * A cancel gives null too.
@@ -116,6 +127,20 @@ async function chooseFolder(defaultPath: string | undefined): Promise<string | n
   const result = await dialog.showOpenDialog(mainWindow, {
     properties: ['openDirectory'],
     ...(defaultPath === undefined ? {} : { defaultPath }),
+  });
+  if (result.canceled) return null;
+  return result.filePaths[0] ?? null;
+}
+
+/**
+ * The key file dialog of the server calls' keyBrowse (D48). It is opened only from that call, at the user's `.ssh`
+ * folder, and shows hidden files so that folder's files can be chosen. With no window, or a cancel, it gives null.
+ */
+async function chooseKeyFile(defaultPath: string): Promise<string | null> {
+  if (!mainWindow || mainWindow.isDestroyed()) return null;
+  const result = await dialog.showOpenDialog(mainWindow, {
+    properties: ['openFile', 'showHiddenFiles'],
+    defaultPath,
   });
   if (result.canceled) return null;
   return result.filePaths[0] ?? null;
@@ -280,6 +305,42 @@ function registerIpcHandlers(): void {
       raw,
     );
   });
+
+  // The saved SSH servers (D48). Each call checks the sender, its request and the gesture itself.
+  ipcMain.handle(IPC_CHANNELS.sshServerAdd, (event: IpcMainInvokeEvent, raw: unknown) => {
+    return serverCallsOrThrow().add(
+      { senderId: event.sender.id, frameUrl: event.senderFrame?.url },
+      raw,
+    );
+  });
+
+  ipcMain.handle(IPC_CHANNELS.sshServerProbe, (event: IpcMainInvokeEvent, raw: unknown) => {
+    return serverCallsOrThrow().probe(
+      { senderId: event.sender.id, frameUrl: event.senderFrame?.url },
+      raw,
+    );
+  });
+
+  ipcMain.handle(IPC_CHANNELS.sshServerTrust, (event: IpcMainInvokeEvent, raw: unknown) => {
+    return serverCallsOrThrow().trust(
+      { senderId: event.sender.id, frameUrl: event.senderFrame?.url },
+      raw,
+    );
+  });
+
+  ipcMain.handle(IPC_CHANNELS.sshServerRemove, (event: IpcMainInvokeEvent, raw: unknown) => {
+    return serverCallsOrThrow().remove(
+      { senderId: event.sender.id, frameUrl: event.senderFrame?.url },
+      raw,
+    );
+  });
+
+  ipcMain.handle(IPC_CHANNELS.sshKeyBrowse, (event: IpcMainInvokeEvent, raw: unknown) => {
+    return serverCallsOrThrow().keyBrowse(
+      { senderId: event.sender.id, frameUrl: event.senderFrame?.url },
+      raw,
+    );
+  });
 }
 
 /**
@@ -431,6 +492,32 @@ async function setUpProjects(): Promise<void> {
     chooseFolder,
     registry: createdRegistry,
     overview,
+  });
+
+  // The Add server dialog's calls (D48). The probe is the fake only in an unpackaged run that asks for it. The key
+  // file dialog opens only from keyBrowse.
+  const probeFake = !app.isPackaged && process.env['HARNESS_SSH_PROBE_FAKE'] === '1';
+  const probeTransport = (server: SshServer): SshTransport =>
+    probeFake
+      ? fakeProbeTransport(server)
+      : appSshTransport(server, { secrets, logger: log, latest: (id) => servers.get(id) });
+  serverCalls = createServerCalls({
+    isTrustedSender: senderOf,
+    tracker: gestureTracker,
+    logger: log,
+    servers,
+    probeTransport,
+    projectsUsing: (serverId) =>
+      store
+        .list()
+        .some(
+          (project) =>
+            project.environment.kind === 'ssh' && project.environment.server === serverId,
+        ),
+    forgetTransport: forgetSshTransport,
+    chooseKeyFile,
+    homeDir: app.getPath('home'),
+    now: () => Date.now(),
   });
 
   app.once('before-quit', () => {

@@ -415,7 +415,7 @@ function sshCard(where: WhereInfo): WhereCard {
   if (where.servers.length === 0) {
     return {
       ...base,
-      detail: 'No saved server yet: adding one comes next',
+      detail: 'No saved server yet: add one to use this',
       tone: 'fix',
       available: false,
     };
@@ -424,7 +424,7 @@ function sshCard(where: WhereInfo): WhereCard {
   if (trusted.length === 0) {
     return {
       ...base,
-      detail: 'Host key not trusted yet: trust it to use this',
+      detail: 'Host key not trusted yet: check it to use this',
       tone: 'fix',
       available: false,
     };

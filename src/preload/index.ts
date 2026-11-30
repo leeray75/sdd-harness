@@ -23,6 +23,17 @@ import type {
   ProjectActionResult,
   ProjectsOverview,
 } from '../shared/project-overview';
+import type {
+  AddServerRequest,
+  AddServerResult,
+  KeyBrowseRequest,
+  KeyBrowseResult,
+  ProbeResult,
+  RemoveServerResult,
+  ServerIdRequest,
+  TrustRequest,
+  TrustResult,
+} from '../shared/ssh-server-form';
 
 // The only object the renderer can reach. `ipcRenderer` stays inside this
 // module: it is used to make the call, never exposed.
@@ -44,6 +55,19 @@ const harness: HarnessBridge = {
       ipcRenderer.invoke(IPC_CHANNELS.projectBrowse, request) as Promise<BrowseResult>,
     add: (request: AddProjectRequest) =>
       ipcRenderer.invoke(IPC_CHANNELS.projectAdd, request) as Promise<AddProjectResult>,
+  },
+  // The saved SSH servers (D48). Each passes only its request; main checks the sender, the request and the gesture.
+  servers: {
+    add: (request: AddServerRequest) =>
+      ipcRenderer.invoke(IPC_CHANNELS.sshServerAdd, request) as Promise<AddServerResult>,
+    probe: (request: ServerIdRequest) =>
+      ipcRenderer.invoke(IPC_CHANNELS.sshServerProbe, request) as Promise<ProbeResult>,
+    trust: (request: TrustRequest) =>
+      ipcRenderer.invoke(IPC_CHANNELS.sshServerTrust, request) as Promise<TrustResult>,
+    remove: (request: ServerIdRequest) =>
+      ipcRenderer.invoke(IPC_CHANNELS.sshServerRemove, request) as Promise<RemoveServerResult>,
+    browseKey: (request: KeyBrowseRequest) =>
+      ipcRenderer.invoke(IPC_CHANNELS.sshKeyBrowse, request) as Promise<KeyBrowseResult>,
   },
   projects: {
     list: () => ipcRenderer.invoke(IPC_CHANNELS.projectsList) as Promise<ProjectsOverview>,

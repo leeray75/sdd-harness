@@ -13,10 +13,15 @@ import { join, posix } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as localGit from '../../src/main/git/git';
 import type { SshServer } from '../../src/main/projects/servers';
-import { environmentFor, UNSUPPORTED_ENVIRONMENT } from '../../src/main/env';
+import { environmentFor, forgetSshTransport, UNSUPPORTED_ENVIRONMENT } from '../../src/main/env';
 import { createSshEnvironment, SSH_RECONNECT_REASONS } from '../../src/main/env/ssh';
 import { secretName, spawnLine, UNSHARE_PROBE_LINE } from '../../src/main/env/ssh-command';
-import { checkHostKey, fingerprintOf, signInFor } from '../../src/main/env/ssh-transport';
+import {
+  appSshTransport,
+  checkHostKey,
+  fingerprintOf,
+  signInFor,
+} from '../../src/main/env/ssh-transport';
 import { createServerStore } from '../../src/main/projects/servers';
 import type { SecretStore } from '../../src/main/secrets/store';
 import type { Environment } from '../../src/main/env/types';
@@ -509,6 +514,55 @@ describe('environmentFor: the SSH kind (AC10)', () => {
     expect(environmentFor({ kind: 'ssh', server: 7 }, { ssh })).toEqual(refused);
     expect(environmentFor({ kind: 'ssh' }, { ssh })).toEqual(refused);
     expect(environmentFor({ kind: 'ssh', server: KNOWN })).toEqual(refused);
+  });
+});
+
+describe('close and forget: a throwaway transport ends quietly (D48, AC3)', () => {
+  const FORGET = 'aaaaaaaa-0000-4000-8000-000000000003';
+
+  it('the fake records the close and moves to unreachable', async () => {
+    mkdirSync(join(base, 'env-close'), { recursive: true });
+    const fake = fakeSshTransport(join(base, 'env-close'));
+    expect((await fake.connect()).ok).toBe(true);
+    expect(fake.state()).toBe('connected');
+    fake.close();
+    expect(fake.closes).toBe(1);
+    expect(fake.state()).toBe('unreachable');
+  });
+
+  it('the app transport with no session closes without a line, and stays unreachable', () => {
+    const lines: string[] = [];
+    const logger = { info: (m: string) => lines.push(m), error: (m: string) => lines.push(m) };
+    const transport = appSshTransport(SERVER, { secrets: memorySecrets(), logger });
+    expect(() => transport.close()).not.toThrow();
+    expect(transport.state()).toBe('unreachable');
+    expect(lines).toEqual([]);
+  });
+
+  it('forgetSshTransport closes the shared transport and drops it, so the next use makes a new one', () => {
+    mkdirSync(join(base, 'env-forget'), { recursive: true });
+    const server = { ...SERVER, id: FORGET };
+    const fake = fakeSshTransport(join(base, 'env-forget'));
+    let made = 0;
+    const ssh = {
+      servers: { get: (id: string) => (id === FORGET ? server : null) },
+      secrets: memorySecrets(),
+      logger: { info: () => undefined, error: () => undefined },
+      transportFor: () => {
+        made += 1;
+        return fake;
+      },
+    };
+    expect(environmentFor({ kind: 'ssh', server: FORGET }, { ssh }).ok).toBe(true);
+    expect(made).toBe(1);
+    forgetSshTransport(FORGET);
+    expect(fake.closes).toBe(1);
+    expect(environmentFor({ kind: 'ssh', server: FORGET }, { ssh }).ok).toBe(true);
+    expect(made).toBe(2);
+  });
+
+  it('forgetSshTransport does nothing for a server with no transport', () => {
+    expect(() => forgetSshTransport('aaaaaaaa-0000-4000-8000-000000000004')).not.toThrow();
   });
 });
 

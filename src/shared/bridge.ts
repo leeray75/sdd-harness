@@ -18,6 +18,17 @@ import type {
   ProjectActionResult,
   ProjectsOverview,
 } from './project-overview';
+import type {
+  AddServerRequest,
+  AddServerResult,
+  KeyBrowseRequest,
+  KeyBrowseResult,
+  ProbeResult,
+  RemoveServerResult,
+  ServerIdRequest,
+  TrustRequest,
+  TrustResult,
+} from './ssh-server-form';
 
 /** Name of the single global the preload exposes to the renderer. */
 export const BRIDGE_GLOBAL_NAME = 'harness' as const;
@@ -37,6 +48,11 @@ export const IPC_CHANNELS = {
   projectChecks: 'harness:project-checks',
   projectBrowse: 'harness:project-browse',
   projectAdd: 'harness:project-add',
+  sshServerAdd: 'harness:ssh-server-add',
+  sshServerProbe: 'harness:ssh-server-probe',
+  sshServerTrust: 'harness:ssh-server-trust',
+  sshServerRemove: 'harness:ssh-server-remove',
+  sshKeyBrowse: 'harness:ssh-key-browse',
 } as const;
 
 /** Event channel names. Main sends these to the renderer; each one must also be sent from src/main. */
@@ -97,5 +113,21 @@ export interface HarnessBridge {
     action(request: ProjectActionRequest): Promise<ProjectActionResult>;
     /** Calls `cb` (with no argument) when the overview changed. Returns a function that removes this listener. */
     onChanged(cb: () => void): () => void;
+  };
+  /**
+   * The saved SSH servers (p4-ssh-server-add, D48). Main checks the sender, the request and the gesture of each call.
+   * No password, passphrase or host key pin crosses this member; the key file the dialog picks is the only path returned.
+   */
+  servers: {
+    /** Saves a server, untrusted, with its password or key passphrase. The secret is not sent back. */
+    add(request: AddServerRequest): Promise<AddServerResult>;
+    /** Probes a saved server's host key on a throwaway connection. */
+    probe(request: ServerIdRequest): Promise<ProbeResult>;
+    /** Pins the host key the probe showed, then checks the sign-in. */
+    trust(request: TrustRequest): Promise<TrustResult>;
+    /** Removes an untrusted server nothing uses. */
+    remove(request: ServerIdRequest): Promise<RemoveServerResult>;
+    /** The key file dialog, at the user's `.ssh` folder. */
+    browseKey(request: KeyBrowseRequest): Promise<KeyBrowseResult>;
   };
 }
