@@ -16,6 +16,7 @@ The phase doc suggested five subtasks; the user chose a split into eight. Today 
 | 6   | p4-project-checks     | Automatic checks and their results: git repository, code host from origin, tracker, test command, earlier specs (D45)                                                                                                                | done    | [SUMMARY](../specs/p4-project-checks/SUMMARY.md)  | `9f0a00d` (PR #36; work `d41c9ed`, close `6c4eaa0`) |
 | 7   | p4-projects-screen    | Projects screen: cards with environment, path, six-segment stage bar, state and one action; Needs you, Running and Shipped panel; no-projects and unreachable (Reconnect) states                                                     | done    | [SUMMARY](../specs/p4-projects-screen/SUMMARY.md) | `cc1c53c` (PR #37; work `c4b826d`, close `da9c6b6`) |
 | 8   | p4-add-project-wizard | Add project wizard: where (four environments with detected details and disabled options with their fix), folder and checks, rules and models                                                                                         | pending |                                                   |                                                     |
+| 9   | p4-ssh-server-add     | Add-server form in the add wizard: the password or key passphrase into the secret store, and the host key's fingerprint shown and trusted (a connect probe that returns the offered fingerprint)                                     | pending |                                                   |                                                     |
 
 ## Decisions added
 
@@ -30,6 +31,8 @@ The phase doc suggested five subtasks; the user chose a split into eight. Today 
 - D45: project checks (`p4-project-checks`). `runProjectChecks(env, root)` returns the five checks (git repository, code host, tracker, test command, earlier specs) with the statuses `ok`, `warn`, `info`, `fail` and `not-checked`. `originUrl` is on every git part, and a code host keeps the host only, never the URL or a credential. The tracker is inferred from the tickets and the host and never connected (D8). No network or sign-in probe; an unreachable environment is all `not-checked` with no reconnect; results are not stored. The rules are in [`docs/environments.md`](../environments.md) ("Project checks").
 - D46: Projects screen (`p4-projects-screen`). The shared overview model and its pure derivations in `src/shared/project-overview.ts`; main builds the overview through each environment, recomputing only on a watcher refresh, a state change or an action (push, not poll), with a freshness limit for other features' folders; two IPC calls (`projects-list`, `project-action`) with the sender, guard, gesture and logging checks; Reconnect, Rename and Remove as gesture-checked project actions, not human-only; the other actions shown disabled until their phase; `HARNESS_USER_DATA` for unpackaged runs. The rules are in [`docs/workflow-engine.md`](../workflow-engine.md) ("Projects").
 
+- D47: add project wizard and project rules (`p4-add-project-wizard`). Three steps (Where, Folder and checks, and Rules and models) over five wizard calls in `src/main/projects/add.ts`. Each call checks the sender first, then the guard, and browse and add also need a gesture; each writes one log line and returns fixed reasons. Only a git check that is not ok blocks the add, and main runs that check again. The Rules dialog changes a project's rules through `{ action: 'change-rules', project, rules }`, which amends D33's request for that action, with its own handler through `registry.changeRules`. Adding stays gesture-checked, not human-only (D3). The rules are in [`docs/decisions.md`](../decisions.md) (D47) and [`docs/workflow-engine.md`](../workflow-engine.md) ("Projects").
+
 ## Decide during planning
 
 - SSH library and how credentials are handled: decided in `p4-env-ssh`, recorded as D43.
@@ -37,21 +40,27 @@ The phase doc suggested five subtasks; the user chose a split into eight. Today 
 
 ## Follow-ups
 
+- From `p4-add-project-wizard`:
+  - **Built (D47).** The five wizard calls in `src/main/projects/add.ts`, the `change-rules` handler, the wizard in `src/renderer/projects/add/`, the Rules dialog, the e2e test and the docs. Not run on a live machine here: the WSL, SSH and container cards, the reconnect of an SSH or container place, and the folder dialog with a real picker. The e2e asserts none of the WSL, SSH or container cards, and it does not drive the native dialog.
+  - **A repository with no commit fails the git check.** `currentBranch` runs `git rev-parse --abbrev-ref HEAD`, which fails before the first commit, so a bare `git init` gets "Git did not answer" (D45). The spec's e2e fixture assumed `git init` alone passes; the fixture makes one empty commit instead. Whether a repository with no commit should pass, or say that it has none, is a product decision for the user.
+  - **The Docker call's log label** is `docker detection`, not `docker`, so the environment boundary scan (which reads a bare `'docker'` string before a comma as a program name) stays clean. The line is `add project docker detection: ...`.
+  - **Readings of the spec.** `where` and `docker` log only their refusals, as their paragraph says, although the call rule says one line per call. A server that is saved but not trusted gives the SSH card's "Host key not trusted yet" detail. `checks` answers an invalid request with code `invalid`. `browse` also refuses a `.` or `..` segment on the share path, which the spec does not name. A container project's root starts at `/workspaces/<name>`, and its folder is the container's label.
+  - **Add project appears twice on the Projects screen,** in the header and in the empty-state card, as the spec says. The e2e scopes its locator to the list.
 - From `p4-projects-screen`:
   - **Merged:** `cc1c53c` (PR #37). The pull request was merged while its CI run (`46164029024`) was still running; it then passed on all four jobs, as did the push run on `main` (`46164059497`).
-  - **The build.** One spec revision (revision 1), raised at T1 before any review: Shipped this week includes unreachable projects. Review round 1 passed with no findings. Runtime checks: the cost of the recompute on a container project (one full scan per watcher refresh); design-notes §9 still describes the empty state as a centered card with Add project, which row 8 should reconcile when it enables the button.
-  - The store-write follow-up is half done: rename and remove reach the store through the gesture-checked project actions (D46). Rules editing (`setRules` and `change-rules`) and the add call stay with `p4-add-project-wizard` (row 8).
+  - **The build.** One spec revision (revision 1), raised at T1 before any review: Shipped this week includes unreachable projects. Review round 1 passed with no findings. Runtime checks: the cost of the recompute on a container project (one full scan per watcher refresh); Row 8 enabled the button and left design-notes §9 unchanged, as its spec says (D47).
+  - The store-write follow-up is half done: rename and remove reach the store through the gesture-checked project actions (D46). Rules editing (`setRules` and `change-rules`) and the add call were done in `p4-add-project-wizard` (row 8, D47).
   - `buildOptionsFor` still has no caller. The build start in the phase 7 build view must pass the project's round limit and commit format.
-  - The checks are still for row 8: the projects screen does not run `runProjectChecks`, and no IPC reaches it.
+  - The checks reach the wizard in row 8 (D47). The projects screen still does not run `runProjectChecks`, and no IPC reaches it.
   - Freshness limit (D46): a change inside another feature's folder, such as a PLAN.md status, shows at that project's next refresh, state change or action. Nothing polls to hide it.
-  - The disabled actions wait for phase 5 (Approve spec, Approve spec again, Decide, Review result, Continue planning, New feature) and phase 7 (Start build, Watch build). Add project waits for row 8.
+  - The disabled actions wait for phase 5 (Approve spec, Approve spec again, Decide, Review result, Continue planning, New feature) and phase 7 (Start build, Watch build). Add project is enabled by row 8 (D47).
 - From `p4-project-checks`:
-  - Row 8 (`p4-add-project-wizard`) calls `runProjectChecks(env, root)` and shows its five results; the projects screen does not show them.
+  - Done in row 8 (D47): the wizard calls `runProjectChecks(env, root)` and shows its five results; the projects screen does not show them.
   - The design's "signed in" line for the code host is not shown: the checks never sign in or probe the remote (D45).
   - The Connect tracker button has nothing to connect yet. The tracker check only infers a name and says "Not connected"; connecting comes later.
   - On a dev container the checks cost several `wsl.exe` round trips (each docker call is one), and the marker-file read adds more. The wizard and the projects screen should not re-run the checks on every poll.
 - From `p4-env-container`:
-  - The add wizard (`p4-add-project-wizard`) calls `detectDocker` and must show the container's fixed reasons; no detection runs at start.
+  - Done in row 8 (D47): the wizard calls `detectDocker` and shows the container's fixed reasons; no detection runs at start.
   - The container backend's live walk is slow: each docker call is a `wsl.exe` process (about 0.5 s), and the lock watcher lists the spec folders about once a second. The walk on a container takes tens of minutes, so `pnpm test:live` runs it with a 90-minute limit. The projects screen and the phase 7 build view should not poll a container through the watcher more than needed.
   - A program that stops after its marker but before its exit is not reported as the container being gone. The next call finds the container gone, so the project turns unreachable then.
   - Decided in revision 1: the group kill is `kill -s KILL -- -<pgid>`, and the gone-container lines are docker's own, by line start. Not taken: `kill -KILL -<pgid>` (not verified on a live group), and the literal substring patterns, which a program's output could match.
@@ -71,11 +80,11 @@ The phase doc suggested five subtasks; the user chose a split into eight. Today 
 
 - From `p4-project-store`:
   - Nothing calls `buildOptionsFor` yet. The build start (D39, with its UI or IPC, in the phase 7 build view) must pass the project's round limit and commit format, and must not build a runner without the project.
-  - No UI or IPC reaches the store: `change-rules` keeps no handler and answers `not-available`. `p4-projects-screen` added the list, rename and remove calls (D46), each with the user gesture check; `p4-add-project-wizard` adds the add and rules calls.
+  - Row 8 (D47) gave the store its UI: the wizard's add call and the `change-rules` handler reach it. `p4-projects-screen` added the list, rename and remove calls (D46), each with the user gesture check; `p4-add-project-wizard` adds the add and rules calls.
   - The model policy is stored and validated, and nothing routes on it yet (phase 8).
   - A stored project whose folder has moved or been removed stays listed until a request for it is refused by its handlers. `p4-project-checks` reports it.
   - The e2e launch has no projects, so the e2e suite covers only the refusal of an unknown project. Done in `p4-projects-screen`: the e2e suite seeds the store file through `HARNESS_USER_DATA` (D46).
-  - The `dev` project exists only in an unpackaged run with `HARNESS_SPIKE_ROOT` set. A packaged app has no dev project and no project until the add wizard exists.
+  - The `dev` project exists only in an unpackaged run with `HARNESS_SPIKE_ROOT` set. A packaged app has no dev project and no project until one is added through the wizard (row 8, D47).
   - The build was clean: review round 1 passed with no findings, with no spec revisions. The reviewer listed two runtime checks:
     - a saved project and the `dev` project that share a root get two watchers;
     - the filesystem-dependent store tests, which run with 15 s and 20 s timeouts, plus a case-only duplicate test that runs on Windows and macOS only.
@@ -98,14 +107,14 @@ The phase doc suggested five subtasks; the user chose a split into eight. Today 
   - **Real wsl.exe quoting.** The fake transport checks the argument arrays, but not how Windows quotes an argument with quotes when it reaches the distribution. Checked live only with bash-quoted arguments.
   - **Watching cost.** Each WSL project lists its spec folder about once a second. The plan's risk: recorded here, to measure if it matters.
   - **Share names.** A Linux name with a backslash or a colon cannot be reached through the share (`ENOENT`).
-  - **Detection is not wired.** `detectWsl` is for the add wizard (`p4-add-project-wizard`).
+  - **Detection is wired in row 8 (D47).** `detectWsl` runs when the wizard's where call is made, on Windows only.
   - **Stopped distributions.** A stopped distribution gives a code for each call, not an unreachable state. Decided by `p4-env-ssh` (D43): the unreachable and read-only states cover WSL too (a missing share root or a run that cannot start), and `reconnect()` starts a stopped distribution. The Reconnect button and the read-only look are `p4-projects-screen`.
   - **WSLENV.** The wsl.exe process gets `WSLENV` set to the crossing names, which replaces the app's own `WSLENV` for that process.
   - **Live walk on this machine.** `pnpm test:live` runs the WSL walk, and it needs Windows with WSL and git in the default distribution (or `HARNESS_WSL_DISTRO`). It is skipped elsewhere.
   - **The build.** One spec revision (the rename retry), paused before any review. Review round 1 found one stale comment in `spec-lock.ts`, which was fixed, and round 2 passed. The live WSL walk passed three runs in a row (about 16 s each). The reviewer listed two runtime checks: the group kill of a hung command on real WSL, and a Linux git process outliving a killed `wsl.exe`.
   - **Linux CI failures.** The `check (Linux)` Unit tests failed on `main` from this subtask's merge (runs `45759188885` and `45759278127`, and again on `4965bb1`). They are fixed by `p4-ci-linux-fix`: the share-result mapping in `linuxResult` and the WSL name check in `environmentFor`. The last case, the env-recording WSL `run_command` test (run `45862070215`, a non-executable fixture on Linux), is fixed by `p4-ci-linux-fix-2`: the fixture is written with mode `0o755`. Merged: `p4-ci-linux-fix` in `b827150` (PR #31), `p4-ci-linux-fix-2` in `576a991` (PR #32); `check (Linux)` is green on PR #32's run `45863794358`.
 - From `p4-env-ssh`:
-  - **Not wired to a UI.** No IPC reaches the server store or `trustHostKey`. The add wizard (`p4-add-project-wizard`) adds servers and shows the fingerprint to confirm. The projects screen (`p4-projects-screen`, D46) shows the unreachable state and the Reconnect button, which reaches `reconnect` through the project action channel; the read-only sessions wait for phase 5.
+  - **Not wired to a UI.** No IPC reaches the server store or `trustHostKey`. Adding a server and showing its fingerprint to confirm are row 9 (`p4-ssh-server-add`); no IPC reaches the server store yet. The projects screen (`p4-projects-screen`, D46) shows the unreachable state and the Reconnect button, which reaches `reconnect` through the project action channel; the read-only sessions wait for phase 5.
   - **Stop before the marker.** A timeout or an abort that comes before the launcher's group marker closes only the channel, as the spec says, so a remote program can keep running (review R1-2; documented in `docs/environments.md`).
   - **Packaging.** `electron-builder.yml` has `npmRebuild: false`, and `pnpm-workspace.yaml` has `allowBuilds` entries, so the optional native `cpu-features` of `ssh2` is never built. A native module added later would need the rebuild back.
   - **Runtime checks.**

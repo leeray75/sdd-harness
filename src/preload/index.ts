@@ -6,7 +6,18 @@ import {
   toHarnessPlatform,
   type HarnessBridge,
 } from '../shared/bridge';
-import type { HumanActionRequest, HumanActionResult } from '../shared/human-actions';
+import type {
+  AddProjectRequest,
+  AddProjectResult,
+  BrowseRequest,
+  BrowseResult,
+  ChecksRequest,
+  ChecksResult,
+  DockerInfo,
+  DockerRequest,
+  WhereInfo,
+} from '../shared/add-project';
+import type { HumanActionResult, HumanRequest } from '../shared/human-actions';
 import type {
   ProjectActionRequest,
   ProjectActionResult,
@@ -19,8 +30,21 @@ const harness: HarnessBridge = {
   getVersion: () => ipcRenderer.invoke(IPC_CHANNELS.getVersion) as Promise<string>,
   platform: toHarnessPlatform(process.platform),
   // The request goes to main as it is; main checks it, the sender and the gesture.
-  humanAction: (request: HumanActionRequest) =>
+  humanAction: (request: HumanRequest) =>
     ipcRenderer.invoke(IPC_CHANNELS.humanAction, request) as Promise<HumanActionResult>,
+  // The wizard's calls (D47). Each passes only its request; main checks the sender, the request and, for browse and
+  // add, the gesture.
+  addProject: {
+    where: () => ipcRenderer.invoke(IPC_CHANNELS.addProjectWhere) as Promise<WhereInfo>,
+    docker: (request: DockerRequest) =>
+      ipcRenderer.invoke(IPC_CHANNELS.addProjectDocker, request) as Promise<DockerInfo>,
+    checks: (request: ChecksRequest) =>
+      ipcRenderer.invoke(IPC_CHANNELS.projectChecks, request) as Promise<ChecksResult>,
+    browse: (request: BrowseRequest) =>
+      ipcRenderer.invoke(IPC_CHANNELS.projectBrowse, request) as Promise<BrowseResult>,
+    add: (request: AddProjectRequest) =>
+      ipcRenderer.invoke(IPC_CHANNELS.projectAdd, request) as Promise<AddProjectResult>,
+  },
   projects: {
     list: () => ipcRenderer.invoke(IPC_CHANNELS.projectsList) as Promise<ProjectsOverview>,
     // The request goes to main as it is; main checks it, the sender and the gesture.

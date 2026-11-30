@@ -176,6 +176,7 @@ export function createProjectsOverview(deps: ProjectsOverviewDeps): ProjectsOver
           state: registry.stateOf(project.id) ?? 'unreachable',
           removable: project.id !== DEV_PROJECT_ID,
           roundLimit: project.rules.roundLimit,
+          rules: { ...project.rules },
           open: cached.open.map((feature) => ({ ...feature })),
           shipped: cached.shipped.map((item) => ({ ...item })),
         };

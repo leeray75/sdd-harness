@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cardView, type ProjectOverview } from '../../src/shared/project-overview';
+import { DEFAULT_RULES } from '../../src/shared/project-rules';
 import { stageOf } from '../../src/shared/workflow';
 import {
   cardTone,
@@ -7,7 +8,9 @@ import {
   DEV_PROJECT_REASON,
   filterLabel,
   formatShippedDate,
+  DEV_RULES_REASON,
   menuRules,
+  rulesRule,
   RECONNECT_FIRST_REASON,
   sectionHeading,
 } from '../../src/renderer/projects/view';
@@ -21,6 +24,7 @@ function project(overrides: Partial<ProjectOverview> = {}): ProjectOverview {
     state: 'connected',
     removable: true,
     roundLimit: 3,
+    rules: { ...DEFAULT_RULES },
     open: [],
     shipped: [],
     ...overrides,
@@ -83,6 +87,17 @@ describe('cardTone', () => {
 
   it('is neutral with nothing open', () => {
     expect(cardTone(project(), cardView(project()))).toBe('neutral');
+  });
+});
+
+describe('rulesRule (D47)', () => {
+  it('disables the dev project Rules with its fixed reason, and enables a stored project', () => {
+    expect(rulesRule(project({ removable: false }))).toEqual({
+      enabled: false,
+      reason: DEV_RULES_REASON,
+    });
+    expect(rulesRule(project())).toEqual({ enabled: true, reason: '' });
+    expect(rulesRule(project({ state: 'unreachable' }))).toEqual({ enabled: true, reason: '' });
   });
 });
 

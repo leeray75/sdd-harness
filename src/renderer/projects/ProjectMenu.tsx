@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, type RefObject } from 'react';
 import type { ProjectOverview } from '../../shared/project-overview';
-import { menuRules, type MenuItemRule } from './view';
+import { menuRules, rulesRule, type MenuItemRule } from './view';
 import './ProjectMenu.css';
 
 export interface ProjectMenuProps {
@@ -9,6 +9,7 @@ export interface ProjectMenuProps {
   onOpenChange: (open: boolean) => void;
   /** The menu button. Focus returns to it on Escape or a click outside. */
   triggerRef: RefObject<HTMLButtonElement | null>;
+  onRules: () => void;
   onRename: () => void;
   onRemove: () => void;
 }
@@ -54,6 +55,7 @@ export function ProjectMenu({
   open,
   onOpenChange,
   triggerRef,
+  onRules,
   onRename,
   onRemove,
 }: ProjectMenuProps) {
@@ -101,6 +103,14 @@ export function ProjectMenu({
       </button>
       {open ? (
         <div id={panelId} className="project-menu__panel">
+          <MenuItem
+            label="Rules…"
+            rule={rulesRule(project)}
+            onSelect={() => {
+              onOpenChange(false);
+              onRules();
+            }}
+          />
           <MenuItem
             label="Rename"
             rule={rules.rename}

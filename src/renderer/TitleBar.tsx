@@ -47,7 +47,11 @@ function CaptionButtons({ maximized }: { maximized: boolean }) {
   );
 }
 
-export function TitleBar() {
+/**
+ * The title bar. `location` is the breadcrumb of the screen, for example `Projects / Add project` (p4-add-project-wizard);
+ * the last part is the current one. Empty, as before, when the screen names no location.
+ */
+export function TitleBar({ location = [] }: { location?: readonly string[] }) {
   const { platform, window: controls } = window.harness;
   const isMac = platform === 'darwin';
   const [maximized, setMaximized] = useState(false);
@@ -88,7 +92,14 @@ export function TitleBar() {
         </svg>
         <span>SDD Harness</span>
       </div>
-      <nav className="titlebar__location" aria-label="Location" />
+      <nav className="titlebar__location" aria-label="Location">
+        {location.map((part, index) => (
+          <span key={`${index}-${part}`} className="titlebar__crumb">
+            {index > 0 ? <span aria-hidden="true">/</span> : null}
+            <span aria-current={index === location.length - 1 ? 'page' : undefined}>{part}</span>
+          </span>
+        ))}
+      </nav>
       <div className="titlebar__spacer" />
       {isMac ? null : <CaptionButtons maximized={maximized} />}
     </header>

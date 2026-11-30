@@ -1,0 +1,420 @@
+/* The Add project wizard (p4-add-project-wizard, D47). Every value is a token from styles/tokens.css: no hex literal. */
+
+.add-wizard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-18);
+  box-sizing: border-box;
+  max-width: 880px;
+  padding: var(--space-22) var(--space-28);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--size-body);
+  line-height: var(--line-height-body);
+}
+
+.add-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.add-title {
+  margin: 0;
+  font-size: var(--size-page-title);
+  font-weight: var(--weight-semibold);
+}
+
+.add-subtitle {
+  margin: 0;
+  font-size: var(--size-meta);
+  color: var(--text-muted);
+}
+
+.add-muted {
+  font-size: var(--size-meta);
+  color: var(--text-muted);
+}
+
+.add-alert {
+  margin: 0;
+  font-size: var(--size-meta);
+  color: var(--red-text);
+}
+
+.add-alert--block {
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--red-panel-border);
+  border-radius: var(--radius-control);
+  background: var(--red-panel);
+}
+
+.add-reason {
+  align-self: center;
+  font-size: var(--size-meta);
+  color: var(--text-muted);
+}
+
+/* The step pills: done is green with a check, the current step is blue, a future one is dashed. */
+.add-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.add-step {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-6) var(--space-12);
+  border-radius: var(--radius-pill);
+  border: 1px dashed var(--border-strong);
+  color: var(--text-faint);
+  font-size: var(--size-meta);
+}
+
+.add-step__mark {
+  font-weight: var(--weight-bold);
+}
+
+.add-step--done {
+  border: 1px solid var(--green-panel-border);
+  background: var(--green-panel);
+  color: var(--green-text);
+}
+
+.add-step--current {
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-soft-text);
+}
+
+/* The where cards: a radio group of labels. */
+.add-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-12);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.add-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding: var(--space-16);
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  cursor: pointer;
+}
+
+.add-card--selected {
+  border-color: var(--accent);
+  background: var(--accent-active-card);
+}
+
+.add-card--unavailable {
+  border-style: dashed;
+  background: transparent;
+  cursor: default;
+}
+
+.add-card__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.add-card__title {
+  font-size: var(--size-feature-title);
+  font-weight: var(--weight-semibold);
+}
+
+.add-card__line {
+  font-size: var(--size-meta);
+  color: var(--text-muted);
+}
+
+.add-card__detail {
+  font-size: var(--size-meta);
+}
+
+.add-card__detail--ready {
+  color: var(--green-text);
+}
+
+.add-card__detail--fix,
+.add-card__detail--pending {
+  color: var(--text-faint);
+}
+
+/* The fields and the selects. */
+.add-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  font-size: var(--size-meta);
+  color: var(--text-muted);
+}
+
+.add-field__label {
+  color: var(--text-muted);
+}
+
+.add-input {
+  box-sizing: border-box;
+  height: var(--height-input);
+  padding: 0 var(--space-12);
+  background: var(--bg-app);
+  color: var(--text-primary);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-control);
+  font-family: var(--font-ui);
+  font-size: var(--size-control);
+  max-width: 420px;
+}
+
+.add-input--mono {
+  font-family: var(--font-mono);
+}
+
+.add-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.add-row .add-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.add-container {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+/* The folder step and the checks. */
+.add-folder {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-14);
+}
+
+.add-checks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+}
+
+.add-checks__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+}
+
+.add-checks__title {
+  margin: 0;
+  font-size: var(--size-section-title);
+  font-weight: var(--weight-semibold);
+}
+
+.add-check-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.add-check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-12);
+  padding: var(--space-10) var(--space-12);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+.add-check--skeleton {
+  min-height: 44px;
+  background: var(--bg-raised);
+  border-color: transparent;
+}
+
+.add-check__status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 96px;
+  font-size: var(--size-meta);
+  font-weight: var(--weight-semibold);
+}
+
+.add-check--ok .add-check__status {
+  color: var(--green-text);
+}
+
+.add-check--warn .add-check__status {
+  color: var(--amber-text);
+}
+
+.add-check--fail .add-check__status {
+  color: var(--red-text);
+}
+
+.add-check--info .add-check__status,
+.add-check--not-checked .add-check__status {
+  color: var(--text-muted);
+}
+
+.add-check__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.add-check__title {
+  font-weight: var(--weight-medium);
+}
+
+.add-check__detail,
+.add-check__fix {
+  font-size: var(--size-meta);
+  color: var(--text-muted);
+}
+
+/* The rules step. */
+.add-rules {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.add-rules__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-14);
+}
+
+.add-rules__title {
+  margin: 0;
+  font-size: var(--size-section-title);
+  font-weight: var(--weight-semibold);
+}
+
+.add-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-16);
+  padding: var(--space-12) var(--space-16);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+.add-switch__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.add-switch__title {
+  font-weight: var(--weight-medium);
+}
+
+.add-switch__line {
+  font-size: var(--size-meta);
+  color: var(--text-muted);
+}
+
+/* The Next bar. */
+.add-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-14);
+  border-radius: var(--radius-card);
+  border: 1px solid var(--accent-active-card-border);
+  background: var(--accent-active-card-alt);
+}
+
+.add-next__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-control);
+  background: var(--bg-app);
+  color: var(--accent-soft-text);
+}
+
+.add-next__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 220px;
+}
+
+.add-next__kicker {
+  font-size: var(--size-label);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--letter-spacing-label);
+  text-transform: uppercase;
+  color: var(--accent-soft-text);
+}
+
+.add-next__title {
+  font-size: var(--size-control);
+  font-weight: var(--weight-semibold);
+}
+
+.add-next__line {
+  font-size: var(--size-meta);
+  color: var(--text-muted);
+}
+
+.add-next__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+/* A spinner while the add runs; a plain ring, no colour alone. */
+.add-spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: var(--space-8);
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: add-spin 0.8s linear infinite;
+}
+
+@keyframes add-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .add-spinner {
+    animation: none;
+  }
+}

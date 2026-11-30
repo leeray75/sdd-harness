@@ -186,6 +186,19 @@ describe('list order and caching (AC4)', () => {
     const overview = await build(f).list();
     expect(overview.projects[0]?.roundLimit).toBe(1);
   });
+
+  it('fills the rules with the full set of the project rules (D47)', async () => {
+    const f = fakes();
+    const alpha = project('a', 'Alpha', '/a');
+    alpha.rules = {
+      roundLimit: 2,
+      modelPolicy: 'self-hosted-only',
+      commitFormat: '[{ticket}] {summary}',
+    };
+    f.setProjects([alpha]);
+    const overview = await build(f).list();
+    expect(overview.projects[0]?.rules).toEqual(alpha.rules);
+  });
 });
 
 describe('recompute triggers (AC4)', () => {

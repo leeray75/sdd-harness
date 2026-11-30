@@ -17,12 +17,15 @@ import './ProjectsScreen.css';
 
 const FILTERS: readonly ProjectFilter[] = ['all', 'local', 'wsl', 'ssh', 'container'];
 
-const ADD_REASON = 'Comes with the Add project wizard';
-
 const NO_COUNTS = { all: 0, local: 0, wsl: 0, ssh: 0, container: 0 } as const;
 
+export interface ProjectsScreenProps {
+  /** Opens the Add project wizard (p4-add-project-wizard). The header and the empty state both call it. */
+  onAddProject: () => void;
+}
+
 /** The Projects screen (design/screens/Projects.dc.html): the filters, the cards and the side panel. */
-export function ProjectsScreen() {
+export function ProjectsScreen({ onAddProject }: ProjectsScreenProps) {
   const [overview, setOverview] = useState<ProjectsOverview | null>(null);
   const [failed, setFailed] = useState(false);
   const [filter, setFilter] = useState<ProjectFilter>('all');
@@ -65,7 +68,9 @@ export function ProjectsScreen() {
             Each project is a repo folder on this computer, in WSL, on a server or in a container.
           </p>
         </div>
-        <AddProjectButton />
+        <Button variant="primary" onClick={onAddProject}>
+          Add project
+        </Button>
       </header>
 
       {failed ? (
@@ -96,6 +101,9 @@ export function ProjectsScreen() {
               <p className="projects__empty-text">
                 Add a repo folder on this computer, in WSL, on a server or in a container.
               </p>
+              <Button variant="primary" onClick={onAddProject}>
+                Add project
+              </Button>
             </div>
           ) : (
             <div className="projects__grid">
@@ -162,19 +170,5 @@ export function ProjectsScreen() {
         </aside>
       </div>
     </div>
-  );
-}
-
-/** The header's Add project button: visible, disabled until the Add project wizard (row 8) comes. */
-function AddProjectButton() {
-  return (
-    <>
-      <Button variant="primary" disabled title={ADD_REASON} aria-describedby="projects-add-reason">
-        Add project
-      </Button>
-      <span id="projects-add-reason" className="sr-only">
-        {ADD_REASON}
-      </span>
-    </>
   );
 }

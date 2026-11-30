@@ -5,7 +5,7 @@
 // No derived text contains a node id: the feature slug is the only value inserted into a text.
 
 import { isProjectId } from './human-actions';
-import type { RoundLimit } from './project-rules';
+import type { ProjectRules, RoundLimit } from './project-rules';
 import { type PathId, STAGE_IDS, type StageView, stageLabel, stageOf } from './workflow';
 
 // ---------------------------------------------------------------------------------------------
@@ -67,6 +67,8 @@ export interface ProjectOverview {
   /** False for the dev project, which is not in the store. */
   removable: boolean;
   roundLimit: RoundLimit;
+  /** The project's rules, so the Rules dialog shows the current values (p4-add-project-wizard, D47). */
+  rules: ProjectRules;
   /** The open features, in folder order. */
   open: OpenFeature[];
   /** Closed features whose closedAt is within the last 7 days of the overview's `now`. */

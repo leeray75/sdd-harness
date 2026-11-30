@@ -1,7 +1,18 @@
 // Contract between the preload bridge and the main process. Shared by both
 // sides, so it must not import Node, Electron or DOM APIs.
 
-import type { HumanActionRequest, HumanActionResult } from './human-actions';
+import type {
+  AddProjectRequest,
+  AddProjectResult,
+  BrowseRequest,
+  BrowseResult,
+  ChecksRequest,
+  ChecksResult,
+  DockerInfo,
+  DockerRequest,
+  WhereInfo,
+} from './add-project';
+import type { HumanActionResult, HumanRequest } from './human-actions';
 import type {
   ProjectActionRequest,
   ProjectActionResult,
@@ -21,6 +32,11 @@ export const IPC_CHANNELS = {
   humanAction: 'harness:human-action',
   projectsList: 'harness:projects-list',
   projectAction: 'harness:project-action',
+  addProjectWhere: 'harness:add-project-where',
+  addProjectDocker: 'harness:add-project-docker',
+  projectChecks: 'harness:project-checks',
+  projectBrowse: 'harness:project-browse',
+  projectAdd: 'harness:project-add',
 } as const;
 
 /** Event channel names. Main sends these to the renderer; each one must also be sent from src/main. */
@@ -52,8 +68,27 @@ export interface HarnessBridge {
   getVersion(): Promise<string>;
   platform: HarnessPlatform;
   window: HarnessWindowControls;
-  /** Asks main to run a human-only action. Main accepts it only right after a user gesture (D33). */
-  humanAction(request: HumanActionRequest): Promise<HumanActionResult>;
+  /**
+   * Asks main to run a human-only action (D33): a feature action, or the rules change (D47). Main accepts it only
+   * right after a user gesture.
+   */
+  humanAction(request: HumanRequest): Promise<HumanActionResult>;
+  /**
+   * The add-project wizard (p4-add-project-wizard, D47). Main checks the sender and the request of each call. Browse and
+   * add also need a user gesture. No secret, host key, host name or server address crosses this member.
+   */
+  addProject: {
+    /** The Where step's facts: the platform, WSL and the saved servers (id, name and trusted only). */
+    where(): Promise<WhereInfo>;
+    /** The Docker detection of one host. Asked only when a Docker-based place is picked. */
+    docker(request: DockerRequest): Promise<DockerInfo>;
+    /** The five checks of a folder, nothing stored. */
+    checks(request: ChecksRequest): Promise<ChecksResult>;
+    /** The folder dialog, for This computer or a WSL distribution. */
+    browse(request: BrowseRequest): Promise<BrowseResult>;
+    /** Adds the project after main's git gate. */
+    add(request: AddProjectRequest): Promise<AddProjectResult>;
+  };
   /** The Projects screen (p4-projects-screen, D46): the overview, the three project actions and the change event. */
   projects: {
     /** The overview. Rejects for a sender that is not the app window. */

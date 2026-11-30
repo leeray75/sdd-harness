@@ -28,7 +28,10 @@ import type { SpecHandlers } from '../human/spec-handlers';
 import type { SpecLockWatcher } from '../workflow/spec-watch';
 import type { AddProjectInput, Project, ProjectResult, ProjectStore } from './store';
 
-/** The four human-only actions that a project's handlers answer (change-rules has none). */
+/**
+ * The four human-only actions that a project's handlers answer. change-rules is not one of them: it is answered by
+ * changeRules below (p4-add-project-wizard, D47).
+ */
 export type ProjectAction = 'approve-spec' | 'edit-approved-spec' | 'approve-result' | 'mark-done';
 
 /** A project's state (D43): `connected`, or `unreachable` when its environment cannot be used now. */
@@ -88,6 +91,12 @@ export interface ProjectRegistry {
   removeProject(id: string): Promise<ProjectResult>;
   /** Renames a stored project through the store. The dev project and an unknown id get the store's refusal. */
   renameProject(id: string, name: string): Promise<ProjectResult>;
+  /**
+   * Stores a project's rules through the store (p4-add-project-wizard, D47). The dev project and an unknown id are
+   * refused with the store's no-project reason. An unreachable project works too: its handlers are rebuilt from the
+   * new rules when its watcher next runs (live()).
+   */
+  changeRules(id: string, rules: ProjectRules): Promise<ProjectResult>;
   /**
    * Calls the listener with the project id after each completed spec-lock refresh of that project's watcher
    * (p4-projects-screen). Returns the function that stops it.
@@ -386,6 +395,14 @@ export function createProjectRegistry(deps: ProjectRegistryDeps): ProjectRegistr
       const entry = entries.get(id);
       if (entry !== undefined && id !== DEV_PROJECT_ID) entry.project = renamed.project;
       return renamed;
+    },
+
+    async changeRules(id, rules) {
+      // The dev project has no stored rules, and an unknown id is not stored: both get the same fixed reason.
+      if (id === DEV_PROJECT_ID) return { ok: false, reason: NO_PROJECT };
+      const changed = await store.setRules(id, rules);
+      // The entry keeps its old rules on purpose: live() compares them with the store's and rebuilds the handlers.
+      return changed;
     },
 
     onSpecsRefresh(listener) {

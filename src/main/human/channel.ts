@@ -5,13 +5,16 @@
 //   2. the request passes the guard (parseHumanActionRequest);
 //   3. a real user gesture came just before the call (the tracker).
 // Then the registry: an action with no handler is refused as not-available. Phase 3 registers
-// the real handlers. Each call logs exactly one decision line.
+// the feature handlers; p4-add-project-wizard registers the one change-rules handler (D47). Each
+// call logs exactly one decision line.
 
 import {
-  parseHumanActionRequest,
-  type HumanActionId,
+  type ChangeRulesRequest,
+  type FeatureActionId,
   type HumanActionRequest,
   type HumanActionResult,
+  type HumanRequest,
+  parseHumanActionRequest,
 } from '../../shared/human-actions';
 import type { Logger } from '../log';
 import type { GestureTracker } from './gesture';
@@ -22,9 +25,14 @@ export interface HumanActionSender {
   frameUrl: string | undefined;
 }
 
-/** Runs one human-only action. The result is returned to the caller. */
+/** Runs one feature action. The result is returned to the caller. */
 export type HumanActionHandler = (
   request: HumanActionRequest,
+) => HumanActionResult | Promise<HumanActionResult>;
+
+/** Runs the rules change (D47). The result is returned to the caller. */
+export type ChangeRulesHandler = (
+  request: ChangeRulesRequest,
 ) => HumanActionResult | Promise<HumanActionResult>;
 
 export interface HumanActionChannelDeps {
@@ -35,8 +43,10 @@ export interface HumanActionChannelDeps {
 }
 
 export interface HumanActionChannel {
-  /** Registers the handler for one action. Throws if that action already has one. */
-  register(action: HumanActionId, handler: HumanActionHandler): void;
+  /** Registers the handler for one feature action. Throws if that action already has one. */
+  register(action: FeatureActionId, handler: HumanActionHandler): void;
+  /** Registers the one change-rules handler. Throws if it already has one (D47). */
+  registerChangeRules(handler: ChangeRulesHandler): void;
   /** Runs the checks and the handler for one raw request from the renderer. */
   handle(sender: HumanActionSender, raw: unknown): Promise<HumanActionResult>;
 }
@@ -50,18 +60,20 @@ const FAILED_REASON = 'the action failed';
 const INVALID_LABEL = 'invalid';
 
 export function createHumanActionChannel(deps: HumanActionChannelDeps): HumanActionChannel {
-  const handlers = new Map<HumanActionId, HumanActionHandler>();
+  const handlers = new Map<FeatureActionId, HumanActionHandler>();
+  let changeRules: ChangeRulesHandler | undefined;
 
-  /** Writes the one decision line for a call. A valid request adds its feature and project. */
+  /**
+   * Writes the one decision line for a call. A valid feature request adds its feature and project; a rules change adds
+   * only its project, so the rules never reach the log.
+   */
   function logDecision(
     action: string,
     outcome: 'accepted' | 'refused',
     code: string,
-    scope?: { feature: string; project: string },
+    scope?: string,
   ): void {
-    const line =
-      `human action ${action}: ${outcome} (${code})` +
-      (scope === undefined ? '' : ` feature=${scope.feature} project=${scope.project}`);
+    const line = `human action ${action}: ${outcome} (${code})` + (scope ?? '');
     if (outcome === 'accepted') {
       deps.logger.info(line);
     } else {
@@ -73,10 +85,16 @@ export function createHumanActionChannel(deps: HumanActionChannelDeps): HumanAct
     code: 'untrusted-sender' | 'invalid' | 'no-gesture' | 'not-available',
     reason: string,
     action: string,
-    scope?: { feature: string; project: string },
+    scope?: string,
   ): HumanActionResult {
     logDecision(action, 'refused', code, scope);
     return { ok: false, code, reason };
+  }
+
+  /** The log scope of a valid request: the feature and the project, or only the project for a rules change. */
+  function scopeOf(request: HumanRequest): string {
+    if (request.action === 'change-rules') return ` project=${request.project}`;
+    return ` feature=${request.feature} project=${request.project}`;
   }
 
   return {
@@ -85,6 +103,13 @@ export function createHumanActionChannel(deps: HumanActionChannelDeps): HumanAct
         throw new Error(`a handler is already registered for ${action}`);
       }
       handlers.set(action, handler);
+    },
+
+    registerChangeRules(handler) {
+      if (changeRules !== undefined) {
+        throw new Error('a handler is already registered for change-rules');
+      }
+      changeRules = handler;
     },
 
     async handle(sender, raw) {
@@ -99,24 +124,31 @@ export function createHumanActionChannel(deps: HumanActionChannelDeps): HumanAct
         return refuse('invalid', parsed.reason, INVALID_LABEL);
       }
       const request = parsed.request;
-      const { action, project, feature } = request;
-      const scope = { feature, project };
+      const action = request.action;
+      const scope = scopeOf(request);
 
       // 3. The gesture. Each gesture is used by one request, whatever happens next.
       if (!deps.tracker.consume()) {
         return refuse('no-gesture', NO_GESTURE_REASON, action, scope);
       }
 
-      // 4. The registry.
-      const handler = handlers.get(action);
-      if (handler === undefined) {
+      // 4. The registry: the handler for this action, bound to this request.
+      let call: (() => HumanActionResult | Promise<HumanActionResult>) | undefined;
+      if (request.action === 'change-rules') {
+        const handler = changeRules;
+        call = handler === undefined ? undefined : () => handler(request);
+      } else {
+        const handler = handlers.get(request.action);
+        call = handler === undefined ? undefined : () => handler(request);
+      }
+      if (call === undefined) {
         return refuse('not-available', NOT_AVAILABLE_REASON, action, scope);
       }
 
       // 5. The handler. A throw is logged by its error name only, never by its message.
       let result: HumanActionResult;
       try {
-        result = await handler(request);
+        result = await call();
       } catch (error) {
         const name = error instanceof Error ? error.name : 'non-error';
         deps.logger.error(`human action ${action}: handler threw (${name})`);
