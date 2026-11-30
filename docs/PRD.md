@@ -113,7 +113,9 @@ Built so far: the project store and the per-project rules (`p4-project-store`, D
 Acceptance:
 
 - [ ] An unreachable environment shows Reconnect and opens sessions read-only.
-- [ ] Removing a project never deletes files.
+  - **Reconnect:** holds. An unreachable project's card shows its unreachable text with an enabled Reconnect (D43, D46; `tests/unit/project-overview.test.ts`). The action reconnects the environment (`tests/unit/project-actions.test.ts`), and the backends come back after a reconnect (`env-ssh`, `env-container` and `env-connection` tests).
+  - **Read-only sessions:** carried to Phase 5, because sessions don't exist until then. It is in that phase's Definition of done.
+- [x] Removing a project never deletes files. The store drops only its entry (D40), and `tests/e2e/projects-screen.spec.ts` checks the folder is kept after Remove.
 
 ### F4 · Workspace: chat, documents and the Next bar
 

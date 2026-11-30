@@ -53,9 +53,9 @@ The split the user chose has eight subtasks, listed in the progress file. Row 3,
 
 ## Definition of done
 
-- [ ] All F3 acceptance criteria pass
-- [ ] The three Projects screens match the designs
-- [ ] A project in each environment type runs the phase 3 headless flow
+- [x] All F3 acceptance criteria pass ("opens sessions read-only" carried to Phase 5, which has no sessions until then)
+- [x] The three Projects screens match the designs
+- [x] A project in each environment type runs the phase 3 headless flow
 
 ## Instructions for Claude (follow these in order)
 
