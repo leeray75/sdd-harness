@@ -122,8 +122,14 @@ describe('the local watch part', () => {
       (_type, name) => events.push(name ?? ''),
       () => undefined,
     );
-    writeFileSync(join(watched, 'new.txt'), 'x');
-    for (let waited = 0; events.length === 0 && waited < 10_000; waited += 50) {
+    // macOS FSEvents can take a moment to start its stream after the watch begins, and a change made before then is
+    // never reported. So a fresh file is written every 250 ms until the first event arrives, instead of one write
+    // right after the watch starts.
+    for (let waited = 0, written = 0; events.length === 0 && waited < 10_000; waited += 50) {
+      if (waited % 250 === 0) {
+        writeFileSync(join(watched, `new-${written}.txt`), 'x');
+        written += 1;
+      }
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
     expect(events.length).toBeGreaterThan(0);
