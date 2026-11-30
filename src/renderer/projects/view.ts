@@ -67,6 +67,19 @@ export function menuRules(project: ProjectOverview): {
   return { rename, remove };
 }
 
+/** The reason the dev project's Rules is disabled: its rules come from the dev settings, not the store (D47). */
+export const DEV_RULES_REASON = "The dev project's rules are fixed";
+
+/**
+ * The Rules item of the card menu (p4-add-project-wizard, D47). It is disabled for the dev project only, which is not in
+ * the store. An unreachable project's rules can still be changed: they are stored, and its handlers follow them later.
+ */
+export function rulesRule(project: ProjectOverview): MenuItemRule {
+  return project.removable
+    ? { enabled: true, reason: '' }
+    : { enabled: false, reason: DEV_RULES_REASON };
+}
+
 /**
  * Keeps the newest list request. Each request takes the next number; only the newest one may write the screen, so a
  * slow older response never replaces a newer one.

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { IPC_CHANNELS, toHarnessPlatform, type HarnessBridge } from '../../src/shared/bridge';
-import type { HumanActionRequest, HumanActionResult } from '../../src/shared/human-actions';
+import type { HumanActionResult, HumanRequest } from '../../src/shared/human-actions';
 
 const electron = vi.hoisted(() => ({
   exposed: new Map<string, unknown>(),
@@ -42,7 +42,7 @@ describe('the human-action channel name and member', () => {
 
   it('gives the bridge a humanAction member with the request and result types', () => {
     expectTypeOf<HarnessBridge['humanAction']>().toEqualTypeOf<
-      (request: HumanActionRequest) => Promise<HumanActionResult>
+      (request: HumanRequest) => Promise<HumanActionResult>
     >();
   });
 });
@@ -54,15 +54,36 @@ describe('the preload bridge', () => {
     await import('../../src/preload/index');
   });
 
-  it('exposes the harness global with the existing members, humanAction and the projects member', () => {
+  it('exposes the harness global with the existing members, humanAction, the projects member and the add-project member', () => {
     const harness = electron.exposed.get('harness') as Record<string, unknown>;
     expect(Object.keys(harness).sort()).toEqual([
+      'addProject',
       'getVersion',
       'humanAction',
       'platform',
       'projects',
       'window',
     ]);
+  });
+
+  it('names the five add-project channels, and sends each request through its own channel only', async () => {
+    expect(IPC_CHANNELS.addProjectWhere).toBe('harness:add-project-where');
+    expect(IPC_CHANNELS.addProjectDocker).toBe('harness:add-project-docker');
+    expect(IPC_CHANNELS.projectChecks).toBe('harness:project-checks');
+    expect(IPC_CHANNELS.projectBrowse).toBe('harness:project-browse');
+    expect(IPC_CHANNELS.projectAdd).toBe('harness:project-add');
+    const harness = electron.exposed.get('harness') as HarnessBridge;
+    await harness.addProject.where();
+    expect(electron.invoke).toHaveBeenLastCalledWith('harness:add-project-where');
+    const docker = { docker: { kind: 'host' as const } };
+    await harness.addProject.docker(docker);
+    expect(electron.invoke).toHaveBeenLastCalledWith('harness:add-project-docker', docker);
+    const checks = { environment: { kind: 'local' as const }, root: 'C:\\repo' };
+    await harness.addProject.checks(checks);
+    expect(electron.invoke).toHaveBeenLastCalledWith('harness:project-checks', checks);
+    const browse = { environment: { kind: 'local' as const } };
+    await harness.addProject.browse(browse);
+    expect(electron.invoke).toHaveBeenLastCalledWith('harness:project-browse', browse);
   });
 
   it('sends the project list and action through the project channels, and passes no event to onChanged', async () => {

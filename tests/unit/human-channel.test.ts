@@ -6,11 +6,18 @@ import {
   type HumanActionSender,
 } from '../../src/main/human/channel';
 import { createGestureTracker, type GestureTracker } from '../../src/main/human/gesture';
-import { HUMAN_ACTION_IDS, type HumanActionResult } from '../../src/shared/human-actions';
+import type { FeatureActionId, HumanActionResult } from '../../src/shared/human-actions';
 
 const TRUSTED: HumanActionSender = { senderId: 1, frameUrl: 'app://page' };
 const REQUEST = { action: 'approve-spec', project: 'dev', feature: 'demo' };
 const SECRET = 'SECRET-VALUE-987';
+/** The four feature actions: each registers with register(); change-rules has its own registration (D47). */
+const FEATURE_ACTIONS: FeatureActionId[] = [
+  'approve-spec',
+  'approve-result',
+  'mark-done',
+  'edit-approved-spec',
+];
 
 /** A tracker whose consume answer the test sets. Records how often it was consumed. */
 function fakeTracker(answer: boolean) {
@@ -217,11 +224,105 @@ describe('a registered handler', () => {
     );
   });
 
-  it('allows a registration for each different action', () => {
+  it('allows a registration for each different feature action', () => {
     const { channel } = makeChannel();
-    for (const action of HUMAN_ACTION_IDS) {
+    for (const action of FEATURE_ACTIONS) {
       expect(() => channel.register(action, () => ({ ok: true }))).not.toThrow();
     }
+  });
+});
+
+describe('registerChangeRules (D47)', () => {
+  const RULES_PROJECT = '0b6f2c1e-8d4a-4f3b-9c2d-1a2b3c4d5e6f';
+  const RULES_REQUEST = {
+    action: 'change-rules',
+    project: RULES_PROJECT,
+    rules: { roundLimit: 2, commitFormat: `${SECRET} {summary}` },
+  };
+
+  it('runs the one handler with the checked rules, after the sender, guard and gesture', async () => {
+    const { channel, consume } = makeChannel();
+    const handler = vi.fn<(request: unknown) => HumanActionResult>(() => ({ ok: true }));
+    channel.registerChangeRules(handler);
+    expect(await channel.handle(TRUSTED, RULES_REQUEST)).toEqual({ ok: true });
+    expect(consume).toHaveBeenCalledTimes(1);
+    expect(handler).toHaveBeenCalledWith({
+      action: 'change-rules',
+      project: RULES_PROJECT,
+      rules: { roundLimit: 2, modelPolicy: 'defaults', commitFormat: `${SECRET} {summary}` },
+    });
+  });
+
+  it('answers not-available with no handler registered', async () => {
+    const { channel } = makeChannel();
+    expect(await channel.handle(TRUSTED, RULES_REQUEST)).toEqual({
+      ok: false,
+      code: 'not-available',
+      reason: 'no handler is registered for this action',
+    });
+  });
+
+  it('refuses a second change-rules registration', () => {
+    const { channel } = makeChannel();
+    channel.registerChangeRules(() => ({ ok: true }));
+    expect(() => channel.registerChangeRules(() => ({ ok: true }))).toThrow(
+      'a handler is already registered for change-rules',
+    );
+  });
+
+  it('refuses the dev project and a feature key before the gesture is used', async () => {
+    const { channel, consume } = makeChannel();
+    channel.registerChangeRules(() => ({ ok: true }));
+    const dev = await channel.handle(TRUSTED, { ...RULES_REQUEST, project: 'dev' });
+    expect(dev).toMatchObject({ ok: false, code: 'invalid' });
+    const withFeature = await channel.handle(TRUSTED, { ...RULES_REQUEST, feature: 'demo' });
+    expect(withFeature).toMatchObject({ ok: false, code: 'invalid' });
+    expect(consume).not.toHaveBeenCalled();
+  });
+
+  it('refuses a rules key on another action', async () => {
+    const { channel, consume } = makeChannel();
+    const result = await channel.handle(TRUSTED, {
+      action: 'approve-spec',
+      project: 'dev',
+      feature: 'demo',
+      rules: { roundLimit: 2 },
+    });
+    expect(result).toMatchObject({ ok: false, code: 'invalid' });
+    expect(consume).not.toHaveBeenCalled();
+  });
+
+  it('logs the project and never the rules, on accept and on refusal', async () => {
+    const { channel, info, error, consume } = makeChannel();
+    channel.registerChangeRules(() => ({ ok: true }));
+    await channel.handle(TRUSTED, RULES_REQUEST);
+    consume.mockReturnValueOnce(false);
+    await channel.handle(TRUSTED, RULES_REQUEST);
+    expect(lines(info, error)).toEqual([
+      { level: 'info', text: `human action change-rules: accepted (ok) project=${RULES_PROJECT}` },
+      {
+        level: 'error',
+        text: `human action change-rules: refused (no-gesture) project=${RULES_PROJECT}`,
+      },
+    ]);
+    expect(
+      lines(info, error)
+        .map((line) => line.text)
+        .join('\n'),
+    ).not.toContain(SECRET);
+  });
+
+  it('logs a throw by its error name only', async () => {
+    const { channel, error } = makeChannel();
+    channel.registerChangeRules(() => {
+      throw new TypeError(SECRET);
+    });
+    expect(await channel.handle(TRUSTED, RULES_REQUEST)).toMatchObject({
+      code: 'not-available',
+    });
+    const text = error.mock.calls.map((call) => String(call[0])).join('\n');
+    expect(text).toContain('human action change-rules: handler threw (TypeError)');
+    expect(text).not.toContain(SECRET);
   });
 });
 

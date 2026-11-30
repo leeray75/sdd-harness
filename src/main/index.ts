@@ -1,19 +1,23 @@
-import { app, BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { EVENT_CHANNELS, IPC_CHANNELS } from '../shared/bridge';
+import { EVENT_CHANNELS, IPC_CHANNELS, toHarnessPlatform } from '../shared/bridge';
 import { DEV_PROJECT_ID } from '../shared/human-actions';
 import { DEFAULT_RULES } from '../shared/project-rules';
 import { tokens } from '../shared/tokens';
 import { startAgentHost, type LiveSupplier } from './agent/host';
 import { environmentFor } from './env';
+import { detectDocker } from './env/container-detect';
+import { detectWsl } from './env/wsl-detect';
 import { createHumanActionChannel, type HumanActionSender } from './human/channel';
 import { createGestureTracker } from './human/gesture';
 import { createShipHandlers } from './human/ship-handlers';
 import { createSpecHandlers } from './human/spec-handlers';
 import { log } from './log';
+import { createAddProjectCalls, type AddProjectCalls } from './projects/add';
 import { createProjectActions, type ProjectActions } from './projects/actions';
+import { runProjectChecks } from './projects/checks';
 import { createProjectsOverview } from './projects/overview';
 import { createProjectRegistry } from './projects/registry';
 import { createProjectStore, type Project } from './projects/store';
@@ -93,6 +97,28 @@ let projectActions: ProjectActions | null = null;
 function projectActionsOrThrow(): ProjectActions {
   if (projectActions === null) throw new Error('the projects are not set up yet');
   return projectActions;
+}
+
+/** The add-project wizard's calls (p4-add-project-wizard, D47). Set up with the registry; a call before that is refused. */
+let addProjectCalls: AddProjectCalls | null = null;
+
+function addProjectCallsOrThrow(): AddProjectCalls {
+  if (addProjectCalls === null) throw new Error('the projects are not set up yet');
+  return addProjectCalls;
+}
+
+/**
+ * The folder dialog of the wizard's browse call (D47). It is opened only from that call. With no window it gives null.
+ * A cancel gives null too.
+ */
+async function chooseFolder(defaultPath: string | undefined): Promise<string | null> {
+  if (!mainWindow || mainWindow.isDestroyed()) return null;
+  const result = await dialog.showOpenDialog(mainWindow, {
+    properties: ['openDirectory'],
+    ...(defaultPath === undefined ? {} : { defaultPath }),
+  });
+  if (result.canceled) return null;
+  return result.filePaths[0] ?? null;
 }
 
 // macOS keeps its native traffic lights, drawn inside the 40px title bar.
@@ -218,6 +244,42 @@ function registerIpcHandlers(): void {
       raw,
     );
   });
+
+  // The add-project wizard (D47). Each call checks the sender and its request itself; browse and add also need a gesture.
+  ipcMain.handle(IPC_CHANNELS.addProjectWhere, (event: IpcMainInvokeEvent) => {
+    return addProjectCallsOrThrow().where({
+      senderId: event.sender.id,
+      frameUrl: event.senderFrame?.url,
+    });
+  });
+
+  ipcMain.handle(IPC_CHANNELS.addProjectDocker, (event: IpcMainInvokeEvent, raw: unknown) => {
+    return addProjectCallsOrThrow().docker(
+      { senderId: event.sender.id, frameUrl: event.senderFrame?.url },
+      raw,
+    );
+  });
+
+  ipcMain.handle(IPC_CHANNELS.projectChecks, (event: IpcMainInvokeEvent, raw: unknown) => {
+    return addProjectCallsOrThrow().checks(
+      { senderId: event.sender.id, frameUrl: event.senderFrame?.url },
+      raw,
+    );
+  });
+
+  ipcMain.handle(IPC_CHANNELS.projectBrowse, (event: IpcMainInvokeEvent, raw: unknown) => {
+    return addProjectCallsOrThrow().browse(
+      { senderId: event.sender.id, frameUrl: event.senderFrame?.url },
+      raw,
+    );
+  });
+
+  ipcMain.handle(IPC_CHANNELS.projectAdd, (event: IpcMainInvokeEvent, raw: unknown) => {
+    return addProjectCallsOrThrow().add(
+      { senderId: event.sender.id, frameUrl: event.senderFrame?.url },
+      raw,
+    );
+  });
 }
 
 /**
@@ -324,7 +386,6 @@ async function setUpProjects(): Promise<void> {
   humanActions.register('edit-approved-spec', createdRegistry.handlerFor('edit-approved-spec'));
   humanActions.register('approve-result', createdRegistry.handlerFor('approve-result'));
   humanActions.register('mark-done', createdRegistry.handlerFor('mark-done'));
-  // change-rules has no handler (D40): it is answered not-available.
 
   // The overview (D46) recomputes a project after its watcher refreshes, its state changes or an action on it.
   // Each finished recompute tells the main window, if it is still open.
@@ -343,6 +404,31 @@ async function setUpProjects(): Promise<void> {
     isTrustedSender: senderOf,
     tracker: gestureTracker,
     logger: log,
+    registry: createdRegistry,
+    overview,
+  });
+
+  // The rules change (D47): the one change-rules handler. It is refused for the dev project and an unknown id.
+  humanActions.registerChangeRules(async (request) => {
+    const changed = await createdRegistry.changeRules(request.project, request.rules);
+    if (!changed.ok) return { ok: false, code: 'refused', reason: changed.reason };
+    overview.invalidate(request.project);
+    return { ok: true };
+  });
+
+  // The add-project wizard's calls (D47). The folder dialog opens only from browse.
+  addProjectCalls = createAddProjectCalls({
+    isTrustedSender: senderOf,
+    tracker: gestureTracker,
+    logger: log,
+    platform: toHarnessPlatform(process.platform),
+    detectWsl: () => detectWsl(),
+    detectDocker: (host) => detectDocker(host),
+    servers: () => servers.list(),
+    environmentFor: (descriptor) =>
+      environmentFor(descriptor, { ssh: { servers, secrets, logger: log } }),
+    runChecks: (env, root) => runProjectChecks(env, root),
+    chooseFolder,
     registry: createdRegistry,
     overview,
   });

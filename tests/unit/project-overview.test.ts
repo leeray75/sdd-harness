@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_RULES } from '../../src/shared/project-rules';
 import { NODE_IDS, type PathId } from '../../src/shared/workflow';
 import {
   cardFeature,
@@ -43,6 +44,7 @@ function project(overrides: Partial<ProjectOverview> = {}): ProjectOverview {
     state: 'connected',
     removable: true,
     roundLimit: 3,
+    rules: { ...DEFAULT_RULES },
     open: [],
     shipped: [],
     ...overrides,

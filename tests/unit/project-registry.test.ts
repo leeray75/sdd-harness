@@ -157,11 +157,27 @@ function specStatus(folder: string): string {
   return readFileSync(join(folder, 'docs', 'specs', FEATURE, 'SPECS.md'), 'utf8');
 }
 
+/** The default ship handlers of a project: the commit format is the project's own (G3, D47). */
+const makeShip: ProjectRegistryDeps['makeShipHandlers'] = ({
+  project,
+  env,
+  refresh,
+  controllerNode,
+}) =>
+  createShipHandlers({
+    env,
+    root: project.root,
+    onLockChanged: refresh,
+    controllerNode,
+    commitFormat: project.rules.commitFormat,
+  });
+
 /** Builds a registry over a fresh store, with fake watchers that are recorded. */
 async function makeRegistry(
   options: {
     devProject?: Project;
     environmentFor?: ProjectRegistryDeps['environmentFor'];
+    makeShipHandlers?: ProjectRegistryDeps['makeShipHandlers'];
   } = {},
 ) {
   const watchers: FakeWatcher[] = [];
@@ -192,14 +208,7 @@ async function makeRegistry(
     startLock,
     makeSpecHandlers: ({ project, env, refresh }) =>
       createSpecHandlers({ env, root: project.root, now: () => NOW, onLockChanged: refresh }),
-    makeShipHandlers: ({ project, env, refresh, controllerNode }) =>
-      createShipHandlers({
-        env,
-        root: project.root,
-        onLockChanged: refresh,
-        controllerNode,
-        commitFormat: project.rules.commitFormat,
-      }),
+    makeShipHandlers: options.makeShipHandlers ?? makeShip,
     controllerNode: () => null,
   });
   return { registry, startLock, watchers };
@@ -999,5 +1008,69 @@ describe('spec refreshes and renaming (AC3, p4-projects-screen)', () => {
       reason: STORE_REASONS.name,
     });
     expect(registry.projects()[0]?.name).toBe('A');
+  });
+});
+
+describe('rules changes (D47)', () => {
+  const NEW_RULES = {
+    roundLimit: 2,
+    modelPolicy: 'defaults',
+    commitFormat: '[{ticket}] {summary}',
+  } as const;
+
+  it('stores the rules through the store, and a reloaded store has them', async () => {
+    const { registry } = await makeRegistry();
+    const added = await registry.addProject({ name: 'A', environment: LOCAL, root: projA });
+    if (!added.ok) throw new Error('add failed');
+    const changed = await registry.changeRules(added.project.id, NEW_RULES);
+    expect(changed.ok).toBe(true);
+    expect(registry.projects()[0]?.rules).toEqual(NEW_RULES);
+    const reloaded = createProjectStore({
+      filePath: storePath,
+      newId: () => randomUUID(),
+      now: () => NOW,
+      platform: 'linux',
+      logger,
+    });
+    await reloaded.load();
+    expect(reloaded.get(added.project.id)?.rules).toEqual(NEW_RULES);
+  });
+
+  it('refuses the dev project and an unknown id with the store reason, and changes nothing', async () => {
+    const { registry } = await makeRegistry({
+      devProject: {
+        id: 'dev',
+        name: 'dev',
+        environment: LOCAL,
+        root: projB,
+        rules: { roundLimit: 3, modelPolicy: 'defaults', commitFormat: '{ticket}: {summary}' },
+      },
+    });
+    expect(await registry.changeRules(UNKNOWN, NEW_RULES)).toEqual({
+      ok: false,
+      reason: STORE_REASONS.noProject,
+    });
+    expect(await registry.changeRules('dev', NEW_RULES)).toEqual({
+      ok: false,
+      reason: STORE_REASONS.noProject,
+    });
+    expect(registry.projects().map((project) => project.rules.roundLimit)).toEqual([3]);
+  });
+
+  it('a later request uses handlers built from the new rules', async () => {
+    const makeShipHandlers = vi.fn(makeShip);
+    const { registry } = await makeRegistry({ makeShipHandlers });
+    const added = await registry.addProject({ name: 'A', environment: LOCAL, root: projA });
+    if (!added.ok) throw new Error('add failed');
+    makeShipHandlers.mockClear();
+
+    const changed = await registry.changeRules(added.project.id, NEW_RULES);
+    expect(changed.ok).toBe(true);
+    expect(makeShipHandlers).not.toHaveBeenCalled();
+
+    // The next request reads the store through live(), which rebuilds the handlers from the new rules.
+    registry.buildOptionsFor(added.project.id);
+    const calls = makeShipHandlers.mock.calls;
+    expect(calls[calls.length - 1]?.[0].project.rules).toEqual(NEW_RULES);
   });
 });

@@ -83,7 +83,11 @@ async function setup() {
   for (const action of HUMAN_ACTION_IDS) {
     const spy = vi.fn<() => { ok: true }>(() => ({ ok: true }));
     spies.set(action, spy);
-    channel.register(action, spy);
+    if (action === 'change-rules') {
+      channel.registerChangeRules(spy);
+    } else {
+      channel.register(action, spy);
+    }
   }
   return { deps, runTool, onRuleEvent, spies, info, error };
 }

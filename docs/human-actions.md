@@ -14,15 +14,17 @@ Five actions can change a feature's state in ways that only a person may decide:
 
 The ids are in `HUMAN_ACTION_IDS` in `src/shared/human-actions.ts`. The table above is the plain-language meaning; the UI copy belongs to Phase 3 and later.
 
-**Status:** `approve-spec` and `edit-approved-spec` have handlers from `p3-spec-lock` (D36). `approve-result` and `mark-done` have handlers from `p3-ship` (D38). From `p4-project-store` (D40), all four are registered through the project registry (`src/main/projects/registry.ts`): each one answers for the project the request names, from that project's folder and rules. A request for a project the registry does not know is refused as `refused` with the reason "no project with this id", and changes nothing. With no projects (no dev project), every request that passes the checks gets that refusal. `edit-approved-spec` also asks the feature's build controller before it records the edit (D37): the edit is refused once a build has started. The ship handlers are described in [The ship handlers](#the-ship-handlers). `change-rules` has no handler and is not scheduled.
+**Status:** `approve-spec` and `edit-approved-spec` have handlers from `p3-spec-lock` (D36). `approve-result` and `mark-done` have handlers from `p3-ship` (D38). From `p4-project-store` (D40), all four are registered through the project registry (`src/main/projects/registry.ts`): each one answers for the project the request names, from that project's folder and rules. A request for a project the registry does not know is refused as `refused` with the reason "no project with this id", and changes nothing. With no projects (no dev project), every request that passes the checks gets that refusal. `edit-approved-spec` also asks the feature's build controller before it records the edit (D37): the edit is refused once a build has started. The ship handlers are described in [The ship handlers](#the-ship-handlers). `change-rules` has its own request and one handler, registered through `registerChangeRules` (D47): it calls `registry.changeRules`, which stores the rules through the project store and refuses the dev project and an unknown id.
 
 ## The request and the result
 
-The renderer calls `window.harness.humanAction(request)`. The request is a plain object with exactly three fields (D40 amends the two-field shape of D33):
+The renderer calls `window.harness.humanAction(request)`. A feature action's request is a plain object with exactly three fields (D40 amends the two-field shape of D33):
 
-- `action`: one of the five ids above;
+- `action`: one of the four feature ids above;
 - `project`: `dev` (the dev project of an unpackaged run, from `HARNESS_SPIKE_ROOT`) or a project id, which is a lowercase UUID from the project store;
 - `feature`: a feature slug, which is lowercase letters and digits joined by single dashes, at most 64 characters (for example `p2-human-only-channel`).
+
+The `change-rules` request is `{ action: 'change-rules', project, rules }` (D47). Its `project` is a project id other than `dev`, and its `rules` are the three rule fields, checked by `parseRules` and filled with the defaults. It has no `feature`, and a `rules` key on any other action is refused.
 
 Nothing else is accepted: no extra field, no path, no free text. The result is either `{ ok: true }` or `{ ok: false, code, reason }`, where `code` is one of the five refusal codes below. A `reason` is fixed text and never repeats a value from the request.
 
@@ -86,7 +88,7 @@ The channel is created in `src/main/index.ts`. `setUpProjects` registers the fou
 humanActions.register('approve-spec', registry.handlerFor('approve-spec'));
 ```
 
-A handler gets the checked `{ action, project, feature }` request only. It must not read anything else from the renderer. A handler that refuses returns `{ ok: false, code, reason }` with one of the codes above. The ship handlers call the ship steps, which run git only through `src/main/git/git.ts` (D38). No agent tool reaches them.
+A handler gets the checked `{ action, project, feature }` request only. The `change-rules` handler gets `{ action, project, rules }` only (D47). It must not read anything else from the renderer. A handler that refuses returns `{ ok: false, code, reason }` with one of the codes above. The ship handlers call the ship steps, which run git only through `src/main/git/git.ts` (D38). No agent tool reaches them.
 
 ## The ship handlers
 

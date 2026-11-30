@@ -50,6 +50,10 @@
   color: var(--red-text);
 }
 
+.dialog__input--mono {
+  font-family: var(--font-mono);
+}
+
 .dialog__actions {
   display: flex;
   gap: var(--space-8);

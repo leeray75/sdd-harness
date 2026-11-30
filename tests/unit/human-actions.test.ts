@@ -9,6 +9,9 @@ import {
 
 const PROJECT = '0b6f2c1e-8d4a-4f3b-9c2d-1a2b3c4d5e6f';
 
+/** The four actions that name a feature (D33). change-rules is checked on its own below (D47). */
+const FEATURE_IDS = ['approve-spec', 'approve-result', 'mark-done', 'edit-approved-spec'] as const;
+
 describe('HUMAN_ACTION_IDS', () => {
   it('lists the five human-only actions', () => {
     expect([...HUMAN_ACTION_IDS]).toEqual([
@@ -22,7 +25,7 @@ describe('HUMAN_ACTION_IDS', () => {
 });
 
 describe('parseHumanActionRequest: accepted requests', () => {
-  it.each(HUMAN_ACTION_IDS)('accepts the action %s with a slug feature', (action) => {
+  it.each(FEATURE_IDS)('accepts the action %s with a slug feature', (action) => {
     expect(parseHumanActionRequest({ action, project: 'dev', feature: 'demo' })).toEqual({
       ok: true,
       request: { action, project: 'dev', feature: 'demo' },
@@ -201,6 +204,82 @@ describe('parseHumanActionRequest: reasons', () => {
     });
     if (result.ok) throw new Error('expected a refusal');
     expect(result.reason).not.toContain(long);
+  });
+});
+
+describe('parseHumanActionRequest: change-rules (D47)', () => {
+  const rules = {
+    roundLimit: 2,
+    modelPolicy: 'self-hosted-only',
+    commitFormat: '[{ticket}] {summary}',
+  };
+
+  it('accepts exactly action, project and rules, and fills the defaults', () => {
+    expect(parseHumanActionRequest({ action: 'change-rules', project: PROJECT, rules })).toEqual({
+      ok: true,
+      request: { action: 'change-rules', project: PROJECT, rules },
+    });
+    expect(
+      parseHumanActionRequest({ action: 'change-rules', project: PROJECT, rules: {} }),
+    ).toEqual({
+      ok: true,
+      request: {
+        action: 'change-rules',
+        project: PROJECT,
+        rules: { roundLimit: 3, modelPolicy: 'defaults', commitFormat: '{ticket}: {summary}' },
+      },
+    });
+  });
+
+  it('refuses the dev project, which has no stored rules', () => {
+    expect(parseHumanActionRequest({ action: 'change-rules', project: 'dev', rules })).toEqual({
+      ok: false,
+      reason: 'the dev project has no stored rules',
+    });
+  });
+
+  it('refuses a feature key, and a missing rules key', () => {
+    expect(
+      parseHumanActionRequest({ action: 'change-rules', project: PROJECT, rules, feature: 'a1' })
+        .ok,
+    ).toBe(false);
+    expect(parseHumanActionRequest({ action: 'change-rules', project: PROJECT }).ok).toBe(false);
+  });
+
+  it('refuses bad rules with the rules reason', () => {
+    expect(
+      parseHumanActionRequest({
+        action: 'change-rules',
+        project: PROJECT,
+        rules: { roundLimit: 4 },
+      }),
+    ).toEqual({ ok: false, reason: 'the round limit must be 1, 2 or 3' });
+    expect(
+      parseHumanActionRequest({ action: 'change-rules', project: PROJECT, rules: 'x' }).ok,
+    ).toBe(false);
+  });
+
+  it('refuses a rules key on any other action', () => {
+    for (const action of FEATURE_IDS) {
+      expect(parseHumanActionRequest({ action, project: 'dev', feature: 'demo', rules }).ok).toBe(
+        false,
+      );
+    }
+  });
+
+  it('never echoes a rules value in a reason', () => {
+    const secret = 'SECRET-RULE-555';
+    const bad = [
+      { action: 'change-rules', project: PROJECT, rules: { commitFormat: secret } },
+      { action: 'change-rules', project: PROJECT, rules: { [secret]: 1 } },
+      { action: 'change-rules', project: `${secret}`, rules },
+    ];
+    for (const value of bad) {
+      const result = parseHumanActionRequest(value);
+      expect(result.ok).toBe(false);
+      if (result.ok) throw new Error('expected a refusal');
+      expect(result.reason).not.toContain(secret);
+    }
   });
 });
 

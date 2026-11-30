@@ -240,6 +240,15 @@ Labels above fields (12px, `text/muted`). Inputs 38–40px, `bg/app` fill, `bord
 - **Add project: where.** Four environment cards; detected details (WSL distributions, saved servers, Docker running or not). Unavailable options stay visible but disabled with the fix.
 - **Add project: checks and rules.** Checks run on their own (git, code host, tracker, test command, earlier specs). Rules: spec approval and review are locked on; round limit, model policy and commit message format are editable.
 
+### Add project (page 4, the wizard, D47)
+
+- **Three steps, not one page.** Where, Folder and checks, and Rules and models, shown as step pills: a done step is green with a check, the current one blue, a future one dashed. The pills are not buttons; Back moves one step.
+- **The This computer line.** It reads `<OS> · runs commands on this computer` (Windows, macOS or Linux), not the words "PowerShell or Git Bash": the command runner starts programs with no shell (D6, D31).
+- **The Where cards.** Four radio cards in the order This computer, WSL, a server over SSH and a dev container. Each shows its fact in words; an unavailable card is disabled and shows its fix. Docker is looked for on its own, so the other cards never wait for it.
+- **Custom models.** Shown in the model select and disabled, with the reason "Comes with model routing (later phase)".
+- **The last button** reads Add project, not "Add and open": the workspace it would open is phase 5.
+- **Rules dialog.** The card's menu holds Rules… above Rename. The dialog has the round limit, the model policy and the commit message, and saves through the human-only rules change. For the dev project the item is disabled with "The dev project's rules are fixed".
+
 ## 8. Rules the app enforces (and the UI must show)
 
 1. **Human-only actions** (approve spec, approve result, change an approved spec, decide after the round limit, mark as done, change project rules) exist only as buttons the app accepts from a click in its own window. No agent tool can trigger them.
