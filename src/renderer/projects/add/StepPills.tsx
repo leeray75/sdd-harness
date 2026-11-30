@@ -1,6 +1,6 @@
 import { stepPills, type WizardStep } from './view';
 
-/** The three step pills. A done step is green with a check, the current one blue, a future one dashed. Not clickable. */
+/** The two step pills (D49). A done step is green with a check, the current one blue, a future one dashed. Not clickable. */
 export function StepPills({ step }: { step: WizardStep }) {
   return (
     <ol aria-label="Steps" className="add-steps">

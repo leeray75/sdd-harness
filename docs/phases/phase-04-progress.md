@@ -34,6 +34,7 @@ The phase doc suggested five subtasks; the user chose a split into eight. Today 
 
 - D47: add project wizard and project rules (`p4-add-project-wizard`). Three steps (Where, Folder and checks, and Rules and models) over five wizard calls in `src/main/projects/add.ts`. Each call checks the sender first, then the guard, and browse and add also need a gesture; each writes one log line and returns fixed reasons. Only a git check that is not ok blocks the add, and main runs that check again. The Rules dialog changes a project's rules through `{ action: 'change-rules', project, rules }`, which amends D33's request for that action, with its own handler through `registry.changeRules`. Adding stays gesture-checked, not human-only (D3). The rules are in [`docs/decisions.md`](../decisions.md) (D47) and [`docs/workflow-engine.md`](../workflow-engine.md) ("Projects").
 - D48: Add server dialog (`p4-ssh-server-add`). The Where step's SSH card adds a saved server from a dialog, and an untrusted server can be checked again or removed. Save only saves; each probe is a Check host key click of its own, and each call takes one gesture (D33). Trust pins only the fingerprint main's own probe kept for five minutes; a changed key is never pinned, and the sign-in is checked after the pin. Five gesture-checked calls in `src/main/projects/server-calls.ts`, and `SshTransport.close()` for the throwaway connections only. The rules are in [`docs/decisions.md`](../decisions.md) (D48) and [`docs/workflow-engine.md`](../workflow-engine.md) ("Projects").
+- D49: Add project wizard, two steps (`p4-projects-design-match`, amends D47). The wizard is Where, then one page with Folder and checks at the left and "Rules for this project" at the right, as `Projects3Setup` draws it. The project name is `defaultProjectName(root)`, so the name field is gone; a folder with no usable name blocks Add project with `FOLDER_NAME_REASON`. The reason order is `addBlock(root, checks, commitFormat)`. The wizard calls, the `add` request and main's checks are unchanged.
 
 ## Decide during planning
 
@@ -59,13 +60,13 @@ The phase doc suggested five subtasks; the user chose a split into eight. Today 
       - the "…" menu (Rules, Rename, Remove) is in the specs but not in the design.
     - **Where:**
       - the design is full width; the build is capped at about 820 px, with extra padding and larger card titles;
-      - the This computer line should say "runs commands in PowerShell or Git Bash" (as the D47 plan says);
+      - **Corrected (row 10): not a gap.** The This computer line is deliberate and keeps "runs commands on this computer" (D6, D31), because the command runner starts programs with no shell. The design's shell wording is a kept difference, listed in `docs/design-notes.md` §7;
       - the breadcrumb reads "Projects /Add project": wrong spacing, and the current crumb is not highlighted.
     - **Folder and checks:**
       - the design shows the checks and "Rules for this project" side by side on one page, the checks as compact rows with icons, a full-width folder field, and "Add and open";
       - the build has boxed check cards in a narrow column, a Project name field, and the rules on their own step 3.
 
-      Merging step 3 into step 2 would change D47's three steps, so it is decided in row 10's planning.
+      Merging step 3 into step 2 would change D47's three steps, so it was decided in row 10's planning: **two steps (D49)**, with the rules beside the checks, as the design draws them.
 - From `p4-ssh-server-add`:
   - **Merged:** `36d9eb5` (PR #39), after the PR's CI run (`46423874902`) passed on all four jobs. It took two fixes on the branch after the close:
     - **Linux e2e (`2703c41`).** The first run (`46421330864`) failed the new `ssh-server-add.spec.ts` on Linux. The test launched the app without `HARNESS_ALLOW_WEAK_SECRETS=1`, so with no keyring the secret store refused the password (D25) and Save was refused. The test now sets the switch, as the spike e2e does.
@@ -186,3 +187,6 @@ The phase doc suggested five subtasks; the user chose a split into eight. Today 
   - After PR #33 (`p4-macos-ci-fix`) merges, its CHANGELOG macOS entry and its `docs/environments.md` checklist line should say `realpathSync.native(tmpdir())`, not `realpathSync(tmpdir())`. Both texts existed only on PR #33's branch, so this subtask did not change them. Done after PR #33 merged: both now say `realpathSync.native(tmpdir())`.
   - The macOS behaviour of the stat skip is checked by PR #33's macOS job after this merges. Linux runs all 51 scenarios; the skip logic was also checked in a Linux container with a `stat` that rejects `-c` (6 skipped, 45 run).
   - **Merged:** `57f6b63` (PR #35; work `77f9b9e`, close `9aca0dd`), with the [SUMMARY](../specs/p4-macos-container-scripts/SUMMARY.md). It merged while the Windows and macOS e2e jobs of its run (`45900176570`) were still running; `check (Linux)` and the Linux e2e job had passed.
+- From `p4-projects-design-match` (row 10, D49):
+  - **The three Projects screens, compared with their PNGs at 1440×900** (`Projects`, `Projects2Env` and `Projects3Setup`): the layout, the title bar, the amber decisions and the two-step wizard match. Each difference that remains is listed in `docs/design-notes.md` §7 with its reason.
+  - **Spec-watch macOS failure (run `46426282182`, commit `e1c1ff5`).** The test "reports changed through onChange within 2 s after an approved SPECS.md is edited" failed on the macOS job. The same code had passed on macOS in run `46426100202` (`36d9eb5`), and the commit changed only this file. The test made one edit right after the watch started, which macOS FSEvents can miss. The fix is in the test only: it edits again every 250 ms until `changed` is seen, within 2 s. `src/main/workflow/spec-watch.ts` is unchanged. The test passes five local runs in a row. If the macOS job fails again, treat it as a possible defect in the watcher and record it here.

@@ -1,14 +1,27 @@
-/* The Projects screen (design-notes §5, §7): the header, the filters, the card grid and the side panel. Every value is a
-   token from styles/tokens.css. */
+/* The Projects screen (design-notes §5, §7; docs/design/screens/Projects.dc.html): the main column with the header,
+   the filters and the cards, and the full-height side panel flush right. Every value is a token from styles/tokens.css. */
 
+/* The root cancels the app main's padding, so the side panel reaches the window's right edge and the top and bottom
+   of the main area. The two columns fill that height; each scrolls on its own. */
 .projects {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 380px);
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  margin: calc(var(--space-22) * -1) calc(var(--space-28) * -1);
+}
+
+.projects__main {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: var(--space-18);
   min-width: 0;
   min-height: 0;
-  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: var(--space-22) var(--space-28);
 }
 
 .projects__header {
@@ -39,25 +52,21 @@
   color: var(--text-muted);
 }
 
+/* Add project: the primary button, 40px tall, with the "+" icon at its left (design: 14px icon, 8px gap). */
+.projects__add {
+  flex: 0 0 auto;
+  height: var(--height-button);
+  padding: 0 var(--space-16);
+  border-radius: var(--radius-control);
+  gap: var(--space-8);
+  font-size: var(--size-control);
+  font-weight: var(--weight-semibold);
+}
+
 .projects__alert {
   margin: 0;
   font-size: var(--size-meta);
   color: var(--red-text);
-}
-
-.projects__body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(280px, 380px);
-  gap: var(--space-18);
-  min-height: 0;
-  flex: 1 1 auto;
-}
-
-.projects__main {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-14);
-  min-width: 0;
 }
 
 .projects__filters {
@@ -94,9 +103,10 @@
   font-weight: var(--weight-semibold);
 }
 
+/* Three columns at 1440 px (design: minmax(300px, 1fr), gap 12); fewer as the window narrows. */
 .projects__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   gap: var(--space-12);
 }
 
@@ -123,16 +133,18 @@
   color: var(--text-muted);
 }
 
-/* The side panel: Needs you, Running and Shipped this week (design-notes §7). */
+/* The side panel: Needs you, Running and Shipped this week. Full height, flush right, scrolling on its own. */
 .projects__side {
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: var(--space-16);
   min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
   padding: var(--space-18);
   background: var(--bg-rail);
   border-left: 1px solid var(--border-subtle);
-  border-radius: var(--radius-panel);
 }
 
 .side-section {
@@ -142,7 +154,7 @@
 }
 
 .side-section__title {
-  margin: var(--space-8) 0 0;
+  margin: 0;
   font-size: var(--size-section-title);
   font-weight: var(--weight-semibold);
 }
@@ -166,10 +178,22 @@
   border: 1px solid var(--amber-panel-border);
 }
 
+/* Decisions in Needs you: the warning fill, 12px semibold, even while disabled with its reason. */
+.side-item .button {
+  font-size: var(--size-meta);
+  font-weight: var(--weight-semibold);
+}
+
+.side-item--decision .button--gate:disabled {
+  background: var(--amber-strong);
+  color: var(--amber-on);
+  cursor: not-allowed;
+}
+
 .side-item--running {
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--space-4);
+  gap: var(--space-8);
   background: var(--accent-active-card-alt);
   border: 1px solid var(--accent);
   border-radius: var(--radius-panel);
@@ -208,8 +232,21 @@
   color: var(--text-secondary);
 }
 
+/* Narrow windows: one column, the side panel below the main column. The root scrolls as a page. */
 @media (max-width: 1100px) {
-  .projects__body {
+  .projects {
     grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: auto;
+    overflow-y: auto;
+  }
+
+  .projects__main {
+    overflow-y: visible;
+  }
+
+  .projects__side {
+    overflow-y: visible;
+    border-left: 0;
+    border-top: 1px solid var(--border-subtle);
   }
 }

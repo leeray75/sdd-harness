@@ -24,7 +24,10 @@ export interface ProjectsScreenProps {
   onAddProject: () => void;
 }
 
-/** The Projects screen (design/screens/Projects.dc.html): the filters, the cards and the side panel. */
+/**
+ * The Projects screen (design/screens/Projects.dc.html, p4-projects-design-match): the main column with the header,
+ * the filters and the cards, and the full-height side panel flush right.
+ */
 export function ProjectsScreen({ onAddProject }: ProjectsScreenProps) {
   const [overview, setOverview] = useState<ProjectsOverview | null>(null);
   const [failed, setFailed] = useState(false);
@@ -61,114 +64,123 @@ export function ProjectsScreen({ onAddProject }: ProjectsScreenProps) {
 
   return (
     <div className="projects">
-      <header className="projects__header">
-        <div className="projects__intro">
-          <h1 className="projects__title">Projects</h1>
-          <p className="projects__subtitle">
-            Each project is a repo folder on this computer, in WSL, on a server or in a container.
+      <section className="projects__main" aria-label="Project list">
+        <header className="projects__header">
+          <div className="projects__intro">
+            <h1 className="projects__title">Projects</h1>
+            <p className="projects__subtitle">
+              Each project is a repo folder on this computer, in WSL, on a server or in a container.
+            </p>
+          </div>
+          <Button variant="primary" className="projects__add" onClick={onAddProject}>
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              aria-hidden="true"
+            >
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            Add project
+          </Button>
+        </header>
+
+        {failed ? (
+          <p role="alert" className="projects__alert">
+            The projects could not be loaded.
           </p>
+        ) : null}
+
+        <div className="projects__filters" role="group" aria-label="Where">
+          {FILTERS.map((item) => (
+            <button
+              key={item}
+              type="button"
+              className="projects__filter"
+              aria-pressed={filter === item}
+              onClick={() => setFilter(item)}
+            >
+              {filterLabel(item, counts[item])}
+            </button>
+          ))}
         </div>
-        <Button variant="primary" onClick={onAddProject}>
-          Add project
-        </Button>
-      </header>
 
-      {failed ? (
-        <p role="alert" className="projects__alert">
-          The projects could not be loaded.
-        </p>
-      ) : null}
-
-      <div className="projects__body">
-        <section className="projects__main" aria-label="Project list">
-          <div className="projects__filters" role="group" aria-label="Where">
-            {FILTERS.map((item) => (
-              <button
-                key={item}
-                type="button"
-                className="projects__filter"
-                aria-pressed={filter === item}
-                onClick={() => setFilter(item)}
-              >
-                {filterLabel(item, counts[item])}
-              </button>
+        {noProjects ? (
+          <div className="projects__empty">
+            <h2 className="projects__empty-title">No projects yet</h2>
+            <p className="projects__empty-text">
+              Add a repo folder on this computer, in WSL, on a server or in a container.
+            </p>
+            <Button variant="primary" onClick={onAddProject}>
+              Add project
+            </Button>
+          </div>
+        ) : (
+          <div className="projects__grid">
+            {visible.map((project) => (
+              <ProjectCard key={project.id} project={project} />
             ))}
           </div>
+        )}
+      </section>
 
-          {noProjects ? (
-            <div className="projects__empty">
-              <h2 className="projects__empty-title">No projects yet</h2>
-              <p className="projects__empty-text">
-                Add a repo folder on this computer, in WSL, on a server or in a container.
-              </p>
-              <Button variant="primary" onClick={onAddProject}>
-                Add project
-              </Button>
-            </div>
+      <aside className="projects__side" aria-label="Needs you, running and shipped">
+        <section className="side-section">
+          <h2 className="side-section__title">{sectionHeading('Needs you', decisions.length)}</h2>
+          <p className="side-section__text">
+            Decisions waiting across all projects. Only you can make these.
+          </p>
+          {decisions.length === 0 ? (
+            <p className="side-section__text">Nothing needs you right now.</p>
           ) : (
-            <div className="projects__grid">
-              {visible.map((project) => (
-                <ProjectCard key={project.id} project={project} />
-              ))}
-            </div>
+            decisions.map((item) => (
+              <div
+                key={`${item.projectId}-${item.title}`}
+                className="side-item side-item--decision"
+              >
+                <span className="side-item__text">
+                  <span className="side-item__title">{item.title}</span>
+                  <span className="side-item__line">{item.line}</span>
+                </span>
+                <LaterAction label={item.actionLabel} tone="decision" reason={LATER_REASON} />
+              </div>
+            ))
           )}
         </section>
 
-        <aside className="projects__side" aria-label="Needs you, running and shipped">
+        {building.length > 0 ? (
           <section className="side-section">
-            <h2 className="side-section__title">{sectionHeading('Needs you', decisions.length)}</h2>
-            <p className="side-section__text">
-              Decisions waiting across all projects. Only you can make these.
-            </p>
-            {decisions.length === 0 ? (
-              <p className="side-section__text">Nothing needs you right now.</p>
-            ) : (
-              decisions.map((item) => (
-                <div
-                  key={`${item.projectId}-${item.title}`}
-                  className="side-item side-item--decision"
-                >
-                  <span className="side-item__text">
-                    <span className="side-item__title">{item.title}</span>
-                    <span className="side-item__line">{item.line}</span>
-                  </span>
-                  <LaterAction label={item.actionLabel} tone="decision" reason={LATER_REASON} />
-                </div>
-              ))
-            )}
+            <h2 className="side-section__title">{sectionHeading('Running', building.length)}</h2>
+            {building.map((item) => (
+              <div key={item.title} className="side-item side-item--running">
+                <span className="side-item__title">{item.title}</span>
+                <span className="side-item__line side-item__line--running">{item.line}</span>
+              </div>
+            ))}
           </section>
+        ) : null}
 
-          {building.length > 0 ? (
-            <section className="side-section">
-              <h2 className="side-section__title">{sectionHeading('Running', building.length)}</h2>
-              {building.map((item) => (
-                <div key={item.title} className="side-item side-item--running">
-                  <span className="side-item__title">{item.title}</span>
-                  <span className="side-item__line side-item__line--running">{item.line}</span>
-                </div>
+        {shipped.length > 0 ? (
+          <section className="side-section">
+            <h2 className="side-section__title">
+              {sectionHeading('Shipped this week', shipped.length)}
+            </h2>
+            <ul className="side-list">
+              {shipped.map((item) => (
+                <li
+                  key={`${item.projectName}-${item.title}-${item.closedAt}`}
+                  title={item.projectName}
+                >
+                  {`${item.title} · ${formatShippedDate(item.closedAt)}`}
+                </li>
               ))}
-            </section>
-          ) : null}
-
-          {shipped.length > 0 ? (
-            <section className="side-section">
-              <h2 className="side-section__title">
-                {sectionHeading('Shipped this week', shipped.length)}
-              </h2>
-              <ul className="side-list">
-                {shipped.map((item) => (
-                  <li
-                    key={`${item.projectName}-${item.title}-${item.closedAt}`}
-                    title={item.projectName}
-                  >
-                    {`${item.title} · ${formatShippedDate(item.closedAt)}`}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
-        </aside>
-      </div>
+            </ul>
+          </section>
+        ) : null}
+      </aside>
     </div>
   );
 }

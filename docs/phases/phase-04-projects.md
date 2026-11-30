@@ -25,7 +25,7 @@ Users add repo folders on this computer, in WSL, on an SSH server or in a dev co
 - Environment backends for files and commands: local, WSL, SSH, dev container
 - Automatic checks: git repo, code host from origin, tracker, test command, earlier specs
 - Per-project rules (round limit, model policy, commit format) feeding the engine
-- Projects screen with stage bars and one action per card; Needs you panel; Add project wizard (where, checks, rules and models)
+- Projects screen with stage bars and one action per card; Needs you panel; Add project wizard (where, then the folder with its checks and rules on one page, D49)
 - Unreachable environment: Reconnect and read-only sessions
 
 ## Out of scope

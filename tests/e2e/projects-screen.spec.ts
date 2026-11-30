@@ -193,6 +193,73 @@ test('Rename through the dialog updates the card, and Remove asks first, then dr
   }
 });
 
+/** Sets the window's content size, so the layout is checked at 1440 by 900 (the design's capture size). */
+async function setWindowSize(
+  app: ElectronApplication,
+  width: number,
+  height: number,
+): Promise<void> {
+  await app.evaluate(
+    ({ BrowserWindow }, size) => {
+      BrowserWindow.getAllWindows()[0]?.setContentSize(size.width, size.height);
+    },
+    { width, height },
+  );
+}
+
+test('at 1440 by 900 the title bar reads Projects, the side panel is full height and flush right, and the decisions are amber', async () => {
+  const fixture = makeFixture();
+  seedStore(fixture);
+  seedAlphaSpec(fixture);
+  const app = await launchApp(fixture.userData);
+  try {
+    const page = await openPage(app);
+    await setWindowSize(app, 1440, 900);
+    await expect(
+      page.getByRole('heading', { name: 'Projects', level: 1, exact: true }),
+    ).toBeVisible();
+
+    // The title bar's breadcrumb is the Projects home.
+    await expect(page.getByRole('navigation', { name: 'Location' })).toHaveText('Projects');
+
+    // The side panel fills the main area's height and reaches the window's right edge (within 1 px).
+    const side = await page
+      .getByRole('complementary', { name: 'Needs you, running and shipped' })
+      .boundingBox();
+    const main = await page.locator('.app-main').boundingBox();
+    const viewportWidth = await page.evaluate(
+      () => (globalThis as unknown as { innerWidth: number }).innerWidth,
+    );
+    expect(side).not.toBeNull();
+    expect(main).not.toBeNull();
+    expect(Math.abs((side?.x ?? 0) + (side?.width ?? 0) - viewportWidth)).toBeLessThanOrEqual(1);
+    expect(Math.abs((side?.y ?? 0) - (main?.y ?? 0))).toBeLessThanOrEqual(1);
+    expect(
+      Math.abs((side?.y ?? 0) + (side?.height ?? 0) - ((main?.y ?? 0) + (main?.height ?? 0))),
+    ).toBeLessThanOrEqual(1);
+
+    // Add project has its "+" icon, drawn as decoration only.
+    const add = page
+      .locator('.projects__header')
+      .getByRole('button', { name: 'Add project', exact: true });
+    await expect(add.locator('svg')).toHaveAttribute('aria-hidden', 'true');
+
+    // The decision buttons (the card's and Needs you's) are filled with the warning token, not grey.
+    const amber = 'rgb(240, 162, 71)';
+    const alpha = cardNamed(page, 'Alpha');
+    await expect(alpha.getByRole('button', { name: 'Approve spec', exact: true })).toHaveCSS(
+      'background-color',
+      amber,
+    );
+    const decisions = page.locator('.side-item--decision button');
+    await expect(decisions).toHaveCount(1);
+    await expect(decisions.first()).toHaveCSS('background-color', amber);
+  } finally {
+    await app.close();
+    fixture.cleanup();
+  }
+});
+
 test('a second launch with no stored projects and no dev root shows the empty state', async () => {
   const fixture = makeFixture();
   const app = await launchApp(fixture.userData);
@@ -208,9 +275,7 @@ test('a second launch with no stored projects and no dev root shows the empty st
       page.locator('.projects__header').getByRole('button', { name: 'Add project', exact: true }),
     ).toBeEnabled();
     await expect(
-      page
-        .getByRole('region', { name: 'Project list' })
-        .getByRole('button', { name: 'Add project', exact: true }),
+      page.locator('.projects__empty').getByRole('button', { name: 'Add project', exact: true }),
     ).toBeEnabled();
   } finally {
     await app.close();
