@@ -73,6 +73,8 @@ export interface ProjectOverview {
   open: OpenFeature[];
   /** Closed features whose closedAt is within the last 7 days of the overview's `now`. */
   shipped: ShippedFeature[];
+  /** Every closed feature whose SUMMARY.md is present, with no time window (p5-workspace-shell, D50). */
+  history: ShippedFeature[];
 }
 
 export interface ProjectsOverview {
@@ -121,13 +123,22 @@ export function cardFeature(project: ProjectOverview): OpenFeature | null {
   return newestFirst(project.open, (feature) => feature.newestMtime)[0] ?? null;
 }
 
-/** One action on a card. `enabled` is false for every action this subtask does not wire (Design §1). */
+/**
+ * What an enabled card action does: Reconnect calls the project action, a workspace action opens the Workspace on
+ * the project (with the feature selected, or the New feature item when feature is null), and `later` is disabled
+ * (p5-workspace-shell, Design §8).
+ */
+export type CardActionTarget =
+  { kind: 'reconnect' } | { kind: 'workspace'; feature: string | null } | { kind: 'later' };
+
+/** One action on a card. `enabled` is false for every action a later phase wires (Design §1, §8). */
 export interface CardAction {
   label: string;
   tone: 'decision' | 'normal';
   enabled: boolean;
   /** The reason the action is disabled, or '' for an enabled one. */
   reason: string;
+  target: CardActionTarget;
 }
 
 /** What a card shows: its stage, the state text and its one action. */
@@ -138,7 +149,16 @@ export interface CardView {
 }
 
 function later(label: string, tone: CardAction['tone']): CardAction {
-  return { label, tone, enabled: false, reason: LATER_REASON };
+  return { label, tone, enabled: false, reason: LATER_REASON, target: { kind: 'later' } };
+}
+
+/** An enabled action that opens the Workspace on the project (Design §8). */
+function opensWorkspace(
+  label: string,
+  tone: CardAction['tone'],
+  feature: string | null,
+): CardAction {
+  return { label, tone, enabled: true, reason: '', target: { kind: 'workspace', feature } };
 }
 
 /** The label, the Needs you line and the decision action of each decision node. */
@@ -161,14 +181,20 @@ export function cardView(project: ProjectOverview): CardView {
     return {
       stage: feature === null ? stageOf('idle') : stageOf(feature.node),
       stateText: UNREACHABLE_TEXT,
-      action: { label: 'Reconnect', tone: 'normal', enabled: true, reason: '' },
+      action: {
+        label: 'Reconnect',
+        tone: 'normal',
+        enabled: true,
+        reason: '',
+        target: { kind: 'reconnect' },
+      },
     };
   }
   if (feature === null) {
     return {
       stage: stageOf('idle'),
       stateText: 'Nothing in progress',
-      action: later('New feature', 'normal'),
+      action: opensWorkspace('New feature', 'normal', null),
     };
   }
   const f = feature.feature;
@@ -216,14 +242,14 @@ export function cardView(project: ProjectOverview): CardView {
       return {
         stage,
         stateText: `${f} · planning`,
-        action: later('Continue planning', 'normal'),
+        action: opensWorkspace('Continue planning', 'normal', f),
       };
     default:
       // idle and closed are never open features (Design §4); they read as no open feature.
       return {
         stage: stageOf('idle'),
         stateText: 'Nothing in progress',
-        action: later('New feature', 'normal'),
+        action: opensWorkspace('New feature', 'normal', null),
       };
   }
 }

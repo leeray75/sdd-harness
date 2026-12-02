@@ -22,13 +22,15 @@ const NO_COUNTS = { all: 0, local: 0, wsl: 0, ssh: 0, container: 0 } as const;
 export interface ProjectsScreenProps {
   /** Opens the Add project wizard (p4-add-project-wizard). The header and the empty state both call it. */
   onAddProject: () => void;
+  /** Opens the Workspace on a project, from Continue planning or New feature (p5-workspace-shell). */
+  onOpenWorkspace: (projectId: string, feature: string | null) => void;
 }
 
 /**
  * The Projects screen (design/screens/Projects.dc.html, p4-projects-design-match): the main column with the header,
  * the filters and the cards, and the full-height side panel flush right.
  */
-export function ProjectsScreen({ onAddProject }: ProjectsScreenProps) {
+export function ProjectsScreen({ onAddProject, onOpenWorkspace }: ProjectsScreenProps) {
   const [overview, setOverview] = useState<ProjectsOverview | null>(null);
   const [failed, setFailed] = useState(false);
   const [filter, setFilter] = useState<ProjectFilter>('all');
@@ -121,7 +123,7 @@ export function ProjectsScreen({ onAddProject }: ProjectsScreenProps) {
         ) : (
           <div className="projects__grid">
             {visible.map((project) => (
-              <ProjectCard key={project.id} project={project} />
+              <ProjectCard key={project.id} project={project} onOpenWorkspace={onOpenWorkspace} />
             ))}
           </div>
         )}

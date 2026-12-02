@@ -16,6 +16,7 @@ const root = join(__dirname, '..', '..');
 type ElementLike = { tagName: string; textContent: string | null; focus(): void };
 type StyleLike = {
   backgroundColor: string;
+  borderRightColor: string;
   color: string;
   fontFamily: string;
   margin: string;
@@ -118,6 +119,44 @@ test('shell: body uses bg/app and text/primary in Inter, with no margin', async 
     expect(contrastOf(style.color, style.backgroundColor)).toBeGreaterThanOrEqual(4.5);
     expect(style.fontFamily.startsWith('Inter')).toBe(true);
     expect(style.margin).toBe('0px');
+  } finally {
+    await app.close();
+  }
+});
+
+test('workspace: the sidebar background, its edge and its foot use the tokens (p5-workspace-shell, AC3)', async () => {
+  const app = await launch(false);
+  try {
+    const page = await app.firstWindow();
+    await page.waitForLoadState('domcontentloaded');
+    await page
+      .getByRole('navigation', { name: 'Main' })
+      .getByRole('button', { name: 'Workspace', exact: true })
+      .click();
+    const aside = page.getByRole('complementary', { name: 'Features' });
+    await expect(aside).toBeVisible();
+
+    const styles = await page.evaluate(() => {
+      const d = globalThis as unknown as DomLike & {
+        document: DomLike['document'] & { querySelector(sel: string): ElementLike | null };
+      };
+      const sidebarEl = d.document.querySelector('aside[aria-label="Features"]');
+      const footEl = d.document.querySelector('.ws-foot');
+      if (sidebarEl === null || footEl === null) {
+        throw new Error('the Workspace sidebar is not in the page');
+      }
+      const s = d.getComputedStyle(sidebarEl);
+      return {
+        background: s.backgroundColor,
+        borderRight: s.borderRightColor,
+        footColor: d.getComputedStyle(footEl).color,
+      };
+    });
+
+    expect(styles.background).toBe(rgbOf(tokens.color['bg/rail']));
+    expect(styles.borderRight).toBe(rgbOf(tokens.color['border/subtle']));
+    expect(styles.footColor).toBe(rgbOf(tokens.color['text/muted']));
+    expect(contrastOf(styles.footColor, styles.background)).toBeGreaterThanOrEqual(4.5);
   } finally {
     await app.close();
   }

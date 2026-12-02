@@ -48,9 +48,10 @@ export interface ProjectsOverviewSource {
 interface Facts {
   open: OpenFeature[];
   shipped: ShippedFeature[];
+  history: ShippedFeature[];
 }
 
-const EMPTY_FACTS: Facts = { open: [], shipped: [] };
+const EMPTY_FACTS: Facts = { open: [], shipped: [], history: [] };
 
 /** The recompute state of one project: the run in progress, and whether a request came in while it ran. */
 interface Slot {
@@ -58,10 +59,14 @@ interface Slot {
   again: boolean;
 }
 
-/** The facts of a project from its spec folders: its open features, and its shipped features in the window. */
+/**
+ * The facts of a project from its spec folders: its open features, its shipped features in the window, and its
+ * history (every closed feature with SUMMARY.md, no window).
+ */
 function factsOf(folders: readonly SpecFolder[], now: number): Facts {
   const open: OpenFeature[] = [];
   const shipped: ShippedFeature[] = [];
+  const history: ShippedFeature[] = [];
   for (const folder of folders) {
     const node = folder.detection.node;
     if (node !== 'idle' && node !== 'closed') {
@@ -76,14 +81,14 @@ function factsOf(folders: readonly SpecFolder[], now: number): Facts {
     if (node === 'closed') {
       const summary = folder.files['SUMMARY.md'];
       if (summary.state === 'present') {
+        const item: ShippedFeature = { feature: folder.feature, closedAt: summary.mtimeMs };
+        history.push(item);
         const age = now - summary.mtimeMs;
-        if (age >= 0 && age <= SHIPPED_WINDOW_MS) {
-          shipped.push({ feature: folder.feature, closedAt: summary.mtimeMs });
-        }
+        if (age >= 0 && age <= SHIPPED_WINDOW_MS) shipped.push(item);
       }
     }
   }
-  return { open, shipped };
+  return { open, shipped, history };
 }
 
 export function createProjectsOverview(deps: ProjectsOverviewDeps): ProjectsOverviewSource {
@@ -179,6 +184,7 @@ export function createProjectsOverview(deps: ProjectsOverviewDeps): ProjectsOver
           rules: { ...project.rules },
           open: cached.open.map((feature) => ({ ...feature })),
           shipped: cached.shipped.map((item) => ({ ...item })),
+          history: cached.history.map((item) => ({ ...item })),
         };
       });
       return { projects: overview, now: deps.now() };

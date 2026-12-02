@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react';
 import { Gallery } from './Gallery';
 import { AddProjectWizard } from './projects/add/AddProjectWizard';
 import { ProjectsScreen } from './projects/ProjectsScreen';
-import { NavRail } from './shell/NavRail';
+import { NavRail, type Page } from './shell/NavRail';
+import { PlaceholderPage } from './shell/PlaceholderPage';
 import { TitleBar } from './TitleBar';
+import { WorkspaceScreen, type WorkspaceCommand } from './workspace/WorkspaceScreen';
 import './shell/Shell.css';
 
-/** The screens of the shell. The wizard is a view of the Projects home, not a route (p4-add-project-wizard). */
-type View = 'projects' | 'add';
+/** The views of the Projects page. The wizard is a view of the Projects page, not a route (p4-add-project-wizard). */
+type ProjectsView = 'projects' | 'add';
 
 /** The breadcrumb of the Projects home, shown in the title bar (p4-projects-design-match). */
 const PROJECTS_LOCATION = ['Projects'] as const;
@@ -15,11 +17,24 @@ const PROJECTS_LOCATION = ['Projects'] as const;
 /** The breadcrumb of the wizard, shown in the title bar while it is open. */
 const ADD_LOCATION = ['Projects', 'Add project'] as const;
 
+/** The title bar's breadcrumb per page (p5-workspace-shell, Design §2). The Workspace's own is kept in state. */
+const PAGE_LOCATION: Readonly<Record<Exclude<Page, 'projects' | 'workspace'>, readonly string[]>> =
+  {
+    builds: ['Builds'],
+    models: ['Models'],
+  };
+
 export function App() {
   // Main appends #gallery to the URL only under `pnpm dev` or with HARNESS_GALLERY=1.
   const showGallery = window.location.hash === '#gallery';
   const [version, setVersion] = useState<string>('loading');
-  const [view, setView] = useState<View>('projects');
+  // The page starts at Projects, the first page (D50).
+  const [page, setPage] = useState<Page>('projects');
+  const [projectsView, setProjectsView] = useState<ProjectsView>('projects');
+  // The Workspace's breadcrumb, reported by the page: its project's name and location (Design §2).
+  const [workspaceLocation, setWorkspaceLocation] = useState<readonly string[]>(['Workspace']);
+  // The last command sent to the Workspace (the shortcuts, Design §7).
+  const [command, setCommand] = useState<WorkspaceCommand | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -36,6 +51,35 @@ export function App() {
     };
   }, []);
 
+  // One keydown listener on the window (Design §7). Ctrl, or Cmd on macOS, with no Alt or Shift: P opens the
+  // project switcher, N starts a New feature. Both switch to the Workspace from any page. A key pressed in a text
+  // field still works, since both combinations type nothing.
+  useEffect(() => {
+    const modifier = window.harness.platform === 'darwin' ? 'metaKey' : 'ctrlKey';
+    function onKeyDown(event: KeyboardEvent) {
+      if (!event[modifier] || event.altKey || event.shiftKey) return;
+      const key = event.key.toLowerCase();
+      if (key !== 'p' && key !== 'n') return;
+      event.preventDefault();
+      setPage('workspace');
+      setCommand(key === 'p' ? { kind: 'switcher' } : { kind: 'new-feature' });
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  /** Opens the Add project wizard on the Projects page (Add project in the Workspace). */
+  function openWizard() {
+    setProjectsView('add');
+    setPage('projects');
+  }
+
+  /** Opens the Workspace on a project, with the feature selected or the New feature item (Projects, Design §8). */
+  function openWorkspace(projectId: string, feature: string | null) {
+    setCommand({ kind: 'open', projectId, feature });
+    setPage('workspace');
+  }
+
   if (showGallery) {
     return (
       <>
@@ -45,19 +89,43 @@ export function App() {
     );
   }
 
-  // The shell: the title bar, then the left rail and the active screen. Projects is the home page (D46). Add project
-  // opens the wizard in the same place; Cancel or a successful add returns to Projects.
+  const location =
+    page === 'projects'
+      ? projectsView === 'add'
+        ? ADD_LOCATION
+        : PROJECTS_LOCATION
+      : page === 'workspace'
+        ? workspaceLocation
+        : PAGE_LOCATION[page];
+
+  // The shell: the title bar, then the left rail and the active page. Projects is the first page (D46). Add project
+  // opens the wizard in the Projects page; Cancel or a successful add returns to Projects. The Workspace stays
+  // mounted while another page shows, so its selection and its overview survive a page change.
   return (
     <>
-      <TitleBar location={view === 'add' ? ADD_LOCATION : PROJECTS_LOCATION} />
+      <TitleBar location={location} />
       <div className="app-shell">
-        <NavRail version={version} />
-        <main className="app-main">
-          {view === 'add' ? (
-            <AddProjectWizard onDone={() => setView('projects')} />
-          ) : (
-            <ProjectsScreen onAddProject={() => setView('add')} />
-          )}
+        <NavRail current={page} onNavigate={setPage} version={version} />
+        <main className={page === 'workspace' ? 'app-main app-main--flush' : 'app-main'}>
+          <div className={page === 'workspace' ? 'app-page' : 'app-page app-page--hidden'}>
+            <WorkspaceScreen
+              onNavigate={setPage}
+              onAddProject={openWizard}
+              onLocation={setWorkspaceLocation}
+              command={command}
+            />
+          </div>
+          {page === 'builds' ? <PlaceholderPage title="Builds" /> : null}
+          {page === 'models' ? <PlaceholderPage title="Models and agents" /> : null}
+          {page === 'projects' && projectsView === 'add' ? (
+            <AddProjectWizard onDone={() => setProjectsView('projects')} />
+          ) : null}
+          {page === 'projects' && projectsView === 'projects' ? (
+            <ProjectsScreen
+              onAddProject={() => setProjectsView('add')}
+              onOpenWorkspace={openWorkspace}
+            />
+          ) : null}
         </main>
       </div>
     </>

@@ -13,7 +13,7 @@ Status: in progress · Started: 2026-12-02
 
 ## Decisions added
 
-- (none yet)
+- D50 (`p5-workspace-shell`): Workspace navigation and the sidebar model: four pages, no rail on the Workspace at 1024 px and wider, the overview's `history`, the view state in the renderer, and the global shortcuts.
 
 ## Decide during planning
 
@@ -28,8 +28,9 @@ Still open, for `p5-chat-sessions`: chat state management (main owns the session
 
 ## Follow-ups
 
-- Carried from phase 4: "A session of a project whose environment is unreachable opens read-only" (F3), in rows 1 and 2.
-- Carried from phase 4: the disabled Projects-screen actions that open a feature (Continue planning, New feature) can open the Workspace once row 1 lands.
+- Carried from phase 4: "A session of a project whose environment is unreachable opens read-only" (F3), in rows 1 and 2. Row 1 does its part: an unreachable project's Workspace shows the read-only banner, and New feature is disabled there. The session part is row 2's.
+- Carried from phase 4: the disabled Projects-screen actions that open a feature (Continue planning, New feature) can open the Workspace once row 1 lands. Done in row 1 (D50): both are enabled and open the Workspace on the project.
+- From row 1 (p5-workspace-shell): the sidebar's Chat-only History items and the Ctrl/Cmd+K action menu are not built; they are later work (D50). The sidebar's width below 1024 px is not checked in e2e, because the window's minimum width is 1024 px. The Workspace's selection is not remembered across restarts (D50).
 
 ## Phase summary
 

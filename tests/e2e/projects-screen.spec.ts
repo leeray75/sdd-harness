@@ -106,14 +106,14 @@ test('the Projects screen is the home page, with the rail, the filters, the card
       page.getByRole('heading', { name: 'Projects', level: 1, exact: true }),
     ).toBeVisible();
 
-    // The rail: Projects is the current page; the other three are disabled.
+    // The rail: Projects is the current page; all four pages are enabled (D50).
     const rail = page.getByRole('navigation', { name: 'Main' });
     await expect(rail.getByRole('button', { name: 'Projects' })).toHaveAttribute(
       'aria-current',
       'page',
     );
     for (const name of ['Workspace', 'Builds', 'Models']) {
-      await expect(rail.getByRole('button', { name })).toBeDisabled();
+      await expect(rail.getByRole('button', { name })).toBeEnabled();
     }
 
     // The filters: the dev project and the two stored ones are all on this computer.

@@ -7,6 +7,24 @@
   background: var(--bg-app);
 }
 
+/* The page wrapper of the Workspace. It stays mounted while another page shows, so it is hidden, not removed (D50). */
+.app-page {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.app-page--hidden {
+  display: none;
+}
+
+/* The Workspace fills the main column: its sidebar and column carry their own padding (D50). */
+.app-main--flush {
+  padding: 0;
+  overflow: hidden;
+}
+
 .app-main {
   box-sizing: border-box;
   display: flex;

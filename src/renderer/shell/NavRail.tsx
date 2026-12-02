@@ -1,27 +1,28 @@
-import { useId, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import './NavRail.css';
 
-// The app's left rail (p4-projects-screen, D46). Real buttons. Projects is the current page; the other three
-// come in later phases, so they are disabled with the reason as their title and a screen-reader description.
+// The app's left rail (D50, p5-workspace-shell). Four real buttons, all enabled, in the order Workspace, Builds,
+// Projects, Models. The current page's button has aria-current="page". The rail shows on every page except the
+// Workspace at 1024 px and wider, where the Workspace sidebar takes its place (Shell.css, WorkspaceScreen.css).
+
+/** The four pages of the app (D50). */
+export type Page = 'workspace' | 'builds' | 'projects' | 'models';
 
 interface RailItem {
-  id: 'workspace' | 'builds' | 'projects' | 'models';
+  id: Page;
   label: string;
   icon: ReactNode;
-  current: boolean;
 }
 
 const ITEMS: readonly RailItem[] = [
   {
     id: 'workspace',
     label: 'Workspace',
-    current: false,
     icon: <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" />,
   },
   {
     id: 'builds',
     label: 'Builds',
-    current: false,
     icon: (
       <>
         <path d="M4 7h16M4 12h10M4 17h6" />
@@ -32,13 +33,11 @@ const ITEMS: readonly RailItem[] = [
   {
     id: 'projects',
     label: 'Projects',
-    current: true,
     icon: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />,
   },
   {
     id: 'models',
     label: 'Models',
-    current: false,
     icon: (
       <>
         <rect x="5" y="5" width="14" height="14" rx="2" />
@@ -48,60 +47,59 @@ const ITEMS: readonly RailItem[] = [
   },
 ];
 
-const LATER = 'Comes in a later phase';
-
-function RailButton({ item }: { item: RailItem }) {
-  const descriptionId = useId();
-  const icon = (
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      aria-hidden="true"
-    >
-      {item.icon}
-    </svg>
-  );
-  if (item.current) {
-    return (
-      <button type="button" className="nav-rail__item nav-rail__item--current" aria-current="page">
-        {icon}
-        <span>{item.label}</span>
-      </button>
-    );
-  }
+function RailButton({
+  item,
+  current,
+  onNavigate,
+}: {
+  item: RailItem;
+  current: boolean;
+  onNavigate: (page: Page) => void;
+}) {
   return (
-    <>
-      <button
-        type="button"
-        className="nav-rail__item"
-        disabled
-        title={LATER}
-        aria-describedby={descriptionId}
+    <button
+      type="button"
+      className={current ? 'nav-rail__item nav-rail__item--current' : 'nav-rail__item'}
+      aria-current={current ? 'page' : undefined}
+      onClick={() => onNavigate(item.id)}
+    >
+      <svg
+        width="18"
+        height="18"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        aria-hidden="true"
       >
-        {icon}
-        <span>{item.label}</span>
-      </button>
-      <span id={descriptionId} className="sr-only">
-        {LATER}
-      </span>
-    </>
+        {item.icon}
+      </svg>
+      <span>{item.label}</span>
+    </button>
   );
 }
 
 export interface NavRailProps {
+  /** The page shown now; its button is the current one. */
+  current: Page;
+  /** Called with the page a button names. */
+  onNavigate: (page: Page) => void;
   /** The app version, shown muted at the foot of the rail. */
   version: string;
 }
 
-export function NavRail({ version }: NavRailProps) {
+export function NavRail({ current, onNavigate, version }: NavRailProps) {
+  // On the Workspace the rail is hidden at 1024 px and wider, where the sidebar takes its place (NavRail.css).
+  const className = current === 'workspace' ? 'nav-rail nav-rail--workspace' : 'nav-rail';
   return (
-    <nav aria-label="Main" className="nav-rail">
+    <nav aria-label="Main" className={className}>
       {ITEMS.map((item) => (
-        <RailButton key={item.id} item={item} />
+        <RailButton
+          key={item.id}
+          item={item}
+          current={item.id === current}
+          onNavigate={onNavigate}
+        />
       ))}
       <span className="nav-rail__version">
         <span data-testid="app-version">{version}</span>

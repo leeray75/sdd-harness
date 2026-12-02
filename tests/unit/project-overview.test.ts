@@ -47,6 +47,7 @@ function project(overrides: Partial<ProjectOverview> = {}): ProjectOverview {
     rules: { ...DEFAULT_RULES },
     open: [],
     shipped: [],
+    history: [],
     ...overrides,
   };
 }
@@ -77,14 +78,34 @@ describe('cardView: every row of the table (Design §1)', () => {
       'Start build',
       'normal',
     ],
-    ['planning', 'Plan', 'a-feature · planning', 'Continue planning', 'normal'],
-    ['plan-approved', 'Plan', 'a-feature · planning', 'Continue planning', 'normal'],
   ] as const)('%s shows its stage, text and action', (node, label, text, action, tone) => {
     const view = cardView(project({ open: [feature('a-feature', node, 5)] }));
     expect(stageLabel(view.stage)).toBe(label);
     expect(view.stateText).toBe(text);
-    expect(view.action).toEqual({ label: action, tone, enabled: false, reason: LATER_REASON });
+    expect(view.action).toEqual({
+      label: action,
+      tone,
+      enabled: false,
+      reason: LATER_REASON,
+      target: { kind: 'later' },
+    });
   });
+
+  it.each(['planning', 'plan-approved'] as const)(
+    '%s enables Continue planning, which opens the Workspace on the feature (Design §8)',
+    (node) => {
+      const view = cardView(project({ open: [feature('a-feature', node, 5)] }));
+      expect(stageLabel(view.stage)).toBe('Plan');
+      expect(view.stateText).toBe('a-feature · planning');
+      expect(view.action).toEqual({
+        label: 'Continue planning',
+        tone: 'normal',
+        enabled: true,
+        reason: '',
+        target: { kind: 'workspace', feature: 'a-feature' },
+      });
+    },
+  );
 
   it.each([
     ['implementing', 2, 'a-feature · round 2 of 3', 'Watch build'],
@@ -99,6 +120,7 @@ describe('cardView: every row of the table (Design §1)', () => {
       tone: 'normal',
       enabled: false,
       reason: LATER_REASON,
+      target: { kind: 'later' },
     });
   });
 
@@ -109,15 +131,16 @@ describe('cardView: every row of the table (Design §1)', () => {
     expect(view.stateText).toBe('a-feature · round 1 of 1');
   });
 
-  it('with no open feature shows Start, Nothing in progress and New feature', () => {
+  it('with no open feature shows Start, Nothing in progress and an enabled New feature (Design §8)', () => {
     const view = cardView(project());
     expect(view.stage).toEqual({ stage: 'start', paused: false });
     expect(view.stateText).toBe('Nothing in progress');
     expect(view.action).toEqual({
       label: 'New feature',
       tone: 'normal',
-      enabled: false,
-      reason: LATER_REASON,
+      enabled: true,
+      reason: '',
+      target: { kind: 'workspace', feature: null },
     });
   });
 
@@ -125,7 +148,13 @@ describe('cardView: every row of the table (Design §1)', () => {
     const view = cardView(project({ state: 'unreachable' }));
     expect(view.stage).toEqual({ stage: 'start', paused: false });
     expect(view.stateText).toBe("Can't reach the folder");
-    expect(view.action).toEqual({ label: 'Reconnect', tone: 'normal', enabled: true, reason: '' });
+    expect(view.action).toEqual({
+      label: 'Reconnect',
+      tone: 'normal',
+      enabled: true,
+      reason: '',
+      target: { kind: 'reconnect' },
+    });
   });
 
   it('an unreachable project takes the stage of its card feature', () => {

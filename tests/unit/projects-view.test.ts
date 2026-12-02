@@ -27,6 +27,7 @@ function project(overrides: Partial<ProjectOverview> = {}): ProjectOverview {
     rules: { ...DEFAULT_RULES },
     open: [],
     shipped: [],
+    history: [],
     ...overrides,
   };
 }
