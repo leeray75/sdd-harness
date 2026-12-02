@@ -1,0 +1,36 @@
+# Phase 5 progress: Workspace part 1: shell, sidebar and chat (F4)
+
+Status: in progress · Started: 2026-12-02
+
+| #   | Feature             | Goal                                                                                                                                                                                                       | Status  | Spec | Commit |
+| --- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ---- | ------ |
+| 1   | p5-workspace-shell  | Workspace page and icon-rail navigation between the four pages; sidebar with project switcher, New feature, search, In progress and History from the spec folders; read-only mark for unreachable projects | pending |      |        |
+| 2   | p5-chat-sessions    | Session store in app data per project and feature, restored on reopen; user and assistant messages, message box and copy; sessions of an unreachable project open read-only                                | pending |      |        |
+| 3   | p5-planner-chat     | Each message runs the planner job in main (D39) with the dev spike's model config; streaming replies with the "writing…" pill, cost under the card, Stop; the No providers banner when none is set         | pending |      |        |
+| 4   | p5-chat-blocks      | Click receipts, event lines, progress steps, question cards with choices (answers go back to the planner and drive planning), pickers                                                                      | pending |      |        |
+| 5   | p5-tracker-read     | Read-only GitHub Issues tracker: token in the secret store, open issues assigned to the user, read one issue; the real `TicketSource` behind `read_ticket` (D8)                                            | pending |      |        |
+| 6   | p5-new-feature-flow | New feature start screen with three ways in and readiness checks; ticket picker; describe-an-idea and import-a-spec paths into planning                                                                    | pending |      |        |
+
+## Decisions added
+
+- (none yet)
+
+## Decide during planning
+
+Settled with the user at the phase start (2026-12-02):
+
+- **Subtasks:** the six above (the doc's four, with the planner run and the tracker connection split out).
+- **Chat model before phase 8:** the dev spike config (`HARNESS_SPIKE_*` and the stored secret) in unpackaged runs; a packaged app shows the "No providers" banner (design-notes §9) until phase 8. Tests use a fake provider. Recorded as a D-number in `p5-planner-chat`.
+- **Tracker:** GitHub Issues first, read only, token in the secret store; Jira later. Recorded as a D-number in `p5-tracker-read`.
+- **Design match:** Flow0 and Flow1 are judged on this phase's parts (sidebar, header title and chips, start screen, chat, message box). The stage stepper, documents pane and Next bar are phase 6 and are listed as a known gap at the Definition of done check.
+
+Still open, for `p5-chat-sessions`: chat state management (main owns the session, the renderer subscribes by push, as D46 does for projects, is the starting proposal) and the message persistence format (append-only JSON lines per feature is the starting proposal).
+
+## Follow-ups
+
+- Carried from phase 4: "A session of a project whose environment is unreachable opens read-only" (F3), in rows 1 and 2.
+- Carried from phase 4: the disabled Projects-screen actions that open a feature (Continue planning, New feature) can open the Workspace once row 1 lands.
+
+## Phase summary
+
+(written when the phase is done)
