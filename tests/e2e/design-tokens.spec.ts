@@ -220,6 +220,14 @@ test('chat: the bubble, the card, the labels, the avatar, the separator and the 
   try {
     const page = await app.firstWindow();
     await page.waitForLoadState('domcontentloaded');
+    // AC5 is checked at 1440 by 900, the design's capture size. The default window can be narrower on a CI runner,
+    // which would shrink the 800 px column below its cap.
+    await app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]?.setContentSize(1440, 900);
+    });
+    await expect
+      .poll(() => page.evaluate(() => (globalThis as unknown as { innerWidth: number }).innerWidth))
+      .toBe(1440);
     await page
       .getByRole('navigation', { name: 'Main' })
       .getByRole('button', { name: 'Workspace', exact: true })

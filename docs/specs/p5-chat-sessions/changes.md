@@ -36,3 +36,4 @@
 | docs/phases/phase-05-progress.md | edited | D51 under Decisions added, and the row 2 follow-ups; row 2's status is left for the close (AC9). | T7 |
 | docs/phases/phase-05-workspace-shell-chat.md | edited | Row 2 named `p5-chat-core` in the phase plan; it is `p5-chat-sessions`, and streaming is named as the planner's (AC9). | T7 |
 | src/renderer/workspace/WorkspaceScreen.tsx | edited | sendMessage adds the new session to the listed sessions in the same batch as the switch from New feature to that session, so the selection no longer resolves to nothing for one render and the saved view is never written as no selection in that gap (verified by reading the derived selection). | R1-1, round 1 |
+| tests/e2e/design-tokens.spec.ts | edited | After the close, CI fix: the chat token test sets the window to 1440×900 (AC5's size) before measuring. On a CI runner the default window was narrower, so the 800 px column measured 652 px. | CI fix, after close |
