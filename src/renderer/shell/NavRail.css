@@ -13,6 +13,13 @@
   border-right: 1px solid var(--border-subtle);
 }
 
+/* On the Workspace at 1024 px and wider the sidebar replaces the rail (D50). */
+@media (min-width: 1024px) {
+  .nav-rail--workspace {
+    display: none;
+  }
+}
+
 .nav-rail__item {
   box-sizing: border-box;
   width: var(--height-rail-target);
@@ -42,11 +49,6 @@
   background: var(--accent-selected);
   color: var(--accent-selected-text);
   cursor: default;
-}
-
-.nav-rail__item:disabled {
-  color: var(--text-faint);
-  cursor: not-allowed;
 }
 
 .nav-rail__version {

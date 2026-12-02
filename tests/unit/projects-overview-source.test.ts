@@ -356,7 +356,42 @@ describe('shipped window and open facts (AC4)', () => {
     f.scan.mockRejectedValueOnce(new Error('boom'));
     const source = build(f);
     const overview = await source.list();
-    expect(overview.projects[0]).toMatchObject({ open: [], shipped: [] });
+    expect(overview.projects[0]).toMatchObject({ open: [], shipped: [], history: [] });
+    source.close();
+  });
+});
+
+describe('history (p5-workspace-shell, Design §4)', () => {
+  it('lists every closed folder with SUMMARY.md, older than 7 days included, and leaves out one without', async () => {
+    const f = fakes();
+    f.setProjects([project('a', 'Alpha', '/a')]);
+    f.foldersByRoot.set('/a', [
+      folder('old', 'closed', { summaryMtime: NOW - 30 * DAY }),
+      folder('fresh', 'closed', { summaryMtime: NOW - DAY }),
+      folder('no-summary', 'closed'),
+      folder('open-one', 'spec-drafted', { newestMtime: 2 }),
+    ]);
+    const overview = await build(f).list();
+    expect(overview.projects[0]?.history).toEqual([
+      { feature: 'old', closedAt: NOW - 30 * DAY },
+      { feature: 'fresh', closedAt: NOW - DAY },
+    ]);
+    expect(overview.projects[0]?.shipped).toEqual([{ feature: 'fresh', closedAt: NOW - DAY }]);
+  });
+
+  it('an unreachable project keeps its last history', async () => {
+    const f = fakes();
+    f.setProjects([project('a', 'Alpha', '/a')]);
+    f.foldersByRoot.set('/a', [folder('old', 'closed', { summaryMtime: NOW - 30 * DAY })]);
+    const source = build(f);
+    await source.list();
+    f.fireState('a', 'unreachable');
+    await vi.waitFor(() => expect(f.onChanged).toHaveBeenCalledTimes(2));
+    const overview = await source.list();
+    expect(overview.projects[0]).toMatchObject({
+      state: 'unreachable',
+      history: [{ feature: 'old', closedAt: NOW - 30 * DAY }],
+    });
     source.close();
   });
 });

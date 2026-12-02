@@ -222,6 +222,8 @@ Labels above fields (12px, `text/muted`). Inputs 38–40px, `bg/app` fill, `bord
 6. **Review the result.** Four headline numbers, the Report tab with a pass row per criterion, and the commit message, editable. Next bar: amber Approve and push, Ask for changes, Not yet.
 7. **Shipped.** Receipts for approve and mark as done, a shipped summary with the follow-ups, Copy ticket (v1 keeps the child ticket as a draft for the user to paste into the tracker), and Start next feature, which carries a short summary forward and drops the rest of the context.
 
+**Built so far (p5-workspace-shell, D50).** The sidebar of Flow0Empty is built with its own values: the switcher, New feature, search, In progress (each feature's word, tone and next step) and History (`shipped · <date>`), with Models & settings at the foot. The main column has the feature's name in its header, the read-only banner of an unreachable project, and an empty chat region for `p5-chat-sessions`. Below 1024 px the rail replaces the sidebar. The rail's four pages are enabled, and Builds and Models are placeholders until phases 7 and 8.
+
 ### Build run (page 2)
 
 - **Running.** A to-do style Tasks panel tops the side panel: a progress bar, done tasks checked and struck through, the current task in a highlighted card with a Now chip and who is working on it, then the tasks still to do. Paused or problem tasks turn amber; tasks a spec change would add appear dashed as "proposed". Below that: review rounds, agent cards with model and tool chips, issues table, files changed (checked against git), and an activity log filtered by All, Files, Tests and Rules. Rule lines are red and name what was blocked and why.
@@ -277,6 +279,16 @@ The capture at 1440 by 900 was compared with `docs/design/png/Projects.png`, `Pr
 - **The selected card's fill** is `--accent-soft` (`#1a2333`), the nearest token to the design's `#16233A`. The design's exact value is not a token, and a new token is not allowed in this subtask.
 - **The side panel's padding** is 18 px (`--space-18`): the design's 20 px is not on the spacing scale.
 - **Small sizes:** the card's action is the small button (32 px, the design's 34 px is not a token), the stage bar gap is 4 px (the design's 3 px is not on the scale), and the muted lines are 12 px (`--size-meta`; the design's 12.5 px is not a token).
+
+### Kept differences from the Workspace design (p5-workspace-shell, AC3)
+
+The sidebar was compared with `docs/design/screens/Flow0Empty.dc.html` and `docs/design/png/Flow0Empty.png` at 1440 by 900. The differences that are kept, and why:
+
+- **The switcher's initial tile** uses `accent/selected` (`#22324D`) with `accent/soft-text`, not the design's `#1F3150`. The design's value is not a token, and a new token is not allowed in this subtask.
+- **The header has the feature's name only,** with no chips, stage stepper or Models button. They come in phase 6, with the documents pane and the Next bar.
+- **The main column's chat region is empty,** and there is no documents pane. Their content comes in `p5-chat-sessions` and phase 6.
+- **No Chat-only History items and no Ctrl/Cmd+K action menu.** Both are later work (D50).
+- **The Workspace is not the page the app opens on.** Projects stays first, as the phase plan has it (D50).
 
 ## 8. Rules the app enforces (and the UI must show)
 
