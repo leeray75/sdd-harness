@@ -121,7 +121,7 @@ Acceptance:
 
 Design: page 1, seven screens from `Flow0Empty.dc.html` to `Flow6Closed.dc.html` (planning and spec approval is `Main.dc.html`).
 
-Built so far: the Workspace page and its sidebar (`p5-workspace-shell`, D50): the four-page navigation, with no rail at 1024 px and wider; the project switcher, New feature, search, In progress and History from the spec folders; the read-only banner and Reconnect for an unreachable project; Ctrl/Cmd+P and N; and Continue planning and New feature on the Projects screen, which open it. The chat, the documents pane and the Next bar come in `p5-chat-sessions` and phase 6.
+Built so far: the Workspace page and its sidebar (`p5-workspace-shell`, D50): the four-page navigation, with no rail at 1024 px and wider; the project switcher, New feature, search, In progress and History from the spec folders; the read-only banner and Reconnect for an unreachable project; Ctrl/Cmd+P and N; and Continue planning and New feature on the Projects screen, which open it; and the chat sessions (`p5-chat-sessions`, D51): a conversation for each feature and a chat-only session from New feature, kept in the app data folder and restored on reopen, with the message box, the user and assistant messages, Copy, and a read-only history for an unreachable project. The planner's replies, the question cards, the documents pane and the Next bar come in `p5-planner-chat`, `p5-chat-blocks` and phase 6.
 
 - Documents pane always on top: Story, Plan, Spec, Tasks, Ticket, Report, each with a status and a live preview.
 - Next bar above the message box with the one recommended action as buttons; amber for human-only actions.

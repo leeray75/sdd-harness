@@ -6,6 +6,11 @@ All notable changes to SDD Harness are recorded here. The format follows [Keep a
 
 ### Added
 
+- **Chat sessions** (`p5-chat-sessions`, D51): the Workspace's chat region holds a conversation for each feature, and a chat-only session for New feature, titled by its first message and listed under In progress with `start`.
+  - Sending from the message box (Enter, or Send) saves the message in the app data folder, one JSON-lines file per session, and shows it as a right-aligned bubble with `You · <time>`. Assistant messages show as cards with Copy; nothing writes them yet, because the planner comes in `p5-planner-chat`.
+  - Main owns the sessions and the Workspace's last project and selection (`workspace.json`). Reopening the app restores every session, the selection and the chat's latest message (PRD F4).
+  - A session of an unreachable project opens read-only: its history shows, and the message box is disabled with its reason. Main refuses a send for that project and writes nothing.
+  - A bad line in a session file is skipped and counted, and the rest of the chat still shows. Message text is never logged.
 - **Workspace page** (`p5-workspace-shell`, D50): the rail now has four enabled pages, Workspace, Builds, Projects and Models, with the current one marked. Builds and Models are placeholder pages for now.
   - The Workspace shows a sidebar (at 1024 px and wider, with no rail): a project switcher with All projects and Reconnect, New feature, a search over features, In progress with each open feature's word and next step, and History with `shipped · <date>`. Models & settings is at its foot. Below 1024 px the rail shows in its place.
   - The main column has the selected feature's name in its header, a read-only banner with Reconnect for an unreachable project (New feature is disabled there, with its reason), and an empty chat region for `p5-chat-sessions`.

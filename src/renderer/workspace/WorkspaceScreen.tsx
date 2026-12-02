@@ -4,18 +4,29 @@ import { createLatestGate } from '../projects/view';
 import type { Page } from '../shell/NavRail';
 import type { ProjectOverview, ProjectsOverview } from '../../shared/project-overview';
 import {
+  CHAT_REASONS,
+  sessionItem,
+  type SendTarget,
+  type SessionSummary,
+  type SessionView,
+  type WorkspaceView,
+} from '../../shared/chat-sessions';
+import {
   historyItems,
   inProgressItems,
   NEW_FEATURE_ITEM,
   READ_ONLY_TEXT,
   type SidebarItem,
 } from '../../shared/workspace-sidebar';
+import { ChatView } from './ChatView';
+import { MessageBox, type SendOutcome } from './MessageBox';
 import { Sidebar, type Selection } from './Sidebar';
 import './Workspace.css';
 
-// The Workspace page (D50, p5-workspace-shell, Design §5): the sidebar beside a main column. The main column has the
-// read-only banner of an unreachable project, the header with the selected feature's name, and an empty chat region
-// (its content comes in p5-chat-sessions). The page reads the overview the Projects screen reads (D46).
+// The Workspace page (D50, p5-workspace-shell, Design §5; the chat is p5-chat-sessions, D51). The sidebar sits beside a
+// main column: the read-only banner of an unreachable project, the header with the selected feature's or session's name,
+// and the chat (its list and its message box). The page reads the overview the Projects screen reads (D46), and the
+// sessions and the saved view from main; it writes the view on each change of project or selection.
 
 /** The state the selection is kept in. It belongs to one project: a change of project clears it (Design §5). */
 interface ViewState {
@@ -37,6 +48,61 @@ function resolveProjectId(
 ): string | null {
   if (kept !== null && projects.some((project) => project.id === kept)) return kept;
   return defaultProjectId(projects);
+}
+
+/**
+ * The stored view, resolved once against the overview (D51). The stored project is kept when it is still listed. The
+ * stored selection is kept when it still resolves: a feature in either list, `new` on a reachable project, or a session
+ * (checked against the session list when that arrives). Anything else is the default (D50).
+ */
+function restoredViewOf(projects: readonly ProjectOverview[], stored: WorkspaceView): ViewState {
+  const projectId = resolveProjectId(projects, stored.project);
+  const project = projects.find((candidate) => candidate.id === projectId) ?? null;
+  const kept = stored.project === projectId ? stored.selection : null;
+  if (kept === null || project === null) return { projectId, selection: null, newItem: false };
+  if (kept.kind === 'new') {
+    const reachable = project.state === 'connected';
+    return reachable
+      ? { projectId, selection: kept, newItem: true }
+      : { projectId, selection: null, newItem: false };
+  }
+  if (kept.kind === 'feature') {
+    const listed =
+      project.open.some((item) => item.feature === kept.feature) ||
+      project.history.some((item) => item.feature === kept.feature);
+    return listed
+      ? { projectId, selection: kept, newItem: false }
+      : { projectId, selection: null, newItem: false };
+  }
+  return { projectId, selection: kept, newItem: false };
+}
+
+/** The newest session of a project linked to this feature slug, or null. Main's findByFeature gives the same one. */
+function sessionForFeature(
+  sessions: readonly SessionSummary[],
+  feature: string,
+): SessionSummary | null {
+  let best: SessionSummary | null = null;
+  for (const session of sessions) {
+    if (session.feature !== feature) continue;
+    if (best === null || session.updated > best.updated) best = session;
+  }
+  return best;
+}
+
+/** The session the selection shows (Design §5): a feature's session, the chosen session, or none (an empty chat). */
+function shownSessionOf(selection: Selection, sessions: readonly SessionSummary[]): string | null {
+  if (selection === null || selection.kind === 'new') return null;
+  if (selection.kind === 'session') return selection.session;
+  return sessionForFeature(sessions, selection.feature)?.id ?? null;
+}
+
+/** The target a send names (D51): the chosen session, the feature, or a new chat. */
+function sendTargetOf(selection: Selection): SendTarget | null {
+  if (selection === null) return null;
+  if (selection.kind === 'session') return { kind: 'session', session: selection.session };
+  if (selection.kind === 'feature') return { kind: 'feature', feature: selection.feature };
+  return { kind: 'new' };
 }
 
 /**
@@ -73,6 +139,22 @@ export function WorkspaceScreen({
   const [busy, setBusy] = useState(false);
   const gate = useRef(createLatestGate());
 
+  // The saved view (D51): read once at mount, and applied once when the overview has also arrived.
+  const [stored, setStored] = useState<WorkspaceView | null>(null);
+  const [restored, setRestored] = useState(false);
+
+  // The sessions of the selected project, as main last listed them, and a counter that main's change event moves.
+  const [sessionList, setSessionList] = useState<{
+    project: string;
+    items: SessionSummary[];
+  } | null>(null);
+  const [sessionsVersion, setSessionsVersion] = useState(0);
+  const sessionGate = useRef(createLatestGate());
+
+  // The session shown, with the id it was read for, so a stale read never shows under another selection.
+  const [shown, setShown] = useState<{ session: string; view: SessionView | null } | null>(null);
+  const viewGate = useRef(createLatestGate());
+
   /** Asks for the overview. Only the newest request may write the screen, so an older answer never wins. */
   const load = useCallback(() => {
     const request = gate.current.next();
@@ -91,15 +173,37 @@ export function WorkspaceScreen({
     return window.harness.projects.onChanged(load);
   }, [load]);
 
+  useEffect(() => {
+    let live = true;
+    window.harness.sessions.getView().then(
+      (saved) => {
+        if (live) setStored(saved);
+      },
+      () => {
+        if (live) setStored({ project: null, selection: null });
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  useEffect(() => window.harness.sessions.onChanged(() => setSessionsVersion((n) => n + 1)), []);
+
   // Derived state. A project change, or a feature that left both lists, clears the selection by construction.
   const projects = overview?.projects ?? [];
   const activeId = resolveProjectId(projects, view.projectId);
   const project = projects.find((candidate) => candidate.id === activeId) ?? null;
   const sameProject = project !== null && view.projectId === activeId;
+  const listReady = sessionList !== null && sessionList.project === activeId;
+  const projectSessions = listReady ? sessionList.items : [];
+  const chatItems: SidebarItem[] = projectSessions
+    .filter((session) => session.feature === null)
+    .map(sessionItem);
   const openItems: SidebarItem[] = project === null ? [] : inProgressItems(project);
   const history = project === null || overview === null ? [] : historyItems(project, overview.now);
   const newItem = sameProject && view.newItem;
-  const inProgress = newItem ? [NEW_FEATURE_ITEM, ...openItems] : openItems;
+  const inProgress = [...(newItem ? [NEW_FEATURE_ITEM] : []), ...chatItems, ...openItems];
   let selection: Selection = sameProject ? view.selection : null;
   if (selection?.kind === 'new' && !newItem) selection = null;
   if (selection?.kind === 'feature') {
@@ -109,15 +213,64 @@ export function WorkspaceScreen({
       history.some((item) => item.feature === kept);
     if (!listed) selection = null;
   }
+  if (selection?.kind === 'session' && listReady) {
+    const kept = selection.session;
+    if (!projectSessions.some((session) => session.id === kept && session.feature === null)) {
+      selection = null;
+    }
+  }
 
   const unreachable = project !== null && project.state === 'unreachable';
   const newFeatureEnabled = project !== null && !unreachable;
+  const shownSession = shownSessionOf(selection, projectSessions);
+  const shownView = shown !== null && shown.session === shownSession ? shown.view : null;
 
   // The title bar follows the project (Design §2).
   const locationKey = project === null ? '' : `${project.name}\n${project.location}`;
   useEffect(() => {
     onLocation(locationKey === '' ? ['Workspace'] : locationKey.split('\n'));
   }, [locationKey, onLocation]);
+
+  // The sessions of the selected project are listed again on each change, and when the project changes.
+  useEffect(() => {
+    if (activeId === null) return;
+    const request = sessionGate.current.next();
+    window.harness.sessions.list(activeId).then(
+      (items) => {
+        if (sessionGate.current.isLatest(request)) setSessionList({ project: activeId, items });
+      },
+      () => {
+        if (sessionGate.current.isLatest(request)) setSessionList({ project: activeId, items: [] });
+      },
+    );
+  }, [activeId, sessionsVersion]);
+
+  // The shown session is read again on each change, so a send or a push shows the new message.
+  useEffect(() => {
+    if (activeId === null || shownSession === null) return;
+    const request = viewGate.current.next();
+    window.harness.sessions.read(activeId, shownSession).then(
+      (result) => {
+        if (viewGate.current.isLatest(request)) {
+          setShown({ session: shownSession, view: 'messages' in result ? result : null });
+        }
+      },
+      () => {
+        if (viewGate.current.isLatest(request)) setShown({ session: shownSession, view: null });
+      },
+    );
+  }, [activeId, shownSession, sessionsVersion]);
+
+  // The view is saved on each change of project or selection, once it is restored and its sessions are listed, so the
+  // first state never overwrites the saved one.
+  const persisted: WorkspaceView = { project: activeId, selection };
+  const persistedKey = JSON.stringify(persisted);
+  useEffect(() => {
+    if (!restored || !listReady) return;
+    void window.harness.sessions
+      .setView(JSON.parse(persistedKey) as WorkspaceView)
+      .catch(() => undefined);
+  }, [restored, listReady, persistedKey]);
 
   /** A project pick clears the feature selection and the New feature item (Design §5). */
   function pickProject(projectId: string) {
@@ -146,6 +299,37 @@ export function WorkspaceScreen({
     });
     setBusy(false);
     if (!result.ok) setRefusal(result.reason);
+  }
+
+  /**
+   * Sends the message box's text (D51). On a New feature chat, the first send switches the selection to the new session
+   * and drops the New item. A refusal is returned to the box, which keeps its text.
+   */
+  async function sendMessage(text: string): Promise<SendOutcome> {
+    const target = sendTargetOf(selection);
+    if (activeId === null || target === null) return { ok: false, reason: CHAT_REASONS.request };
+    const result = await window.harness.sessions.send({ project: activeId, target, text });
+    if (!result.ok) return { ok: false, reason: result.reason };
+    if (selection?.kind === 'new' && sameProject) {
+      // The new session is added to the list in the same batch as the selection, so the selection never resolves to
+      // nothing while main's list is fetched again (the list is listed again below as well).
+      const created = result.session;
+      setSessionList((prev) =>
+        prev !== null && prev.project === activeId
+          ? {
+              project: activeId,
+              items: [created, ...prev.items.filter((session) => session.id !== created.id)],
+            }
+          : prev,
+      );
+      setView({
+        projectId: activeId,
+        selection: { kind: 'session', session: created.id },
+        newItem: false,
+      });
+    }
+    setSessionsVersion((n) => n + 1);
+    return { ok: true };
   }
 
   /** Applies one command: the switcher opens, New feature is started, or a project and feature is opened. */
@@ -179,10 +363,17 @@ export function WorkspaceScreen({
     });
   }
 
+  // The saved view is applied once, during render (the React pattern for a prop change), once both the overview and the
+  // stored view have arrived (D51). A command waits for that, so a stored view never overwrites a command.
+  if (!restored && overview !== null && stored !== null) {
+    setRestored(true);
+    setView(restoredViewOf(overview.projects, stored));
+  }
+
   // A command is applied once, during render (the React pattern for a prop change), so the page never paints the
   // state before the command. It waits until the overview has loaded, since a command needs the projects.
   const [applied, setApplied] = useState<WorkspaceCommand | null>(null);
-  if (command !== applied && overview !== null) {
+  if (restored && command !== applied && overview !== null) {
     setApplied(command);
     if (command !== null) applyCommand(command);
   }
@@ -192,7 +383,11 @@ export function WorkspaceScreen({
       ? 'Pick a feature or start a new one'
       : selection.kind === 'new'
         ? NEW_FEATURE_ITEM.feature
-        : selection.feature;
+        : selection.kind === 'session'
+          ? (projectSessions.find((session) => session.id === selection.session)?.title ??
+            shownView?.summary.title ??
+            '')
+          : selection.feature;
 
   return (
     <div className="workspace">
@@ -246,7 +441,19 @@ export function WorkspaceScreen({
             <header className="workspace__header">
               <h1 className="workspace__title">{title}</h1>
             </header>
-            <section role="region" aria-label="Chat" className="workspace__chat" />
+            <section role="region" aria-label="Chat" className="workspace__chat">
+              {selection === null ? null : (
+                <>
+                  <ChatView
+                    messages={shownView?.messages ?? []}
+                    skipped={shownView?.skipped ?? 0}
+                    readOnly={unreachable}
+                    sessionKey={shownSession}
+                  />
+                  <MessageBox readOnly={unreachable} onSend={sendMessage} />
+                </>
+              )}
+            </section>
           </>
         )}
       </div>

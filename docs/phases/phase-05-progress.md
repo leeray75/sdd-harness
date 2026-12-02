@@ -14,6 +14,7 @@ Status: in progress · Started: 2026-12-02
 ## Decisions added
 
 - D50 (`p5-workspace-shell`): Workspace navigation and the sidebar model: four pages, no rail on the Workspace at 1024 px and wider, the overview's `history`, the view state in the renderer, and the global shortcuts.
+- D51 (`p5-chat-sessions`): Chat sessions: main owns them, one append-only JSON-lines file per session in app data, and the restored workspace view (`workspace.json`, which replaces D50's "nothing stored"). The push is `sessionsChanged`.
 
 ## Decide during planning
 
@@ -44,6 +45,13 @@ Still open, for `p5-chat-sessions`: chat state management (main owns the session
     - The New feature item stays selected when its project turns unreachable.
     - Not compared by eye: the sidebar against `Flow0Empty.png` at 1440×900, and the focus ring in `pnpm dev`.
   - **Earlier notes, row 1:** the sidebar's Chat-only History items and the Ctrl/Cmd+K action menu are not built; they are later work (D50). The sidebar's width below 1024 px is not checked in e2e, because the window's minimum width is 1024 px. The Workspace's selection is not remembered across restarts (D50).
+
+- From `p5-chat-sessions` (row 2, D51):
+  - **Built:** the chat sessions in app data, one JSON-lines file per session, with the header and message lines and their limits; the message box with Enter and Send; the user and assistant messages with Copy; the restored view (project and selection, in `workspace.json`); and the read-only history of an unreachable project, whose sends main refuses.
+  - **Carried to later rows:** streaming, the planner, cost, Stop and the "writing…" pill (row 3, `p5-planner-chat`), which also links a chat-only session to the spec folder the planner creates; receipts, event lines, progress steps, question cards and pickers (row 4); the start screen and the ticket picker (rows 5 and 6).
+  - **Not built, later:** renaming and deleting sessions; attachments (the "+" is disabled); chat search beyond the sidebar's name filter; History items for chat-only sessions.
+  - **Runtime notes:** the view is written after the project's sessions are listed, so a restart never saves a view it has not checked; a session file with a bad header is skipped whole and logged, and a bad line is skipped and counted; the Workspace's selection is now remembered across restarts, which D50 did not do.
+  - **Not compared by eye:** the chat against `Main.png` at 1440 by 900 was checked with a screenshot of the built app, not in `pnpm dev`. The send, restart and copy paths are covered by `tests/e2e/chat-sessions.spec.ts`.
 
 ## Phase summary
 

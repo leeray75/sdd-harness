@@ -1,3 +1,5 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
@@ -17,6 +19,7 @@ type ElementLike = { tagName: string; textContent: string | null; focus(): void 
 type StyleLike = {
   backgroundColor: string;
   borderRightColor: string;
+  borderTopColor: string;
   color: string;
   fontFamily: string;
   margin: string;
@@ -35,8 +38,11 @@ type DomLike = {
   performance: { getEntriesByType(type: string): Array<{ name: string }> };
 };
 
-/** Launches the built app. Only the flags passed in are set, so a developer's shell cannot change them. */
-async function launch(gallery: boolean): Promise<ElectronApplication> {
+/**
+ * Launches the built app. Only the flags passed in are set, so a developer's shell cannot change them. A `userData`
+ * folder (p5-chat-sessions) is the app data the run reads, instead of the developer's own.
+ */
+async function launch(gallery: boolean, userData?: string): Promise<ElectronApplication> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined && key !== 'ELECTRON_RENDERER_URL' && key !== 'HARNESS_GALLERY') {
@@ -45,6 +51,9 @@ async function launch(gallery: boolean): Promise<ElectronApplication> {
   }
   if (gallery) {
     env['HARNESS_GALLERY'] = '1';
+  }
+  if (userData !== undefined) {
+    env['HARNESS_USER_DATA'] = userData;
   }
   return electron.launch({ args: [root], cwd: root, env });
 }
@@ -159,6 +168,133 @@ test('workspace: the sidebar background, its edge and its foot use the tokens (p
     expect(contrastOf(styles.footColor, styles.background)).toBeGreaterThanOrEqual(4.5);
   } finally {
     await app.close();
+  }
+});
+
+test('chat: the bubble, the card, the labels, the avatar, the separator and the message box use the tokens (p5-chat-sessions, AC5)', async () => {
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'sdd-e2e-tokens-chat-')));
+  const userData = join(base, 'user-data');
+  const alpha = join(base, 'alpha');
+  mkdirSync(userData, { recursive: true });
+  mkdirSync(alpha, { recursive: true });
+  const id = '5a3e4b6c-7d8f-4a91-8b1c-2d3e4f5a6b7c';
+  const session = '9e7c8f0a-1b2d-4e3f-8a4b-5c6d7e8f9a0b';
+  const rules = { roundLimit: 3, modelPolicy: 'defaults', commitFormat: '{ticket}: {summary}' };
+  writeFileSync(
+    join(userData, 'projects.json'),
+    JSON.stringify({
+      version: 1,
+      projects: [{ id, name: 'Alpha', environment: { kind: 'local' }, root: alpha, rules }],
+    }),
+  );
+  const at = Date.now() - 60_000;
+  const lines = [
+    JSON.stringify({
+      v: 1,
+      kind: 'session',
+      id: session,
+      project: id,
+      feature: null,
+      title: 'Token chat',
+      created: at,
+    }),
+    JSON.stringify({
+      kind: 'message',
+      id: '00000000-0000-4000-8000-000000000001',
+      role: 'user',
+      text: 'a question',
+      at,
+    }),
+    JSON.stringify({
+      kind: 'message',
+      id: '00000000-0000-4000-8000-000000000002',
+      role: 'assistant',
+      text: 'an answer',
+      at: at + 1000,
+    }),
+  ];
+  mkdirSync(join(userData, 'sessions', id), { recursive: true });
+  writeFileSync(join(userData, 'sessions', id, `${session}.jsonl`), `${lines.join('\n')}\n`);
+
+  const app = await launch(false, userData);
+  try {
+    const page = await app.firstWindow();
+    await page.waitForLoadState('domcontentloaded');
+    await page
+      .getByRole('navigation', { name: 'Main' })
+      .getByRole('button', { name: 'Workspace', exact: true })
+      .click();
+    await page
+      .getByRole('complementary', { name: 'Features' })
+      .locator('.ws-item', { hasText: 'Token chat' })
+      .click();
+    await expect(page.locator('.chat-msg--assistant', { hasText: 'an answer' })).toBeVisible();
+
+    const read = () =>
+      page.evaluate(() => {
+        const d = globalThis as unknown as DomLike & {
+          document: DomLike['document'] & { querySelector(sel: string): ElementLike | null };
+        };
+        const pick = (sel: string): ElementLike => {
+          const el = d.document.querySelector(sel);
+          if (el === null) throw new Error(`the chat is missing ${sel}`);
+          return el;
+        };
+        const style = (sel: string) => d.getComputedStyle(pick(sel));
+        const rectOf = (sel: string) =>
+          (
+            pick(sel) as unknown as { getBoundingClientRect(): { left: number; width: number } }
+          ).getBoundingClientRect();
+        const column = rectOf('.chat__column');
+        const scroll = rectOf('.chat__scroll');
+        return {
+          bubbleBg: style('.chat-msg--user .chat-msg__bubble').backgroundColor,
+          bubbleText: style('.chat-msg--user .chat-msg__bubble').color,
+          userLabel: style('.chat-msg--user .chat-msg__label').color,
+          cardBg: style('.chat-msg--assistant .chat-msg__card').backgroundColor,
+          cardBorder: style('.chat-msg--assistant .chat-msg__card').borderTopColor,
+          cardText: style('.chat-msg--assistant .chat-msg__card').color,
+          avatarBg: style('.chat-msg__avatar').backgroundColor,
+          separator: style('.chat__separator').color,
+          composerBg: style('.message-box__composer').backgroundColor,
+          composerBorder: style('.message-box__composer').borderTopColor,
+          sendBg: style('.message-box__send').backgroundColor,
+          sendText: style('.message-box__send').color,
+          columnWidth: column.width,
+          columnCentre: column.left + column.width / 2 - (scroll.left + scroll.width / 2),
+        };
+      });
+
+    const before = await read();
+    expect(before.bubbleBg).toBe(rgbOf(tokens.color['accent/soft']));
+    expect(before.bubbleText).toBe(rgbOf(tokens.color['text/primary']));
+    expect(contrastOf(before.bubbleText, before.bubbleBg)).toBeGreaterThanOrEqual(4.5);
+    expect(before.userLabel).toBe(rgbOf(tokens.color['text/faint']));
+    expect(contrastOf(before.userLabel, rgbOf(tokens.color['bg/app']))).toBeGreaterThanOrEqual(4.5);
+    expect(before.cardBg).toBe(rgbOf(tokens.color['bg/surface']));
+    expect(before.cardBorder).toBe(rgbOf(tokens.color['border/subtle']));
+    expect(before.cardText).toBe(rgbOf(tokens.color['text/primary']));
+    expect(contrastOf(before.cardText, before.cardBg)).toBeGreaterThanOrEqual(4.5);
+    expect(before.avatarBg).toBe(rgbOf(tokens.color['accent/selected']));
+    expect(before.separator).toBe(rgbOf(tokens.color['text/faint']));
+    expect(before.composerBg).toBe(rgbOf(tokens.color['bg/surface']));
+    expect(before.composerBorder).toBe(rgbOf(tokens.color['border/strong']));
+    // The send button is disabled while the box is empty (accent/selected with faint text).
+    expect(before.sendBg).toBe(rgbOf(tokens.color['accent/selected']));
+
+    // Typing enables Send: it takes the accent with the on-accent text.
+    await page.getByRole('textbox', { name: 'Message' }).fill('a draft');
+    const typed = await read();
+    expect(typed.sendBg).toBe(rgbOf(tokens.color.accent));
+    expect(typed.sendText).toBe(rgbOf(tokens.color['accent/on']));
+    expect(contrastOf(typed.sendText, typed.sendBg)).toBeGreaterThanOrEqual(4.5);
+
+    // The list is the 800 px column, centred in the chat.
+    expect(Math.round(before.columnWidth)).toBe(800);
+    expect(Math.abs(before.columnCentre)).toBeLessThan(1);
+  } finally {
+    await app.close();
+    rmSync(base, { recursive: true, force: true });
   }
 });
 

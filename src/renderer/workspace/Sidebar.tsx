@@ -13,7 +13,11 @@ import { ProjectSwitcher } from './ProjectSwitcher';
 // History, and the foot link to Models. Flow0Empty's <aside>, with its values.
 
 /** What the main column shows: the New feature item, or one feature by its slug. */
-export type Selection = { kind: 'new' } | { kind: 'feature'; feature: string } | null;
+export type Selection =
+  | { kind: 'new' }
+  | { kind: 'feature'; feature: string }
+  | { kind: 'session'; session: string }
+  | null;
 
 export interface SidebarProps {
   projects: readonly ProjectOverview[];
@@ -60,6 +64,22 @@ function emptyText(
   if (visibleCount > 0) return null;
   if (sourceCount === 0 && query.trim() === '') return emptyMessage;
   return 'No features match';
+}
+
+/** The selection an In progress item makes: New feature, a chat-only session (D51), or a feature. */
+function selectionOf(item: SidebarItem): Selection {
+  if (item.isNew) return { kind: 'new' };
+  if (item.session !== undefined) return { kind: 'session', session: item.session };
+  return { kind: 'feature', feature: item.feature };
+}
+
+/** True when an In progress item is the selection. */
+function isProgressActive(item: SidebarItem, selection: Selection): boolean {
+  if (item.isNew) return selection?.kind === 'new';
+  if (item.session !== undefined) {
+    return selection?.kind === 'session' && selection.session === item.session;
+  }
+  return selection?.kind === 'feature' && selection.feature === item.feature;
 }
 
 export function Sidebar(props: SidebarProps) {
@@ -154,21 +174,15 @@ export function Sidebar(props: SidebarProps) {
           <section className="ws-group" aria-labelledby={progressId}>
             <SectionLabel id={progressId}>In progress</SectionLabel>
             {visibleProgress.map((item) => {
-              const active = item.isNew
-                ? selection?.kind === 'new'
-                : selection?.kind === 'feature' && selection.feature === item.feature;
+              const active = isProgressActive(item, selection);
               const nameClass = active ? 'ws-item__name ws-item__name--active' : 'ws-item__name';
               return (
                 <button
-                  key={item.isNew ? 'new-feature' : item.feature}
+                  key={item.isNew ? 'new-feature' : (item.session ?? item.feature)}
                   type="button"
                   className={active ? 'ws-item ws-item--active' : 'ws-item'}
                   aria-current={active ? 'true' : undefined}
-                  onClick={() =>
-                    onSelect(
-                      item.isNew ? { kind: 'new' } : { kind: 'feature', feature: item.feature },
-                    )
-                  }
+                  onClick={() => onSelect(selectionOf(item))}
                 >
                   <span className="ws-item__row">
                     <span className={nameClass}>{item.feature}</span>

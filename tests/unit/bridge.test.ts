@@ -63,6 +63,7 @@ describe('the preload bridge', () => {
       'platform',
       'projects',
       'servers',
+      'sessions',
       'window',
     ]);
   });

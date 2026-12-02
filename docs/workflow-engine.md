@@ -346,6 +346,27 @@ A project is a repo folder with its own rules (D40). Its folder is never changed
 
 The bridge exposes `projects.list`, `projects.action`, `projects.onChanged` and `servers` (`add`, `probe`, `trust`, `remove` and `browseKey`). `onChanged` passes no argument to its callback. The bridge's `addProject` member carries the five wizard calls, and `humanAction` takes a `HumanRequest`. `HARNESS_USER_DATA` (an absolute path, unpackaged only) sets the app-data folder before the stores load; the e2e suite uses it to seed the store.
 
+## Chat sessions
+
+**Main owns the sessions (D51).** `src/main/sessions/store.ts` (main only, no Electron import) keeps the chat sessions and the Workspace's saved view in the app-data folder: `app.getPath('userData')`, or `HARNESS_USER_DATA` in an unpackaged run. `createSessionStore` takes the folder, the id maker, the clock, the logger and two optional file seams for tests. `load()` runs once at start, before the window opens. The shared contract is `src/shared/chat-sessions.ts` (pure, no Node, Electron or DOM import): the types, the limits, the fixed refusal reasons, the parsers, `titleOf`, the date texts and `sessionItem`.
+
+**The files.** A session is `sessions/<projectId>/<sessionId>.jsonl`. `<projectId>` is `dev` or a lowercase UUID, and `<sessionId>` a lowercase UUID. Each line is one JSON object and a `\n`, in UTF-8.
+
+- Line 1 is the header: `{"v":1,"kind":"session","id","project","feature","title","created"}`. `feature` is a spec slug, or `null` for a chat-only session. A header for another id or project is refused.
+- Each later line is one message: `{"kind":"message","id","role":"user"|"assistant","text","at"}`.
+- No other key is written. No line holds a secret, a token or an environment variable.
+- The saved view is `workspace.json`: `{"v":1,"project":<id>|null,"selection":{"kind":"feature","feature"}|{"kind":"session","session"}|{"kind":"new"}|null}`. A missing or invalid file reads as `{ "project": null, "selection": null }`.
+
+**Limits.** A message is 1 to 16,000 characters after trimming. A session holds at most 2,000 messages and 4 MB. A send past either is refused with `this chat is full; start a new feature to continue`, and nothing is written.
+
+**Reading.** Lines are read in order. A blank line is ignored. A line that is not JSON or fails its shape check is skipped and counted, a truncated last line included, and the rest of the file still shows. A header that is missing, malformed or of another version skips the whole file. Reading stops at 4 MB, and the rest of the file is counted as skipped. Each skip is logged as `<file name>: skipped n line(s)` or `<file name>: skipped (header)`. No log line carries message text.
+
+**Writing.** Sends run one at a time, so a feature has one session and the messages keep their order. Each session's appends run through a per-session queue. Before the first append to a file in a run, a missing final newline is written, so a line cut off by a crash never merges with the next one. An append is one `fs.appendFile` of one whole line. A failed append changes nothing in memory and refuses with `the message could not be saved`. A new session file is written through `writeFileAtomic` on the local files part, and a failed create refuses with `the session could not be saved`.
+
+**The calls and the push.** The channels are `harness:sessions-list`, `harness:sessions-read`, `harness:sessions-send`, `harness:workspace-get-view` and `harness:workspace-set-view`, exposed as `window.harness.sessions` (`list`, `read`, `send`, `getView`, `setView`, `onChanged`). Each handler checks the sender first, then its parser. A request that fails its parser is refused with `the request is not valid`, or with the empty or too-long reason for a message. Send is not gesture-checked (D3). Main gives send its reachability from the registry's state: a project that is unreachable refuses with `Can't reach the folder. Read-only until it reconnects.` and nothing is written; a project that is not known is refused with `no project with this id`. After each successful write, main sends `harness:sessions-changed` (no payload) to the main window, and the renderer reads again through `createLatestGate`. Nothing polls.
+
+**The Workspace.** `src/renderer/workspace/WorkspaceScreen.tsx` reads the saved view once, and applies it once the overview and the view have arrived: the stored project if it is still listed, and the stored selection if it still resolves (a feature in either list, `new` on a reachable project, or a session listed for the project). Each change of project or selection is written back, once the sessions of the project are listed. A chat-only session lists under In progress as `sessionItem` (its title, `start`, `Planning not started`), newest first, after the New feature item and before the spec features. A feature's chat is its newest session linked to the slug. The first send on New feature switches the selection to the new session. `ChatView.tsx` shows the messages, and `MessageBox.tsx` sends them; for an unreachable project the box is disabled with its reason, and the history still shows.
+
 ## Where the code is
 
 - `src/shared/workflow.ts`: the ids, the table, the functions, the stages, the event kinds and the human map.

@@ -3,6 +3,14 @@ import { randomUUID } from 'node:crypto';
 import { isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { EVENT_CHANNELS, IPC_CHANNELS, toHarnessPlatform } from '../shared/bridge';
+import {
+  CHAT_REASONS,
+  parseListRequest,
+  parseReadRequest,
+  parseSendRequest,
+  parseWorkspaceView,
+  type SendResult,
+} from '../shared/chat-sessions';
 import { DEV_PROJECT_ID } from '../shared/human-actions';
 import { DEFAULT_RULES } from '../shared/project-rules';
 import { tokens } from '../shared/tokens';
@@ -17,6 +25,7 @@ import { createGestureTracker } from './human/gesture';
 import { createShipHandlers } from './human/ship-handlers';
 import { createSpecHandlers } from './human/spec-handlers';
 import { log } from './log';
+import { createSessionStore, type SessionStore } from './sessions/store';
 import { createAddProjectCalls, type AddProjectCalls } from './projects/add';
 import { createProjectActions, type ProjectActions } from './projects/actions';
 import { runProjectChecks } from './projects/checks';
@@ -116,6 +125,29 @@ let serverCalls: ServerCalls | null = null;
 function serverCallsOrThrow(): ServerCalls {
   if (serverCalls === null) throw new Error('the projects are not set up yet');
   return serverCalls;
+}
+
+/**
+ * The chat sessions (p5-chat-sessions, D51): the store, and the registry's state of a project (null for a project that
+ * is not known). Set up with the registry; a call before that is refused.
+ */
+interface ChatCalls {
+  store: SessionStore;
+  stateOf: (projectId: string) => 'connected' | 'unreachable' | null;
+}
+
+let chatCalls: ChatCalls | null = null;
+
+function chatCallsOrThrow(): ChatCalls {
+  if (chatCalls === null) throw new Error('the projects are not set up yet');
+  return chatCalls;
+}
+
+/** Tells the main window that a session or the saved view changed (D51). Nothing polls; the window re-reads. */
+function notifySessionsChanged(): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(EVENT_CHANNELS.sessionsChanged);
+  }
 }
 
 /**
@@ -341,6 +373,58 @@ function registerIpcHandlers(): void {
       raw,
     );
   });
+
+  // The chat sessions (D51). Each handler checks the sender first, then its parser. A send is not gesture-checked (D3).
+  // A request that fails its parser, or names a project that is not known, is refused with its fixed reason.
+  ipcMain.handle(IPC_CHANNELS.sessionsList, (event: IpcMainInvokeEvent, raw: unknown) => {
+    assertTrustedSender(event);
+    const request = parseListRequest(raw);
+    if (!request.ok) throw new Error(request.reason);
+    const calls = chatCallsOrThrow();
+    if (calls.stateOf(request.value.project) === null) throw new Error(CHAT_REASONS.noProject);
+    return calls.store.listForProject(request.value.project);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.sessionsRead, (event: IpcMainInvokeEvent, raw: unknown) => {
+    assertTrustedSender(event);
+    const request = parseReadRequest(raw);
+    if (!request.ok) return { ok: false, reason: request.reason };
+    const calls = chatCallsOrThrow();
+    if (calls.stateOf(request.value.project) === null) {
+      return { ok: false, reason: CHAT_REASONS.noProject };
+    }
+    return calls.store.read(request.value.project, request.value.session);
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.sessionsSend,
+    async (event: IpcMainInvokeEvent, raw: unknown): Promise<SendResult> => {
+      assertTrustedSender(event);
+      const request = parseSendRequest(raw);
+      if (!request.ok) return { ok: false, reason: request.reason };
+      const calls = chatCallsOrThrow();
+      const state = calls.stateOf(request.value.project);
+      if (state === null) return { ok: false, reason: CHAT_REASONS.noProject };
+      // Main gives the store the reachability: an unreachable project refuses the send and writes nothing (D43, D51).
+      const result = await calls.store.send(request.value, state === 'connected');
+      if (result.ok) notifySessionsChanged();
+      return result;
+    },
+  );
+
+  ipcMain.handle(IPC_CHANNELS.workspaceGetView, (event: IpcMainInvokeEvent) => {
+    assertTrustedSender(event);
+    return chatCallsOrThrow().store.getView();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.workspaceSetView, async (event: IpcMainInvokeEvent, raw: unknown) => {
+    assertTrustedSender(event);
+    const view = parseWorkspaceView(raw);
+    if (!view.ok) return { ok: false, reason: view.reason };
+    const result = await chatCallsOrThrow().store.setView(view.value);
+    if (result.ok) notifySessionsChanged();
+    return result;
+  });
 }
 
 /**
@@ -384,6 +468,15 @@ async function setUpProjects(): Promise<void> {
     logger: log,
   });
   await servers.load();
+
+  // The chat sessions (D51) live in app data beside the projects. They are loaded here, before the window opens.
+  const sessionStore = createSessionStore({
+    rootDir: app.getPath('userData'),
+    newId: () => randomUUID(),
+    now: () => Date.now(),
+    logger: log,
+  });
+  await sessionStore.load();
 
   const devProject: Project | undefined =
     devProjectRoot === undefined
@@ -443,6 +536,11 @@ async function setUpProjects(): Promise<void> {
     controllerNode: (projectId, feature) =>
       buildControllers.get(controllerKey(projectId, feature))?.node() ?? null,
   });
+  // The chat calls read the registry's state of a project: an unknown project is refused, an unreachable one is read-only.
+  chatCalls = {
+    store: sessionStore,
+    stateOf: (projectId) => createdRegistry.stateOf(projectId),
+  };
   humanActions.register('approve-spec', createdRegistry.handlerFor('approve-spec'));
   humanActions.register('edit-approved-spec', createdRegistry.handlerFor('edit-approved-spec'));
   humanActions.register('approve-result', createdRegistry.handlerFor('approve-result'));

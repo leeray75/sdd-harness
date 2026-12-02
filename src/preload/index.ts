@@ -17,6 +17,13 @@ import type {
   DockerRequest,
   WhereInfo,
 } from '../shared/add-project';
+import type {
+  SendRequest,
+  SendResult,
+  SessionSummary,
+  SessionView,
+  WorkspaceView,
+} from '../shared/chat-sessions';
 import type { HumanActionResult, HumanRequest } from '../shared/human-actions';
 import type {
   ProjectActionRequest,
@@ -82,6 +89,32 @@ const harness: HarnessBridge = {
       ipcRenderer.on(EVENT_CHANNELS.projectsChanged, listener);
       return () => {
         ipcRenderer.removeListener(EVENT_CHANNELS.projectsChanged, listener);
+      };
+    },
+  },
+  // The chat sessions (D51). Each call passes only its own fields; main checks the sender and the request.
+  sessions: {
+    list: (project: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.sessionsList, { project }) as Promise<SessionSummary[]>,
+    read: (project: string, session: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.sessionsRead, { project, session }) as Promise<
+        SessionView | { ok: false; reason: string }
+      >,
+    send: (request: SendRequest) =>
+      ipcRenderer.invoke(IPC_CHANNELS.sessionsSend, request) as Promise<SendResult>,
+    getView: () => ipcRenderer.invoke(IPC_CHANNELS.workspaceGetView) as Promise<WorkspaceView>,
+    setView: (view: WorkspaceView) =>
+      ipcRenderer.invoke(IPC_CHANNELS.workspaceSetView, view) as Promise<
+        { ok: true } | { ok: false; reason: string }
+      >,
+    onChanged: (cb: () => void) => {
+      // The callback gets no argument, so the IPC event object never reaches the renderer.
+      const listener = () => {
+        cb();
+      };
+      ipcRenderer.on(EVENT_CHANNELS.sessionsChanged, listener);
+      return () => {
+        ipcRenderer.removeListener(EVENT_CHANNELS.sessionsChanged, listener);
       };
     },
   },
