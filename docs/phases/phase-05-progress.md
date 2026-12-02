@@ -2,14 +2,14 @@
 
 Status: in progress · Started: 2026-12-02
 
-| #   | Feature             | Goal                                                                                                                                                                                                       | Status  | Spec | Commit |
-| --- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ---- | ------ |
-| 1   | p5-workspace-shell  | Workspace page and icon-rail navigation between the four pages; sidebar with project switcher, New feature, search, In progress and History from the spec folders; read-only mark for unreachable projects | pending |      |        |
-| 2   | p5-chat-sessions    | Session store in app data per project and feature, restored on reopen; user and assistant messages, message box and copy; sessions of an unreachable project open read-only                                | pending |      |        |
-| 3   | p5-planner-chat     | Each message runs the planner job in main (D39) with the dev spike's model config; streaming replies with the "writing…" pill, cost under the card, Stop; the No providers banner when none is set         | pending |      |        |
-| 4   | p5-chat-blocks      | Click receipts, event lines, progress steps, question cards with choices (answers go back to the planner and drive planning), pickers                                                                      | pending |      |        |
-| 5   | p5-tracker-read     | Read-only GitHub Issues tracker: token in the secret store, open issues assigned to the user, read one issue; the real `TicketSource` behind `read_ticket` (D8)                                            | pending |      |        |
-| 6   | p5-new-feature-flow | New feature start screen with three ways in and readiness checks; ticket picker; describe-an-idea and import-a-spec paths into planning                                                                    | pending |      |        |
+| #   | Feature             | Goal                                                                                                                                                                                                       | Status  | Spec                                              | Commit                                                                  |
+| --- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ------------------------------------------------- | ----------------------------------------------------------------------- |
+| 1   | p5-workspace-shell  | Workspace page and icon-rail navigation between the four pages; sidebar with project switcher, New feature, search, In progress and History from the spec folders; read-only mark for unreachable projects | done    | [SUMMARY](../specs/p5-workspace-shell/SUMMARY.md) | `7ce3c6b` (PR #41; work `c0ac4aa`), close `92ee1ca` (PR #42; `702d0fb`) |
+| 2   | p5-chat-sessions    | Session store in app data per project and feature, restored on reopen; user and assistant messages, message box and copy; sessions of an unreachable project open read-only                                | pending |                                                   |                                                                         |
+| 3   | p5-planner-chat     | Each message runs the planner job in main (D39) with the dev spike's model config; streaming replies with the "writing…" pill, cost under the card, Stop; the No providers banner when none is set         | pending |                                                   |                                                                         |
+| 4   | p5-chat-blocks      | Click receipts, event lines, progress steps, question cards with choices (answers go back to the planner and drive planning), pickers                                                                      | pending |                                                   |                                                                         |
+| 5   | p5-tracker-read     | Read-only GitHub Issues tracker: token in the secret store, open issues assigned to the user, read one issue; the real `TicketSource` behind `read_ticket` (D8)                                            | pending |                                                   |                                                                         |
+| 6   | p5-new-feature-flow | New feature start screen with three ways in and readiness checks; ticket picker; describe-an-idea and import-a-spec paths into planning                                                                    | pending |                                                   |                                                                         |
 
 ## Decisions added
 
@@ -30,7 +30,20 @@ Still open, for `p5-chat-sessions`: chat state management (main owns the session
 
 - Carried from phase 4: "A session of a project whose environment is unreachable opens read-only" (F3), in rows 1 and 2. Row 1 does its part: an unreachable project's Workspace shows the read-only banner, and New feature is disabled there. The session part is row 2's.
 - Carried from phase 4: the disabled Projects-screen actions that open a feature (Continue planning, New feature) can open the Workspace once row 1 lands. Done in row 1 (D50): both are enabled and open the Workspace on the project.
-- From row 1 (p5-workspace-shell): the sidebar's Chat-only History items and the Ctrl/Cmd+K action menu are not built; they are later work (D50). The sidebar's width below 1024 px is not checked in e2e, because the window's minimum width is 1024 px. The Workspace's selection is not remembered across restarts (D50).
+- From `p5-workspace-shell` (row 1, D50):
+  - **Merged:**
+    - The work is `7ce3c6b` (PR #41). Its CI run, `46889703786`, passed on all four jobs, and so did the push run on `main`, `46889736181`.
+    - The close is `92ee1ca` (PR #42). It merged while its run, `46890168448`, was still queued, and the push run on `main`, `46890203408`, was still in progress when this was written.
+    - The close changes only the spec's status line.
+  - **The build.**
+    - **One spec revision, before any review.** Design §9's "unreachable project, whose root does not exist" cannot work, because a local root is always reachable (D43). The e2e seeds an SSH project on a server that can't be reached instead.
+    - **Review.** Round 1 passed with no findings. The implementor's full check passed: unit (105 files, 2370 passed) and e2e (31 passed, 2 skipped).
+  - **Runtime notes from the review.**
+    - The History date uses elapsed milliseconds (under 6 × 24 h), where Design §3 says "by the local calendar". They can differ near midnight or a DST change. It is a one-function fix in `shippedDateText`, if wanted.
+    - Ctrl/Cmd+N switches to the Workspace even when New feature is disabled. The spec says it "does nothing"; the reviewer accepted this reading, and D50 records it.
+    - The New feature item stays selected when its project turns unreachable.
+    - Not compared by eye: the sidebar against `Flow0Empty.png` at 1440×900, and the focus ring in `pnpm dev`.
+  - **Earlier notes, row 1:** the sidebar's Chat-only History items and the Ctrl/Cmd+K action menu are not built; they are later work (D50). The sidebar's width below 1024 px is not checked in e2e, because the window's minimum width is 1024 px. The Workspace's selection is not remembered across restarts (D50).
 
 ## Phase summary
 
