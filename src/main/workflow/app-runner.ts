@@ -9,7 +9,7 @@ import { commandPolicyFor, contextFor, type LiveSupplier } from '../agent/host';
 import type { Environment } from '../env/types';
 import type { RuleLogger } from '../policy/rule-event';
 import { logRuleEvent } from '../policy/rule-event';
-import { createInProcessJobRunner, type JobRunner } from './job-runner';
+import { createInProcessJobRunner, type BeforeGate, type JobRunner } from './job-runner';
 
 export interface AppJobRunnerOptions {
   /** The project's environment (D41), from the registry. Every tool and command goes through it. */
@@ -24,6 +24,8 @@ export interface AppJobRunnerOptions {
   log: RuleLogger;
   /** Overrides the turn caps. For tests only. */
   maxTurns?: number;
+  /** Runs before the gate for each tool call: the chat's claim of a new feature folder (D52). */
+  beforeGate?: BeforeGate;
 }
 
 /**
@@ -41,5 +43,6 @@ export async function createAppJobRunner(options: AppJobRunnerOptions): Promise<
     contextNow: () => contextFor(policyContext, options.live),
     onRuleEvent: logRuleEvent(options.log),
     maxTurns: options.maxTurns,
+    beforeGate: options.beforeGate,
   });
 }

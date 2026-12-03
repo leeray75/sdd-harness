@@ -1,22 +1,46 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { CHAT_RUN_REASONS } from '../../shared/chat-run';
 import { READ_ONLY_TEXT } from '../../shared/workspace-sidebar';
 import './Chat.css';
 
-// The message box under the chat (p5-chat-sessions, D51, Design §6): a "+" that is disabled for now, the message
-// textarea and Send. Enter sends, Shift+Enter adds a line, and Enter during IME composition does nothing. An unreachable
-// project disables the whole box with its reason (D43, AC4).
+// The message box under the chat (p5-chat-sessions, D51, Design §6; p5-planner-chat, D52): a "+" that is disabled for now,
+// the message textarea, and Send. Enter sends, Shift+Enter adds a line, and Enter during IME composition does nothing.
+// While a reply is written, Send becomes Stop. With no model, the box is disabled with its reason. An unreachable project
+// disables the whole box with its reason (D43, AC4), and that reason takes precedence.
 
-/** What the send returned: done, or the fixed reason it was refused. */
+/** What a send or a stop returned: done, or the fixed reason it was refused. */
 export type SendOutcome = { ok: true } | { ok: false; reason: string };
 
 export interface MessageBoxProps {
   /** True when the project is unreachable: the textarea and both buttons are disabled, and the reason is shown. */
   readOnly: boolean;
+  /** True when no chat model is connected: the textarea and Send are disabled with the reason (D52). */
+  noModel: boolean;
+  /** True while the open session's reply is being written: Send becomes Stop (D52). */
+  running: boolean;
   /** Sends the trimmed text. The box clears on success and keeps the text on a refusal. */
   onSend: (text: string) => Promise<SendOutcome>;
+  /** Stops the open session's reply (D52). A refusal is shown in the alert line. */
+  onStop: () => Promise<SendOutcome>;
 }
 
-export function MessageBox({ readOnly, onSend }: MessageBoxProps) {
+/** The square of the Stop button. */
+function StopIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      stroke="none"
+      aria-hidden="true"
+    >
+      <rect x="6" y="6" width="12" height="12" rx="1.5" />
+    </svg>
+  );
+}
+
+export function MessageBox({ readOnly, noModel, running, onSend, onStop }: MessageBoxProps) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -26,7 +50,7 @@ export function MessageBox({ readOnly, onSend }: MessageBoxProps) {
   const reasonId = useId();
 
   const trimmed = text.trim();
-  const sendDisabled = readOnly || sending || trimmed === '';
+  const sendDisabled = readOnly || noModel || sending || trimmed === '';
 
   // The textarea grows with its text; the CSS caps it at about eight lines.
   useEffect(() => {
@@ -37,7 +61,7 @@ export function MessageBox({ readOnly, onSend }: MessageBoxProps) {
   }, [text]);
 
   async function submit() {
-    if (readOnly || sending || trimmed === '') return;
+    if (readOnly || noModel || running || sending || trimmed === '') return;
     setSending(true);
     setRefusal(null);
     const result = await onSend(trimmed);
@@ -50,14 +74,23 @@ export function MessageBox({ readOnly, onSend }: MessageBoxProps) {
     }
   }
 
+  async function stop() {
+    if (readOnly) return;
+    setRefusal(null);
+    const result = await onStop();
+    if (!result.ok) setRefusal(result.reason);
+  }
+
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
     event.preventDefault();
     void submit();
   }
 
-  const reason = readOnly ? READ_ONLY_TEXT : undefined;
-  const describedBy = readOnly ? reasonId : undefined;
+  // The read-only reason takes precedence over the no-model reason (D51, D52).
+  const reason = readOnly ? READ_ONLY_TEXT : noModel ? CHAT_RUN_REASONS.noModel : undefined;
+  const describedBy = reason === undefined ? undefined : reasonId;
+  const inputDisabled = readOnly || noModel || running;
 
   return (
     <div className="message-box">
@@ -96,39 +129,52 @@ export function MessageBox({ readOnly, onSend }: MessageBoxProps) {
             className="message-box__input"
             placeholder="Message Claude"
             value={text}
-            disabled={readOnly}
+            disabled={inputDisabled}
             title={reason}
             aria-describedby={describedBy}
             onChange={(event) => setText(event.target.value)}
             onKeyDown={onKeyDown}
           />
-          <button
-            type="button"
-            className="message-box__send"
-            aria-label="Send"
-            title={reason}
-            aria-describedby={describedBy}
-            disabled={sendDisabled}
-            onClick={() => void submit()}
-          >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.4"
-              aria-hidden="true"
+          {running ? (
+            <button
+              type="button"
+              className="message-box__send message-box__send--stop"
+              aria-label="Stop"
+              title="Stop"
+              disabled={readOnly}
+              onClick={() => void stop()}
             >
-              <path d="M5 12h14M13 6l6 6-6 6" />
-            </svg>
-          </button>
+              <StopIcon />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="message-box__send"
+              aria-label="Send"
+              title={reason}
+              aria-describedby={describedBy}
+              disabled={sendDisabled}
+              onClick={() => void submit()}
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                aria-hidden="true"
+              >
+                <path d="M5 12h14M13 6l6 6-6 6" />
+              </svg>
+            </button>
+          )}
         </div>
-        {readOnly ? (
+        {reason === undefined ? null : (
           <span id={reasonId} className="sr-only">
-            {READ_ONLY_TEXT}
+            {reason}
           </span>
-        ) : null}
+        )}
         {refusal === null ? null : (
           <p role="alert" className="message-box__alert">
             {refusal}

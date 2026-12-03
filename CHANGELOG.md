@@ -6,6 +6,11 @@ All notable changes to SDD Harness are recorded here. The format follows [Keep a
 
 ### Added
 
+- **Planner chat** (`p5-planner-chat`, D52): each message in the Workspace's chat runs the planner in the main process, with the dev spike's model config in an unpackaged run, and the reply streams into a card with the "writing…" pill.
+  - A saved reply shows its token count, and a stopped reply keeps its partial text and says so. Send becomes Stop while a reply is written. A failed reply shows an error card with a fixed sentence.
+  - The planner can start a new feature folder under `docs/specs/` for a slug no other chat uses, and the session links to it. The gate refuses every other write.
+  - With no model connected (every packaged build, and an unpackaged run without a stored key), a No providers banner shows above the pages, and the message box is disabled with its reason.
+  - Session files may hold a link line and the optional token and status keys; the file version stays 1.
 - **Chat sessions** (`p5-chat-sessions`, D51): the Workspace's chat region holds a conversation for each feature, and a chat-only session for New feature, titled by its first message and listed under In progress with `start`.
   - Sending from the message box (Enter, or Send) saves the message in the app data folder, one JSON-lines file per session, and shows it as a right-aligned bubble with `You · <time>`. Assistant messages show as cards with Copy; nothing writes them yet, because the planner comes in `p5-planner-chat`.
   - Main owns the sessions and the Workspace's last project and selection (`workspace.json`). Reopening the app restores every session, the selection and the chat's latest message (PRD F4).

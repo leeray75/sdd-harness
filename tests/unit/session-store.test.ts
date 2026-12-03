@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   CHAT_REASONS,
+  MAX_MESSAGE_CHARS,
   MAX_SESSION_BYTES,
   MAX_SESSION_MESSAGES,
 } from '../../src/shared/chat-sessions';
@@ -465,5 +466,200 @@ describe('what a written line holds', () => {
     );
     expect(Object.keys(message ?? {}).sort()).toEqual(['kind', 'id', 'role', 'text', 'at'].sort());
     expect(lines.join('\n')).not.toMatch(/secret|password|apiKey|api_key|token/i);
+  });
+});
+
+describe('assistant replies and links (D52)', () => {
+  /** A new chat-only session with one user message; returns its id. */
+  async function newChat(store: SessionStore): Promise<string> {
+    const sent = await store.send(
+      { project: PROJECT, target: { kind: 'new' }, text: 'Plan a login page.' },
+      true,
+    );
+    if (!sent.ok) throw new Error(`send refused: ${sent.reason}`);
+    return sent.session.id;
+  }
+
+  it('saves an answered reply with its tokens, and restores it after a restart', async () => {
+    const store = makeStore();
+    await store.load();
+    const session = await newChat(store);
+    expect(
+      await store.appendAssistant(PROJECT, session, { text: '  Hello there.  ', tokens: 1234 }),
+    ).toEqual({ ok: true });
+    const again = makeStore();
+    await again.load();
+    const view = again.read(PROJECT, session);
+    expect(view).toMatchObject({ messages: [{ role: 'user' }, { role: 'assistant' }] });
+    const reply = 'summary' in view ? view.messages[1] : undefined;
+    expect(reply).toEqual({
+      id: expect.any(String),
+      role: 'assistant',
+      text: 'Hello there.',
+      at: expect.any(Number),
+      tokens: 1234,
+    });
+    expect(Object.keys(reply ?? {})).not.toContain('status');
+  });
+
+  it('saves a stopped and an error reply with their status, and no tokens', async () => {
+    const store = makeStore();
+    await store.load();
+    const session = await newChat(store);
+    expect(
+      await store.appendAssistant(PROJECT, session, { text: 'Part of', status: 'stopped' }),
+    ).toEqual({ ok: true });
+    expect(
+      await store.appendAssistant(PROJECT, session, {
+        text: 'Something went wrong',
+        status: 'error',
+      }),
+    ).toEqual({ ok: true });
+    const again = makeStore();
+    await again.load();
+    const view = again.read(PROJECT, session);
+    expect('summary' in view && view.messages.slice(1).map((m) => m.status)).toEqual([
+      'stopped',
+      'error',
+    ]);
+    expect('summary' in view && view.messages[1]).not.toHaveProperty('tokens');
+  });
+
+  it('refuses an unknown session, an empty text, and a bad tokens or status value, and writes nothing', async () => {
+    const store = makeStore();
+    await store.load();
+    const session = await newChat(store);
+    expect(await store.appendAssistant(PROJECT, idOf(999), { text: 'x' })).toEqual({
+      ok: false,
+      reason: CHAT_REASONS.noSession,
+    });
+    for (const reply of [
+      { text: '   ' },
+      { text: 'x', tokens: -1 },
+      { text: 'x', tokens: 1.5 },
+      { text: 'x', status: 'answered' as 'stopped' },
+    ]) {
+      expect(await store.appendAssistant(PROJECT, session, reply)).toEqual({
+        ok: false,
+        reason: CHAT_REASONS.save,
+      });
+    }
+    expect(store.read(PROJECT, session)).toMatchObject({ summary: { count: 1 } });
+  });
+
+  it('cuts a reply longer than MAX_MESSAGE_CHARS to that length', async () => {
+    const store = makeStore();
+    await store.load();
+    const session = await newChat(store);
+    expect(
+      await store.appendAssistant(PROJECT, session, { text: 'a'.repeat(MAX_MESSAGE_CHARS + 5) }),
+    ).toEqual({ ok: true });
+    const view = store.read(PROJECT, session);
+    expect('summary' in view && view.messages[1]?.text.length).toBe(MAX_MESSAGE_CHARS);
+  });
+
+  it('refuses the reply of a full session, and writes nothing', async () => {
+    const lines = [headerLine(idOf(1), PROJECT)];
+    for (let n = 0; n < MAX_SESSION_MESSAGES; n++) lines.push(messageText(n));
+    await seed(PROJECT, idOf(1), lines);
+    const store = makeStore();
+    await store.load();
+    expect(await store.appendAssistant(PROJECT, idOf(1), { text: 'late' })).toEqual({
+      ok: false,
+      reason: CHAT_REASONS.save,
+    });
+    expect(store.read(PROJECT, idOf(1))).toMatchObject({
+      summary: { count: MAX_SESSION_MESSAGES },
+    });
+    expect(logs.some((line) => line.includes('could not be saved'))).toBe(true);
+  });
+
+  it('a failed append leaves the reply out of memory and refuses with save', async () => {
+    const seeded = makeStore();
+    await seeded.load();
+    const session = await newChat(seeded);
+    const failing = makeStore({
+      appendFile: () => Promise.reject(new Error('disk full')),
+    });
+    await failing.load();
+    expect(await failing.appendAssistant(PROJECT, session, { text: 'lost' })).toEqual({
+      ok: false,
+      reason: CHAT_REASONS.save,
+    });
+    expect(failing.read(PROJECT, session)).toMatchObject({ summary: { count: 1 } });
+    expect(logs.join('\n')).not.toContain('lost');
+  });
+
+  it('a link sets the feature, the summary reports it, and it is found after a restart', async () => {
+    const store = makeStore();
+    await store.load();
+    const session = await newChat(store);
+    expect(await store.link(PROJECT, session, 'demo-feature')).toEqual({ ok: true });
+    expect(store.listForProject(PROJECT)[0]?.feature).toBe('demo-feature');
+    expect(store.findByFeature(PROJECT, 'demo-feature')?.id).toBe(session);
+    const text = await fs.readFile(sessionFile(PROJECT, session), 'utf8');
+    expect(text).toMatch(/"kind":"link","feature":"demo-feature","at":\d+\}\n$/);
+    const again = makeStore();
+    await again.load();
+    expect(again.listForProject(PROJECT)[0]?.feature).toBe('demo-feature');
+    expect(again.read(PROJECT, session)).toMatchObject({ summary: { count: 1 }, skipped: 0 });
+  });
+
+  it('refuses a second link, a bad slug, a feature another session holds, and an unknown session', async () => {
+    const store = makeStore();
+    await store.load();
+    const first = await newChat(store);
+    const second = await newChat(store);
+    expect(await store.link(PROJECT, first, 'alpha')).toEqual({ ok: true });
+    expect(await store.link(PROJECT, first, 'beta')).toEqual({
+      ok: false,
+      reason: CHAT_REASONS.save,
+    });
+    expect(await store.link(PROJECT, second, 'alpha')).toEqual({
+      ok: false,
+      reason: CHAT_REASONS.save,
+    });
+    expect(await store.link(PROJECT, second, 'Bad Slug')).toEqual({
+      ok: false,
+      reason: CHAT_REASONS.save,
+    });
+    expect(await store.link(PROJECT, idOf(999), 'gamma')).toEqual({
+      ok: false,
+      reason: CHAT_REASONS.noSession,
+    });
+    expect(store.findByFeature(PROJECT, 'alpha')?.id).toBe(first);
+  });
+
+  it('skips a link line in a session whose header already has a feature, and counts it', async () => {
+    const id = idOf(1);
+    await seed(PROJECT, id, [
+      headerLine(id, PROJECT, { feature: 'alpha' }),
+      '{"kind":"link","feature":"beta","at":1790000000000}',
+      messageText(1),
+    ]);
+    const store = makeStore();
+    await store.load();
+    expect(store.read(PROJECT, id)).toMatchObject({
+      summary: { feature: 'alpha', count: 1 },
+      skipped: 1,
+    });
+    expect(logs.join('\n')).toContain('skipped 1 line(s)');
+  });
+
+  it('a link line in an unlinked session sets the feature, the last valid one wins', async () => {
+    const id = idOf(1);
+    await seed(PROJECT, id, [
+      headerLine(id, PROJECT),
+      '{"kind":"link","feature":"alpha","at":1790000000000}',
+      '{"kind":"link","feature":"Bad Slug","at":1790000000000}',
+      '{"kind":"link","feature":"beta","at":1790000000000}',
+      messageText(1),
+    ]);
+    const store = makeStore();
+    await store.load();
+    expect(store.read(PROJECT, id)).toMatchObject({
+      summary: { feature: 'beta', count: 1 },
+      skipped: 1,
+    });
   });
 });

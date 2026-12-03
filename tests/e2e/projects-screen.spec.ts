@@ -77,6 +77,11 @@ async function launchApp(userData: string, spikeRoot?: string): Promise<Electron
   }
   env['HARNESS_USER_DATA'] = userData;
   if (spikeRoot !== undefined) env['HARNESS_SPIKE_ROOT'] = spikeRoot;
+  // A model is set (D52), so the No providers banner does not push this layout down. The banner is covered by
+  // planner-chat.spec.ts. Nothing is sent to this address.
+  env['HARNESS_SPIKE_PRESET'] = 'vllm';
+  env['HARNESS_SPIKE_BASE_URL'] = 'http://127.0.0.1:9';
+  env['HARNESS_SPIKE_MODEL'] = 'fake';
   return electron.launch({ args: [root], cwd: root, env });
 }
 

@@ -1,0 +1,8 @@
+data: {"id":"chat-planned","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{"role":"assistant","content":"The plan for the demo feature is written."},"finish_reason":null}]}
+
+data: {"id":"chat-planned","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: {"id":"chat-planned","object":"chat.completion.chunk","created":1,"model":"fake","choices":[],"usage":{"prompt_tokens":140,"total_tokens":160,"completion_tokens":20}}
+
+data: [DONE]
+

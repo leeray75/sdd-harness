@@ -15,6 +15,7 @@ Status: in progress · Started: 2026-12-02
 
 - D50 (`p5-workspace-shell`): Workspace navigation and the sidebar model: four pages, no rail on the Workspace at 1024 px and wider, the overview's `history`, the view state in the renderer, and the global shortcuts.
 - D51 (`p5-chat-sessions`): Chat sessions: main owns them, one append-only JSON-lines file per session in app data, and the restored workspace view (`workspace.json`, which replaces D50's "nothing stored"). The push is `sessionsChanged`.
+- D52 (`p5-planner-chat`): Planner chat: the chat model before phase 8 (the dev spike config and the stored key in an unpackaged run; a packaged app has no model and shows the No providers banner), the chat run in main with streaming, Stop and the token count, the claim of one new feature folder through `beforeGate`, and the link line and the optional keys of the session file (amends D51).
 
 ## Decide during planning
 
@@ -57,6 +58,14 @@ Still open, for `p5-chat-sessions`: chat state management (main owns the session
   - **Not built, later:** renaming and deleting sessions; attachments (the "+" is disabled); chat search beyond the sidebar's name filter; History items for chat-only sessions.
   - **Runtime notes:** the view is written after the project's sessions are listed, so a restart never saves a view it has not checked; a session file with a bad header is skipped whole and logged, and a bad line is skipped and counted; the Workspace's selection is now remembered across restarts, which D50 did not do.
   - **Not compared by eye:** the chat against `Main.png` at 1440 by 900 was checked with a screenshot of the built app, not in `pnpm dev`. The send, restart and copy paths are covered by `tests/e2e/chat-sessions.spec.ts`.
+
+- From `p5-planner-chat` (row 3, D52):
+  - **Cost is not built.** The design's `$` figure under each reply is kept out: the chat shows the token count only. The progress row's "cost under the card" is therefore not met; a price source is needed before it can be.
+  - **The No providers banner pushes the page down.** It sits above the pages, so with no model connected the Projects screen's frame sits lower than with one. The Projects and design-token e2e tests set a model (`HARNESS_SPIKE_*` to a local address that is never reached) so they check the frame as designed; `tests/e2e/planner-chat.spec.ts` covers the banner.
+  - **Phase 6 moves Stop.** Stop sits in the message box until the Next bar and the documents pane arrive (design-notes §7).
+  - **Real model not run.** The e2e uses a local fake server with the OpenAI format, so no reply from a real model has been seen through the app. A run against the dev spike's address is needed before this row is closed.
+  - **Not compared by eye against `Main.dc.html`:** a built-app screenshot at 1440 by 900 shows the pill, the streamed text, the token line and Stop, but the full design comparison (the documents pane and the stage stepper are phase 6) is partial.
+  - **Carried:** the claim is one new feature folder, and a second chat for the same slug is refused; the linked session shows as a feature row in In progress (`linkedSessionItem`).
 
 ## Phase summary
 

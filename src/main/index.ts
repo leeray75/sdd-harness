@@ -4,12 +4,21 @@ import { isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { EVENT_CHANNELS, IPC_CHANNELS, toHarnessPlatform } from '../shared/bridge';
 import {
+  CHAT_RUN_REASONS,
+  parseRunStateRequest,
+  parseStopRequest,
+  type ChatRunEvent,
+  type ModelState,
+  type RunState,
+} from '../shared/chat-run';
+import {
   CHAT_REASONS,
   parseListRequest,
   parseReadRequest,
   parseSendRequest,
   parseWorkspaceView,
   type SendResult,
+  type SendTarget,
 } from '../shared/chat-sessions';
 import { DEV_PROJECT_ID } from '../shared/human-actions';
 import { DEFAULT_RULES } from '../shared/project-rules';
@@ -26,6 +35,8 @@ import { createShipHandlers } from './human/ship-handlers';
 import { createSpecHandlers } from './human/spec-handlers';
 import { log } from './log';
 import { createSessionStore, type SessionStore } from './sessions/store';
+import { createChatRuns, type ChatRuns } from './chat/runs';
+import { resolveChatModel } from './chat/model';
 import { createAddProjectCalls, type AddProjectCalls } from './projects/add';
 import { createProjectActions, type ProjectActions } from './projects/actions';
 import { runProjectChecks } from './projects/checks';
@@ -134,6 +145,10 @@ function serverCallsOrThrow(): ServerCalls {
 interface ChatCalls {
   store: SessionStore;
   stateOf: (projectId: string) => 'connected' | 'unreachable' | null;
+  /** The planner runs (D52): start, stop and the live state. */
+  runs: ChatRuns;
+  /** True when a chat model was resolved at start (D52). */
+  modelConfigured: boolean;
 }
 
 let chatCalls: ChatCalls | null = null;
@@ -148,6 +163,20 @@ function notifySessionsChanged(): void {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send(EVENT_CHANNELS.sessionsChanged);
   }
+}
+
+/** Sends one planner run event to the main window, while it is open (D52). */
+function notifyChatRun(event: ChatRunEvent): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(EVENT_CHANNELS.chatRun, event);
+  }
+}
+
+/** The session a send's target writes to, when it names one: its own, or the feature's linked session. */
+function targetSessionOf(store: SessionStore, project: string, target: SendTarget): string | null {
+  if (target.kind === 'session') return target.session;
+  if (target.kind === 'feature') return store.findByFeature(project, target.feature)?.id ?? null;
+  return null;
 }
 
 /**
@@ -405,10 +434,48 @@ function registerIpcHandlers(): void {
       const calls = chatCallsOrThrow();
       const state = calls.stateOf(request.value.project);
       if (state === null) return { ok: false, reason: CHAT_REASONS.noProject };
+      // With no model, nothing is written (D52). A target whose session has a run is refused the same way (D52).
+      if (!calls.modelConfigured) return { ok: false, reason: CHAT_RUN_REASONS.noModel };
+      const busy = targetSessionOf(calls.store, request.value.project, request.value.target);
+      if (busy !== null && calls.runs.isRunning(request.value.project, busy)) {
+        return { ok: false, reason: CHAT_RUN_REASONS.running };
+      }
       // Main gives the store the reachability: an unreachable project refuses the send and writes nothing (D43, D51).
       const result = await calls.store.send(request.value, state === 'connected');
-      if (result.ok) notifySessionsChanged();
+      if (result.ok) {
+        notifySessionsChanged();
+        // The planner answers the saved message (D52). A start that is refused leaves the message as it is.
+        calls.runs.start(request.value.project, result.session.id);
+      }
       return result;
+    },
+  );
+
+  // The planner chat (D52). Stop is not gesture-checked: it is not a human-only action (D3).
+  ipcMain.handle(IPC_CHANNELS.sessionsModelState, (event: IpcMainInvokeEvent): ModelState => {
+    assertTrustedSender(event);
+    return { configured: chatCallsOrThrow().modelConfigured };
+  });
+
+  ipcMain.handle(IPC_CHANNELS.sessionsStop, (event: IpcMainInvokeEvent, raw: unknown) => {
+    assertTrustedSender(event);
+    const request = parseStopRequest(raw);
+    if (!request.ok) return { ok: false, reason: request.reason };
+    const calls = chatCallsOrThrow();
+    if (calls.stateOf(request.value.project) === null) {
+      return { ok: false, reason: CHAT_REASONS.noProject };
+    }
+    return calls.runs.stop(request.value.project, request.value.session);
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.sessionsRunState,
+    (event: IpcMainInvokeEvent, raw: unknown): RunState => {
+      assertTrustedSender(event);
+      const request = parseRunStateRequest(raw);
+      const calls = chatCallsOrThrow();
+      if (!request.ok || calls.stateOf(request.value.project) === null) return { running: false };
+      return calls.runs.state(request.value.project, request.value.session);
     },
   );
 
@@ -536,10 +603,47 @@ async function setUpProjects(): Promise<void> {
     controllerNode: (projectId, feature) =>
       buildControllers.get(controllerKey(projectId, feature))?.node() ?? null,
   });
+  // The planner chat (D52): the model is worked out once, here. The runs save through a store that tells the window
+  // after each saved reply or link, and an unreachable project's runs end with its fixed text.
+  const chatModel = resolveChatModel({
+    packaged: app.isPackaged,
+    env: process.env,
+    store: secrets,
+    logger: log,
+  });
+  const runStore: SessionStore = {
+    ...sessionStore,
+    appendAssistant: async (project, session, reply) => {
+      const result = await sessionStore.appendAssistant(project, session, reply);
+      if (result.ok) notifySessionsChanged();
+      return result;
+    },
+    link: async (project, session, feature) => {
+      const result = await sessionStore.link(project, session, feature);
+      if (result.ok) notifySessionsChanged();
+      return result;
+    },
+  };
+  const chatRuns = createChatRuns({
+    model: chatModel.ok ? { provider: chatModel.provider, model: chatModel.model } : null,
+    store: runStore,
+    environmentOf: (projectId) => createdRegistry.environmentOf(projectId),
+    rootOf: (projectId) => createdRegistry.buildOptionsFor(projectId)?.root ?? null,
+    logRule: log,
+    push: notifyChatRun,
+    ids: () => randomUUID(),
+    now: () => Date.now(),
+  });
+  createdRegistry.onStateChange((event) => {
+    if (event.state === 'unreachable') chatRuns.abortProject(event.projectId);
+  });
+
   // The chat calls read the registry's state of a project: an unknown project is refused, an unreachable one is read-only.
   chatCalls = {
     store: sessionStore,
     stateOf: (projectId) => createdRegistry.stateOf(projectId),
+    runs: chatRuns,
+    modelConfigured: chatModel.ok,
   };
   humanActions.register('approve-spec', createdRegistry.handlerFor('approve-spec'));
   humanActions.register('edit-approved-spec', createdRegistry.handlerFor('edit-approved-spec'));

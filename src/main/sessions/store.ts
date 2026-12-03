@@ -11,16 +11,19 @@ import { promises as fs, type Dirent } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
   CHAT_REASONS,
+  MAX_MESSAGE_CHARS,
   MAX_SESSION_BYTES,
   MAX_SESSION_MESSAGES,
   SESSION_FILE_VERSION,
   isSessionId,
   parseHeaderLine,
+  parseLinkLine,
   parseMessageLine,
   parseWorkspaceFile,
   parseWorkspaceView,
   titleOf,
   type ChatMessage,
+  type ChatReplyStatus,
   type HeaderLine,
   type SendRequest,
   type SendResult,
@@ -29,6 +32,7 @@ import {
   type WorkspaceView,
 } from '../../shared/chat-sessions';
 import { isProjectId } from '../../shared/human-actions';
+import { isFeatureSlug } from '../../shared/spec-docs';
 import { localEnvironment } from '../env';
 import type { Logger } from '../log';
 import { writeFileAtomic } from '../tools/atomic-write';
@@ -81,6 +85,17 @@ export interface SessionStore {
   getView(): WorkspaceView;
   /** Saves the view whole. A failed save leaves the view as it was. */
   setView(view: WorkspaceView): Promise<StoreResult>;
+  /**
+   * Saves one assistant reply as one line (D52). The text is trimmed and cut to MAX_MESSAGE_CHARS. Refuses with `noSession`
+   * for an unknown session, and with `save` for an empty text, a failed write or a session that is full.
+   */
+  appendAssistant(project: string, session: string, reply: AssistantReply): Promise<StoreResult>;
+  /**
+   * Links a chat-only session to a feature by one link line (D52). Runs in the store-wide send queue. Refuses with
+   * `noSession` for an unknown session, and with `save` for a bad slug, a session already linked, a feature another
+   * session of the project holds, a full file or a failed write.
+   */
+  link(project: string, session: string, feature: string): Promise<StoreResult>;
 }
 
 /** One session in memory: its header, its messages and what its file holds. */
@@ -112,15 +127,49 @@ function errorCode(error: unknown): string {
   return 'error';
 }
 
-/** The JSON line of a message, with the newline that ends it. Only the keys of D51 are written. */
+/**
+ * The JSON line of a message, with the newline that ends it. The keys of D51, and `tokens` and `status` (D52) when the
+ * message carries them.
+ */
 function messageLine(message: ChatMessage): string {
-  return `${JSON.stringify({
+  const line: Record<string, unknown> = {
     kind: 'message',
     id: message.id,
     role: message.role,
     text: message.text,
     at: message.at,
-  })}\n`;
+  };
+  if (message.tokens !== undefined) line['tokens'] = message.tokens;
+  if (message.status !== undefined) line['status'] = message.status;
+  return `${JSON.stringify(line)}\n`;
+}
+
+/** The JSON line of a link (D52), with the newline that ends it. */
+function linkLine(feature: string, at: number): string {
+  return `${JSON.stringify({ kind: 'link', feature, at })}\n`;
+}
+
+/** The `kind` of a parsed line, or undefined when it has none. */
+function kindOfLine(parsed: unknown): unknown {
+  return typeof parsed === 'object' && parsed !== null
+    ? (parsed as Record<string, unknown>)['kind']
+    : undefined;
+}
+
+/** A reply after its checks: the trimmed text and the optional tokens and status. */
+interface CheckedReply {
+  text: string;
+  tokens?: number;
+  status?: ChatReplyStatus;
+}
+
+/** The assistant reply the runs save (D52): its text, and its tokens or its stop or error status. */
+export interface AssistantReply {
+  text: string;
+  /** Input plus output tokens of an answered reply. */
+  tokens?: number;
+  /** Set on a reply that was stopped or failed. */
+  status?: ChatReplyStatus;
 }
 
 /** Counts the lines of a text that are not blank. */
@@ -197,6 +246,8 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
 
     let header: HeaderLine | null = null;
     let headerSeen = false;
+    let headerFeature: string | null = null;
+    let feature: string | null = null;
     const messages: ChatMessage[] = [];
     for (const line of lines) {
       if (line.trim() === '') continue;
@@ -220,6 +271,18 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
           return;
         }
         header = checked.value;
+        headerFeature = header.feature;
+        feature = headerFeature;
+        continue;
+      }
+      if (kindOfLine(parsed) === 'link') {
+        // A link (D52) sets the feature when the header has none; the last valid one wins. Otherwise it is skipped.
+        const link = valid ? parseLinkLine(parsed) : null;
+        if (link === null || !link.ok || headerFeature !== null) {
+          skipped++;
+        } else {
+          feature = link.value.feature;
+        }
         continue;
       }
       const message = valid ? parseMessageLine(parsed) : null;
@@ -237,7 +300,7 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     sessions.set(id, {
       id,
       project,
-      feature: header.feature,
+      feature,
       title: header.title,
       created: header.created,
       messages,
@@ -309,8 +372,11 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     entry.tailChecked = true;
   }
 
-  /** Writes one message line to the session's file, after the tail check. Serialized per session. */
-  function appendMessage(entry: Entry, message: ChatMessage, line: string): Promise<boolean> {
+  /**
+   * Writes one line to the session's file, after the tail check, then runs `after` in the same queue step, so the
+   * memory and the file change together. Serialized per session. Resolves false when the write failed.
+   */
+  function appendLine(entry: Entry, line: string, after: () => void): Promise<boolean> {
     return enqueue(entry.id, async () => {
       try {
         await checkTail(entry);
@@ -318,10 +384,33 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       } catch {
         return false;
       }
-      entry.messages.push(message);
-      entry.bytes += Buffer.byteLength(line, 'utf8');
+      after();
       return true;
     });
+  }
+
+  /** Writes one message line to the session's file and adds the message to memory. */
+  function appendMessage(entry: Entry, message: ChatMessage, line: string): Promise<boolean> {
+    return appendLine(entry, line, () => {
+      entry.messages.push(message);
+      entry.bytes += Buffer.byteLength(line, 'utf8');
+    });
+  }
+
+  /** The reply's text (trimmed, cut to MAX_MESSAGE_CHARS) and its checked tokens and status, or null when refused. */
+  function checkReply(reply: AssistantReply): CheckedReply | null {
+    const text = Array.from(reply.text.trim()).slice(0, MAX_MESSAGE_CHARS).join('').trim();
+    if (text === '') return null;
+    const checked: CheckedReply = { text };
+    if (reply.tokens !== undefined) {
+      if (!Number.isSafeInteger(reply.tokens) || reply.tokens < 0) return null;
+      checked.tokens = reply.tokens;
+    }
+    if (reply.status !== undefined) {
+      if (reply.status !== 'stopped' && reply.status !== 'error') return null;
+      checked.status = reply.status;
+    }
+    return checked;
   }
 
   /**
@@ -494,6 +583,59 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
             return fail(CHAT_REASONS.save);
           }
           return { ok: true, session: summaryOf(entry), message };
+        } catch {
+          return fail(CHAT_REASONS.save);
+        }
+      }),
+
+    appendAssistant: async (project, session, reply) => {
+      try {
+        const entry = owned(project, session);
+        if (entry === undefined) return fail(CHAT_REASONS.noSession);
+        const checked = checkReply(reply);
+        if (checked === null) return fail(CHAT_REASONS.save);
+        const message: ChatMessage = {
+          id: newId(),
+          role: 'assistant',
+          text: checked.text,
+          at: now(),
+        };
+        if (checked.tokens !== undefined) message.tokens = checked.tokens;
+        if (checked.status !== undefined) message.status = checked.status;
+        if (!isSessionId(message.id)) return fail(CHAT_REASONS.save);
+        const line = messageLine(message);
+        const saved =
+          checkLimits(entry, line) === null && (await appendMessage(entry, message, line));
+        if (!saved) {
+          logger.error(`chat: a reply to session ${entry.id} could not be saved`);
+          return fail(CHAT_REASONS.save);
+        }
+        return { ok: true };
+      } catch {
+        return fail(CHAT_REASONS.save);
+      }
+    },
+
+    link: (project, session, feature) =>
+      enqueue(SENDS_KEY, async (): Promise<StoreResult> => {
+        try {
+          const entry = owned(project, session);
+          if (entry === undefined) return fail(CHAT_REASONS.noSession);
+          if (!isFeatureSlug(feature) || entry.feature !== null) return fail(CHAT_REASONS.save);
+          if (linkedTo(project, feature) !== undefined) return fail(CHAT_REASONS.save);
+          const line = linkLine(feature, now());
+          if (entry.bytes + Buffer.byteLength(line, 'utf8') > MAX_SESSION_BYTES) {
+            return fail(CHAT_REASONS.save);
+          }
+          const saved = await appendLine(entry, line, () => {
+            entry.feature = feature;
+            entry.bytes += Buffer.byteLength(line, 'utf8');
+          });
+          if (!saved) {
+            logger.error(`chat: a link for session ${entry.id} could not be saved`);
+            return fail(CHAT_REASONS.save);
+          }
+          return { ok: true };
         } catch {
           return fail(CHAT_REASONS.save);
         }

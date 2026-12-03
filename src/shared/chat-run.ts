@@ -1,0 +1,81 @@
+// The planner chat run's shared contract (p5-planner-chat, D52): the fixed refusal reasons and reply texts, the claim
+// refusal that goes back to the model, the run events and states, the stop and state request parsers, the token text
+// and the error text of a kind. Shared by both sides, so it imports only from src/shared/ and no Node, Electron or DOM
+// API. Main owns the runs (src/main/chat/runs.ts); the renderer only shows what it is sent.
+//
+// No text here echoes a value from an input, a key, an address, a header or a raw body.
+
+import { parseReadRequest, type ChatParse } from './chat-sessions';
+
+/** The refusals of a chat run request. Each is shown in the UI and returned to the caller. */
+export const CHAT_RUN_REASONS = {
+  noModel: 'No model is connected. Add one in Models and agents.',
+  running: 'A reply is still being written.',
+  notRunning: 'No reply is being written in this chat.',
+} as const;
+
+/** The fixed texts saved as a reply when a run does not end in an answer (D52). */
+export const CHAT_RUN_TEXTS = {
+  stoppedEmpty: 'Stopped before any reply.',
+  emptyReply: 'The planner sent an empty reply.',
+  errors: {
+    auth: 'The model server refused the key. Check the key and try again.',
+    'rate-limit': 'The model server is busy (rate limit). Try again in a moment.',
+    server: 'The model server had an error. Try again.',
+    network: "Can't reach the model server. Check the address and your connection.",
+    'bad-request': 'The model server rejected the request.',
+    'turn-limit': 'The planner did not finish within its turn limit.',
+    unreachable: "Can't reach the project's folder, so the reply stopped.",
+    unknown: 'Something went wrong while writing the reply.',
+  },
+} as const;
+
+/** The tool error text the model gets when a claim of a new feature folder is refused (D52). */
+export const CLAIM_REASON =
+  'not allowed: this chat can start only a new feature folder that no other chat uses';
+
+/** The kinds of error text. An unknown kind is `unknown`. */
+export type ChatErrorKind = keyof typeof CHAT_RUN_TEXTS.errors;
+
+/** The fixed text of an error kind. A kind that is not one of the known kinds maps to `unknown`. */
+export function errorTextOf(kind: string): string {
+  const known = Object.prototype.hasOwnProperty.call(CHAT_RUN_TEXTS.errors, kind);
+  const key: ChatErrorKind = known ? (kind as ChatErrorKind) : 'unknown';
+  return CHAT_RUN_TEXTS.errors[key];
+}
+
+/** A run event pushed to the main window (`harness:chat-run`). */
+export type ChatRunEvent =
+  | { session: string; run: string; kind: 'start' }
+  | { session: string; run: string; kind: 'text'; text: string }
+  | { session: string; run: string; kind: 'end' };
+
+/** The live state of a session's run: none, or the run id and the text streamed so far. */
+export type RunState = { running: false } | { running: true; run: string; text: string };
+
+/** Whether a chat model is configured (the banner and the send refusal read it). */
+export interface ModelState {
+  configured: boolean;
+}
+
+/** `{ project, session }`: the stop request, with exactly the keys of the read request. */
+export function parseStopRequest(value: unknown): ChatParse<{ project: string; session: string }> {
+  return parseReadRequest(value);
+}
+
+/** `{ project, session }`: the run state request, with exactly the keys of the read request. */
+export function parseRunStateRequest(
+  value: unknown,
+): ChatParse<{ project: string; session: string }> {
+  return parseReadRequest(value);
+}
+
+/**
+ * The token text of an answered reply: `<n> tokens` below 1,000, `<x.y>k tokens` otherwise (one decimal, rounded), and
+ * `1 token` for exactly one.
+ */
+export function tokensText(tokens: number): string {
+  if (tokens === 1) return '1 token';
+  if (tokens < 1000) return `${tokens} tokens`;
+  return `${(tokens / 1000).toFixed(1)}k tokens`;
+}

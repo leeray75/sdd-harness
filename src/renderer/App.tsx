@@ -3,6 +3,7 @@ import { Gallery } from './Gallery';
 import { AddProjectWizard } from './projects/add/AddProjectWizard';
 import { ProjectsScreen } from './projects/ProjectsScreen';
 import { NavRail, type Page } from './shell/NavRail';
+import { NoProvidersBanner } from './shell/NoProvidersBanner';
 import { PlaceholderPage } from './shell/PlaceholderPage';
 import { TitleBar } from './TitleBar';
 import { WorkspaceScreen, type WorkspaceCommand } from './workspace/WorkspaceScreen';
@@ -35,6 +36,23 @@ export function App() {
   const [workspaceLocation, setWorkspaceLocation] = useState<readonly string[]>(['Workspace']);
   // The last command sent to the Workspace (the shortcuts, Design §7).
   const [command, setCommand] = useState<WorkspaceCommand | null>(null);
+  // Whether a chat model is connected (D52). Read once; null until the answer arrives. A failed read reads as none.
+  const [modelConfigured, setModelConfigured] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    window.harness.sessions.modelState().then(
+      (state) => {
+        if (active) setModelConfigured(state.configured);
+      },
+      () => {
+        if (active) setModelConfigured(false);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -107,12 +125,16 @@ export function App() {
       <div className="app-shell">
         <NavRail current={page} onNavigate={setPage} version={version} />
         <main className={page === 'workspace' ? 'app-main app-main--flush' : 'app-main'}>
+          {modelConfigured === false ? (
+            <NoProvidersBanner onOpenModels={() => setPage('models')} />
+          ) : null}
           <div className={page === 'workspace' ? 'app-page' : 'app-page app-page--hidden'}>
             <WorkspaceScreen
               onNavigate={setPage}
               onAddProject={openWizard}
               onLocation={setWorkspaceLocation}
               command={command}
+              noModel={modelConfigured === false}
             />
           </div>
           {page === 'builds' ? <PlaceholderPage title="Builds" /> : null}

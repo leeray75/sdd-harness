@@ -6,6 +6,7 @@ import {
   dayText,
   parseHeaderLine,
   parseListRequest,
+  parseLinkLine,
   parseMessageLine,
   parseReadRequest,
   parseSendRequest,
@@ -251,6 +252,56 @@ describe('parseMessageLine', () => {
     expectRefused(parseMessageLine({ ...message, at: '1' }), CHAT_REASONS.request);
     expectRefused(parseMessageLine({ ...message, extra: 1 }), CHAT_REASONS.request);
     expectRefused(parseMessageLine({ ...message, kind: 'header' }), CHAT_REASONS.request);
+  });
+
+  it('accepts the optional tokens and status keys on an assistant line (D52)', () => {
+    const reply = { ...message, role: 'assistant' };
+    expect(parseMessageLine({ ...reply, tokens: 1234 })).toEqual({
+      ok: true,
+      value: { id: MESSAGE, role: 'assistant', text: 'hello', at: 1790000000000, tokens: 1234 },
+    });
+    expect(parseMessageLine({ ...reply, status: 'stopped' })).toEqual({
+      ok: true,
+      value: {
+        id: MESSAGE,
+        role: 'assistant',
+        text: 'hello',
+        at: 1790000000000,
+        status: 'stopped',
+      },
+    });
+    expect(parseMessageLine({ ...reply, tokens: 0, status: 'error' }).ok).toBe(true);
+  });
+
+  it('refuses tokens or status on a user line, and a bad tokens or status value', () => {
+    expectRefused(parseMessageLine({ ...message, tokens: 5 }), CHAT_REASONS.request);
+    expectRefused(parseMessageLine({ ...message, status: 'stopped' }), CHAT_REASONS.request);
+    const reply = { ...message, role: 'assistant' };
+    expectRefused(parseMessageLine({ ...reply, tokens: -1 }), CHAT_REASONS.request);
+    expectRefused(parseMessageLine({ ...reply, tokens: 1.5 }), CHAT_REASONS.request);
+    expectRefused(parseMessageLine({ ...reply, tokens: '5' }), CHAT_REASONS.request);
+    expectRefused(parseMessageLine({ ...reply, status: 'answered' }), CHAT_REASONS.request);
+  });
+});
+
+describe('parseLinkLine', () => {
+  const link = { kind: 'link', feature: 'demo-feature', at: 1790000000000 };
+
+  it('accepts a link to a valid feature slug', () => {
+    expect(parseLinkLine(link)).toEqual({
+      ok: true,
+      value: { feature: 'demo-feature', at: 1790000000000 },
+    });
+  });
+
+  it('refuses a bad slug, a wrong kind, a bad time and extra keys', () => {
+    expectRefused(parseLinkLine({ ...link, feature: 'Demo Feature' }), CHAT_REASONS.request);
+    expectRefused(parseLinkLine({ ...link, feature: '' }), CHAT_REASONS.request);
+    expectRefused(parseLinkLine({ ...link, kind: 'message' }), CHAT_REASONS.request);
+    expectRefused(parseLinkLine({ ...link, at: '1' }), CHAT_REASONS.request);
+    expectRefused(parseLinkLine({ ...link, extra: 1 }), CHAT_REASONS.request);
+    expectRefused(parseLinkLine({ kind: 'link', feature: 'demo-feature' }), CHAT_REASONS.request);
+    expectRefused(parseLinkLine(null), CHAT_REASONS.request);
   });
 });
 
