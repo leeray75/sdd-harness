@@ -54,9 +54,20 @@ export interface LoopUsage {
   total: Usage | null;
 }
 
+/** The tool that asks the user a question and ends the reply (p5-chat-blocks, D53). */
+const ASK_USER = 'ask_user';
+
+/** The tool error of a second `ask_user` call in one reply. It is not run. */
+const ONE_QUESTION = 'tool error: only one question per reply';
+
 export interface LoopResult {
-  /** 'answered': a reply had no tool call. 'turn-limit': MAX_TURNS replies were used. */
-  stopped: 'answered' | 'turn-limit';
+  /**
+   * 'answered': a reply had no tool call. 'turn-limit': MAX_TURNS replies were used. 'asked': an `ask_user` call ran
+   * with ok, so the run ends with no further request (D53).
+   */
+  stopped: 'answered' | 'turn-limit' | 'asked';
+  /** The parsed arguments of the first `ask_user` call that ran ok. Set only when stopped is 'asked'. */
+  asked?: Record<string, unknown>;
   /** Model requests made. */
   turns: number;
   /** Text of the last reply. */
@@ -139,24 +150,33 @@ function toUsage(event: Extract<StreamEvent, { type: 'usage' }>): Usage {
   return usage;
 }
 
-/** Runs one tool call and returns the text to send back as the tool message. */
-async function runCall(callTool: CallTool, call: ToolCall): Promise<string> {
+/** What one tool call came to: the text sent back, whether it ran ok, and its parsed arguments when they were an object. */
+interface CallResult {
+  content: string;
+  ok: boolean;
+  args: Record<string, unknown> | null;
+}
+
+/** Runs one tool call and returns the text to send back as the tool message, with its outcome. */
+async function runCall(callTool: CallTool, call: ToolCall): Promise<CallResult> {
   let parsed: unknown;
   try {
     parsed = JSON.parse(call.arguments);
   } catch {
-    return 'tool error: the arguments were not valid JSON';
+    return { content: 'tool error: the arguments were not valid JSON', ok: false, args: null };
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    return 'tool error: the arguments must be a JSON object';
+    return { content: 'tool error: the arguments must be a JSON object', ok: false, args: null };
   }
+  const args = parsed as Record<string, unknown>;
   let outcome: ToolCallOutcome;
   try {
-    outcome = await callTool(call.name, parsed as Record<string, unknown>);
+    outcome = await callTool(call.name, args);
   } catch {
-    return 'tool error: the tool could not run';
+    return { content: 'tool error: the tool could not run', ok: false, args };
   }
-  return outcome.ok ? outcome.output : `tool error: ${outcome.reason}`;
+  if (outcome.ok) return { content: outcome.output, ok: true, args };
+  return { content: `tool error: ${outcome.reason}`, ok: false, args };
 }
 
 /** Adds the counts of one turn to the running total. Cache counts appear once any turn sends them. */
@@ -217,10 +237,26 @@ export async function runAgentLoop(input: LoopInput): Promise<LoopResult> {
       break;
     }
     messages.push({ role: 'assistant', text: reply.text, toolCalls: reply.calls });
+    // The first ask_user call that runs ok ends the run after this reply's calls (D53). A later ask_user call in the
+    // same reply is refused with a tool error and not run.
+    let asked: Record<string, unknown> | null = null;
+    let askSeen = false;
     for (const call of reply.calls) {
-      const content = await runCall(input.callTool, call);
-      messages.push({ role: 'tool', toolCallId: call.id, content });
+      let result: CallResult;
+      if (call.name === ASK_USER && askSeen) {
+        result = { content: ONE_QUESTION, ok: false, args: null };
+      } else {
+        result = await runCall(input.callTool, call);
+        if (call.name === ASK_USER) {
+          askSeen = true;
+          if (result.ok && asked === null) asked = result.args;
+        }
+      }
+      messages.push({ role: 'tool', toolCallId: call.id, content: result.content });
       throwIfAborted(input.signal);
+    }
+    if (asked !== null) {
+      return { stopped: 'asked', asked, turns: turn, text, streamed, usage: usageOf(), messages };
     }
   }
   return { stopped: 'turn-limit', turns: cap, text, streamed, usage: usageOf(), messages };

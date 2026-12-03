@@ -130,6 +130,14 @@ const harness: HarnessBridge = {
         project: request.project,
         session: request.session,
       }) as Promise<RunState>,
+    // The question card's answer (D53). Each field is passed on its own; main checks the sender and the request.
+    answer: (request: { project: string; session: string; card: string; choice: number }) =>
+      ipcRenderer.invoke(IPC_CHANNELS.sessionsAnswer, {
+        project: request.project,
+        session: request.session,
+        card: request.card,
+        choice: request.choice,
+      }) as Promise<{ ok: true } | { ok: false; reason: string }>,
     onRun: (listener: (event: ChatRunEvent) => void) => {
       // The listener gets only the event payload, so the IPC event object never reaches the renderer.
       const wrapped = (_event: IpcRendererEvent, payload: ChatRunEvent) => {

@@ -16,14 +16,23 @@ import {
   MAX_SESSION_MESSAGES,
   SESSION_FILE_VERSION,
   isSessionId,
+  openCardOf,
+  parseAnswerLine,
+  parseAskCard,
+  parseEventLine,
   parseHeaderLine,
   parseLinkLine,
   parseMessageLine,
+  parseStepsValue,
   parseWorkspaceFile,
   parseWorkspaceView,
   titleOf,
+  type AskCard,
+  type ChatItem,
   type ChatMessage,
   type ChatReplyStatus,
+  type ChatStep,
+  type EventName,
   type HeaderLine,
   type SendRequest,
   type SendResult,
@@ -31,6 +40,7 @@ import {
   type SessionView,
   type WorkspaceView,
 } from '../../shared/chat-sessions';
+import { CHAT_RUN_REASONS } from '../../shared/chat-run';
 import { isProjectId } from '../../shared/human-actions';
 import { isFeatureSlug } from '../../shared/spec-docs';
 import { localEnvironment } from '../env';
@@ -78,9 +88,26 @@ export interface SessionStore {
   read(project: string, session: string): SessionView | { ok: false; reason: string };
   /**
    * Appends a user message. `reachable` is main's own check of the project; false refuses with `unreachable`. A
-   * feature target without a session creates one; a new target creates a chat-only session.
+   * feature target without a session creates one; a new target creates a chat-only session. With `answersCard` (the
+   * session's open card, D53), an answer line with the message's id is written after the message, in the same write.
+   * Refuses with `notOpen` when that card is not the session's open card.
    */
-  send(request: SendRequest, reachable: boolean): Promise<SendResult>;
+  send(request: SendRequest, reachable: boolean, answersCard?: string): Promise<SendResult>;
+  /**
+   * Appends an answer to the session's open card (D53): a click (`choice`, the option's index) or a typed answer
+   * (`message`, the id of a user message of the session). Refuses with `noSession`, `notOpen` for a card that is not
+   * open, `badChoice` for an index out of range, and `save` for a failed write.
+   */
+  answer(project: string, session: string, answer: CardAnswer): Promise<StoreResult>;
+  /**
+   * Appends one event line (D53): `feature-started` or `spec-locked`, for a feature slug. Refuses with `noSession`
+   * for an unknown session, and with `save` for a bad feature or a failed write.
+   */
+  event(
+    project: string,
+    session: string,
+    event: { event: EventName; feature: string },
+  ): Promise<StoreResult>;
   /** The saved view. A missing or invalid file reads as an empty view. */
   getView(): WorkspaceView;
   /** Saves the view whole. A failed save leaves the view as it was. */
@@ -98,6 +125,9 @@ export interface SessionStore {
   link(project: string, session: string, feature: string): Promise<StoreResult>;
 }
 
+/** An answer to an open card (D53): the option's index, or the id of the typed user message. */
+export type CardAnswer = { card: string; choice: number } | { card: string; message: string };
+
 /** One session in memory: its header, its messages and what its file holds. */
 interface Entry {
   id: string;
@@ -106,6 +136,8 @@ interface Entry {
   title: string;
   created: number;
   messages: ChatMessage[];
+  /** Messages, answers and events in file order (D53). `messages` is the message lines of this list. */
+  items: ChatItem[];
   /** Lines skipped when the file was read. */
   skipped: number;
   /** The file's size in bytes, as it is on disk. */
@@ -141,12 +173,27 @@ function messageLine(message: ChatMessage): string {
   };
   if (message.tokens !== undefined) line['tokens'] = message.tokens;
   if (message.status !== undefined) line['status'] = message.status;
+  if (message.steps !== undefined) line['steps'] = message.steps;
+  if (message.ask !== undefined) line['ask'] = message.ask;
   return `${JSON.stringify(line)}\n`;
 }
 
 /** The JSON line of a link (D52), with the newline that ends it. */
 function linkLine(feature: string, at: number): string {
   return `${JSON.stringify({ kind: 'link', feature, at })}\n`;
+}
+
+/** The JSON line of an answer (D53), with the newline that ends it: the option's index, or the typed message's id. */
+function answerLine(answer: CardAnswer, at: number): string {
+  const line: Record<string, unknown> = { kind: 'answer', card: answer.card, at };
+  if ('choice' in answer) line['choice'] = answer.choice;
+  else line['message'] = answer.message;
+  return `${JSON.stringify(line)}\n`;
+}
+
+/** The JSON line of an event (D53), with the newline that ends it. */
+function eventLine(event: EventName, feature: string, at: number): string {
+  return `${JSON.stringify({ kind: 'event', event, feature, at })}\n`;
 }
 
 /** The `kind` of a parsed line, or undefined when it has none. */
@@ -156,20 +203,26 @@ function kindOfLine(parsed: unknown): unknown {
     : undefined;
 }
 
-/** A reply after its checks: the trimmed text and the optional tokens and status. */
+/** A reply after its checks: the trimmed text and the optional tokens, status, steps and card. */
 interface CheckedReply {
   text: string;
   tokens?: number;
   status?: ChatReplyStatus;
+  steps?: ChatStep[];
+  ask?: AskCard;
 }
 
-/** The assistant reply the runs save (D52): its text, and its tokens or its stop or error status. */
+/** The assistant reply the runs save (D52): its text, and its tokens or its stop or error status (D53: steps and card). */
 export interface AssistantReply {
   text: string;
   /** Input plus output tokens of an answered reply. */
   tokens?: number;
   /** Set on a reply that was stopped or failed. */
   status?: ChatReplyStatus;
+  /** The progress steps, 1 to 31 (D53). */
+  steps?: ChatStep[];
+  /** The question card of a reply that asked the user. It has no status (D53). */
+  ask?: AskCard;
 }
 
 /** Counts the lines of a text that are not blank. */
@@ -249,6 +302,11 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     let headerFeature: string | null = null;
     let feature: string | null = null;
     const messages: ChatMessage[] = [];
+    const items: ChatItem[] = [];
+    // The cards of the file so far, by id; the cards answered so far; and the user messages so far (D53).
+    const cards = new Map<string, AskCard>();
+    const answered = new Set<string>();
+    const userIds = new Set<string>();
     for (const line of lines) {
       if (line.trim() === '') continue;
       let parsed: unknown;
@@ -275,7 +333,8 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
         feature = headerFeature;
         continue;
       }
-      if (kindOfLine(parsed) === 'link') {
+      const kind = kindOfLine(parsed);
+      if (kind === 'link') {
         // A link (D52) sets the feature when the header has none; the last valid one wins. Otherwise it is skipped.
         const link = valid ? parseLinkLine(parsed) : null;
         if (link === null || !link.ok || headerFeature !== null) {
@@ -285,12 +344,51 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
         }
         continue;
       }
+      if (kind === 'answer') {
+        // An answer (D53) needs an earlier card that no answer holds, an index in range or a user message written before.
+        const answer = valid ? parseAnswerLine(parsed) : null;
+        const card = answer?.ok ? cards.get(answer.value.card) : undefined;
+        const fits =
+          answer?.ok === true &&
+          card !== undefined &&
+          !answered.has(card.id) &&
+          ('choice' in answer.value
+            ? answer.value.choice < card.options.length
+            : userIds.has(answer.value.message));
+        if (answer?.ok !== true || !fits) {
+          skipped++;
+          continue;
+        }
+        answered.add(card.id);
+        items.push({ kind: 'answer', ...answer.value });
+        continue;
+      }
+      if (kind === 'event') {
+        const event = valid ? parseEventLine(parsed) : null;
+        if (event === null || !event.ok) {
+          skipped++;
+          continue;
+        }
+        items.push({ kind: 'event', ...event.value });
+        continue;
+      }
       const message = valid ? parseMessageLine(parsed) : null;
       if (message === null || !message.ok || messages.length >= MAX_SESSION_MESSAGES) {
         skipped++;
         continue;
       }
-      messages.push(message.value);
+      const value = message.value;
+      // Each card id is unique in the session; a repeated one is skipped (D53).
+      if (value.ask !== undefined) {
+        if (cards.has(value.ask.id)) {
+          skipped++;
+          continue;
+        }
+        cards.set(value.ask.id, value.ask);
+      }
+      if (value.role === 'user') userIds.add(value.id);
+      messages.push(value);
+      items.push({ kind: 'message', message: value });
     }
     if (header === null) {
       logger.error(`${name}: skipped (header)`);
@@ -304,6 +402,7 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       title: header.title,
       created: header.created,
       messages,
+      items,
       skipped,
       bytes: buffer.length,
       file,
@@ -393,6 +492,7 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
   function appendMessage(entry: Entry, message: ChatMessage, line: string): Promise<boolean> {
     return appendLine(entry, line, () => {
       entry.messages.push(message);
+      entry.items.push({ kind: 'message', message });
       entry.bytes += Buffer.byteLength(line, 'utf8');
     });
   }
@@ -400,7 +500,8 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
   /** The reply's text (trimmed, cut to MAX_MESSAGE_CHARS) and its checked tokens and status, or null when refused. */
   function checkReply(reply: AssistantReply): CheckedReply | null {
     const text = Array.from(reply.text.trim()).slice(0, MAX_MESSAGE_CHARS).join('').trim();
-    if (text === '') return null;
+    // A reply that asks may have no text: its card is its content (D53). Any other reply needs text.
+    if (text === '' && reply.ask === undefined) return null;
     const checked: CheckedReply = { text };
     if (reply.tokens !== undefined) {
       if (!Number.isSafeInteger(reply.tokens) || reply.tokens < 0) return null;
@@ -409,6 +510,18 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     if (reply.status !== undefined) {
       if (reply.status !== 'stopped' && reply.status !== 'error') return null;
       checked.status = reply.status;
+    }
+    if (reply.steps !== undefined) {
+      const steps = parseStepsValue(reply.steps);
+      if (!steps.ok) return null;
+      checked.steps = steps.value;
+    }
+    if (reply.ask !== undefined) {
+      // A reply that asks never has a status: a stopped or failed run saves no card (D53).
+      if (reply.status !== undefined) return null;
+      const ask = parseAskCard(reply.ask);
+      if (!ask.ok) return null;
+      checked.ask = ask.value;
     }
     return checked;
   }
@@ -453,6 +566,7 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       title,
       created,
       messages: [],
+      items: [],
       skipped: 0,
       bytes: Buffer.byteLength(`${JSON.stringify(header)}\n`, 'utf8'),
       file,
@@ -476,6 +590,19 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
   function owned(project: string, id: string): Entry | undefined {
     const entry = sessions.get(id);
     return entry !== undefined && entry.project === project ? entry : undefined;
+  }
+
+  /** The question card of the session with this id, from its reply line, or undefined. */
+  function openCardAsk(entry: Entry, id: string): AskCard | undefined {
+    for (const item of entry.items) {
+      if (item.kind === 'message' && item.message.ask?.id === id) return item.message.ask;
+    }
+    return undefined;
+  }
+
+  /** True when a user message of the session has this id (a typed answer points at it, D53). */
+  function isUserMessageOf(entry: Entry, id: string): boolean {
+    return entry.messages.some((message) => message.role === 'user' && message.id === id);
   }
 
   /** The session of a project linked to this feature, the newest when several are. */
@@ -552,14 +679,20 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     read: (project, session) => {
       const entry = owned(project, session);
       if (entry === undefined) return { ok: false, reason: CHAT_REASONS.noSession };
+      const messages = entry.messages.map((message) => ({ ...message }));
+      const items: ChatItem[] = entry.items.map((item) =>
+        item.kind === 'message' ? { kind: 'message', message: { ...item.message } } : { ...item },
+      );
       return {
         summary: summaryOf(entry),
-        messages: entry.messages.map((message) => ({ ...message })),
+        messages,
+        items,
+        openCard: openCardOf(items),
         skipped: entry.skipped,
       };
     },
 
-    send: (request, reachable) =>
+    send: (request, reachable, answersCard) =>
       enqueue(SENDS_KEY, async (): Promise<SendResult> => {
         try {
           if (!reachable) return fail(CHAT_REASONS.unreachable);
@@ -573,10 +706,32 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
             at: now(),
           };
           if (!isSessionId(message.id)) return fail(CHAT_REASONS.save);
+          // With a card, the message answers it (D53): the answer line follows the message in the same write.
+          if (answersCard !== undefined) {
+            if (resolved.created || openCardOf(entry.items) !== answersCard) {
+              return fail(CHAT_RUN_REASONS.notOpen);
+            }
+          }
           const line = messageLine(message);
-          const full = checkLimits(entry, line);
+          const answerText =
+            answersCard === undefined
+              ? ''
+              : answerLine({ card: answersCard, message: message.id }, message.at);
+          const full = checkLimits(entry, line + answerText);
           if (full !== null) return fail(full);
-          const saved = await appendMessage(entry, message, line);
+          const saved = await appendLine(entry, line + answerText, () => {
+            entry.messages.push(message);
+            entry.items.push({ kind: 'message', message });
+            if (answersCard !== undefined) {
+              entry.items.push({
+                kind: 'answer',
+                card: answersCard,
+                at: message.at,
+                message: message.id,
+              });
+            }
+            entry.bytes += Buffer.byteLength(line + answerText, 'utf8');
+          });
           if (!saved) {
             logger.error(`chat: a message to session ${entry.id} could not be saved`);
             if (resolved.created) await dropSession(entry);
@@ -602,6 +757,16 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
         };
         if (checked.tokens !== undefined) message.tokens = checked.tokens;
         if (checked.status !== undefined) message.status = checked.status;
+        if (checked.steps !== undefined) message.steps = checked.steps;
+        if (checked.ask !== undefined) {
+          // A card id is unique in the session (D53); a repeated id is refused.
+          const id = checked.ask.id;
+          const repeated = entry.items.some(
+            (item) => item.kind === 'message' && item.message.ask?.id === id,
+          );
+          if (repeated) return fail(CHAT_REASONS.save);
+          message.ask = checked.ask;
+        }
         if (!isSessionId(message.id)) return fail(CHAT_REASONS.save);
         const line = messageLine(message);
         const saved =
@@ -633,6 +798,74 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
           });
           if (!saved) {
             logger.error(`chat: a link for session ${entry.id} could not be saved`);
+            return fail(CHAT_REASONS.save);
+          }
+          return { ok: true };
+        } catch {
+          return fail(CHAT_REASONS.save);
+        }
+      }),
+
+    answer: (project, session, answer) =>
+      enqueue(SENDS_KEY, async (): Promise<StoreResult> => {
+        try {
+          const entry = owned(project, session);
+          if (entry === undefined) return fail(CHAT_REASONS.noSession);
+          // Only the session's open card can be answered (D53), and the choice must be one of its options.
+          const open = openCardOf(entry.items);
+          if (open === null || open !== answer.card) return fail(CHAT_RUN_REASONS.notOpen);
+          const card = openCardAsk(entry, open);
+          if (card === undefined) return fail(CHAT_RUN_REASONS.notOpen);
+          if ('choice' in answer) {
+            const inRange =
+              Number.isSafeInteger(answer.choice) &&
+              answer.choice >= 0 &&
+              answer.choice < card.options.length;
+            if (!inRange) return fail(CHAT_RUN_REASONS.badChoice);
+          } else if (!isUserMessageOf(entry, answer.message)) {
+            return fail(CHAT_REASONS.save);
+          }
+          const at = now();
+          const line = answerLine(answer, at);
+          const bytesFull = entry.bytes + Buffer.byteLength(line, 'utf8') > MAX_SESSION_BYTES;
+          if (bytesFull) return fail(CHAT_REASONS.full);
+          const item: ChatItem =
+            'choice' in answer
+              ? { kind: 'answer', card: answer.card, at, choice: answer.choice }
+              : { kind: 'answer', card: answer.card, at, message: answer.message };
+          const saved = await appendLine(entry, line, () => {
+            entry.items.push(item);
+            entry.bytes += Buffer.byteLength(line, 'utf8');
+          });
+          if (!saved) {
+            logger.error(`chat: an answer to session ${entry.id} could not be saved`);
+            return fail(CHAT_REASONS.save);
+          }
+          return { ok: true };
+        } catch {
+          return fail(CHAT_REASONS.save);
+        }
+      }),
+
+    event: (project, session, event) =>
+      enqueue(SENDS_KEY, async (): Promise<StoreResult> => {
+        try {
+          const entry = owned(project, session);
+          if (entry === undefined) return fail(CHAT_REASONS.noSession);
+          const names: readonly string[] = ['feature-started', 'spec-locked'];
+          if (!names.includes(event.event) || !isFeatureSlug(event.feature)) {
+            return fail(CHAT_REASONS.save);
+          }
+          const at = now();
+          const line = eventLine(event.event, event.feature, at);
+          const bytesFull = entry.bytes + Buffer.byteLength(line, 'utf8') > MAX_SESSION_BYTES;
+          if (bytesFull) return fail(CHAT_REASONS.full);
+          const saved = await appendLine(entry, line, () => {
+            entry.items.push({ kind: 'event', event: event.event, feature: event.feature, at });
+            entry.bytes += Buffer.byteLength(line, 'utf8');
+          });
+          if (!saved) {
+            logger.error(`chat: an event for session ${entry.id} could not be saved`);
             return fail(CHAT_REASONS.save);
           }
           return { ok: true };

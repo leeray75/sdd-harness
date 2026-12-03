@@ -14,6 +14,7 @@ import {
 function sampleValue(property: JsonSchemaProperty): unknown {
   if (property.type === 'string') return 'x';
   if (property.type === 'boolean') return true;
+  if (property.type === 'integer') return property.minimum;
   return ['x'];
 }
 
@@ -21,11 +22,28 @@ function sampleValue(property: JsonSchemaProperty): unknown {
 function wrongValue(property: JsonSchemaProperty): unknown {
   if (property.type === 'string') return 42;
   if (property.type === 'boolean') return 'yes';
+  if (property.type === 'integer') return 'yes';
   return 'not-an-array';
 }
 
+/**
+ * A valid `ask_user` argument set (its cross-field rules rule out the generic sample values). Used for the full and the
+ * required-only objects.
+ */
+const ASK_USER_FULL = {
+  kind: 'choice',
+  question: 'Which?',
+  options: ['a', 'b'],
+  details: ['x', 'y'],
+  recommended: 1,
+  index: 1,
+  total: 2,
+};
+const ASK_USER_REQUIRED = { kind: 'choice', question: 'Which?', options: ['a', 'b'] };
+
 /** A full, valid argument object for a tool: every property present. */
 function fullArgs(name: ToolName): Record<string, unknown> {
+  if (name === 'ask_user') return { ...ASK_USER_FULL, options: ['a', 'b'], details: ['x', 'y'] };
   const { properties } = TOOL_SPECS[name].parameters;
   const out: Record<string, unknown> = {};
   for (const [key, property] of Object.entries(properties)) {
@@ -36,6 +54,7 @@ function fullArgs(name: ToolName): Record<string, unknown> {
 
 /** A minimal valid argument object: only the required keys. */
 function requiredOnlyArgs(name: ToolName): Record<string, unknown> {
+  if (name === 'ask_user') return { ...ASK_USER_REQUIRED };
   const { properties, required } = TOOL_SPECS[name].parameters;
   const out: Record<string, unknown> = {};
   for (const key of required) {
@@ -53,9 +72,10 @@ function expectRefused(name: ToolName, args: unknown): string {
 }
 
 describe('tool names', () => {
-  it('lists the seven tools', () => {
+  it('lists the eight tools', () => {
     expect([...TOOL_NAMES].sort()).toEqual(
       [
+        'ask_user',
         'edit_file',
         'list_files',
         'read_file',

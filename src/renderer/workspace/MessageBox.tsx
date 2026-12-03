@@ -22,6 +22,8 @@ export interface MessageBoxProps {
   onSend: (text: string) => Promise<SendOutcome>;
   /** Stops the open session's reply (D52). A refusal is shown in the alert line. */
   onStop: () => Promise<SendOutcome>;
+  /** The placeholder of the textarea. Unset means `Message Claude`; a card that is open asks for an answer (D53). */
+  placeholder?: string;
 }
 
 /** The square of the Stop button. */
@@ -40,7 +42,14 @@ function StopIcon() {
   );
 }
 
-export function MessageBox({ readOnly, noModel, running, onSend, onStop }: MessageBoxProps) {
+export function MessageBox({
+  readOnly,
+  noModel,
+  running,
+  onSend,
+  onStop,
+  placeholder,
+}: MessageBoxProps) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -127,7 +136,7 @@ export function MessageBox({ readOnly, noModel, running, onSend, onStop }: Messa
             ref={inputRef}
             rows={1}
             className="message-box__input"
-            placeholder="Message Claude"
+            placeholder={placeholder ?? 'Message Claude'}
             value={text}
             disabled={inputDisabled}
             title={reason}

@@ -13,6 +13,7 @@ import {
 } from '../shared/chat-run';
 import {
   CHAT_REASONS,
+  parseAnswerRequest,
   parseListRequest,
   parseReadRequest,
   parseSendRequest,
@@ -35,6 +36,7 @@ import { createShipHandlers } from './human/ship-handlers';
 import { createSpecHandlers } from './human/spec-handlers';
 import { log } from './log';
 import { createSessionStore, type SessionStore } from './sessions/store';
+import { specLockedTrigger } from './sessions/spec-locked';
 import { createChatRuns, type ChatRuns } from './chat/runs';
 import { resolveChatModel } from './chat/model';
 import { createAddProjectCalls, type AddProjectCalls } from './projects/add';
@@ -440,8 +442,12 @@ function registerIpcHandlers(): void {
       if (busy !== null && calls.runs.isRunning(request.value.project, busy)) {
         return { ok: false, reason: CHAT_RUN_REASONS.running };
       }
+      // A message to a session whose last reply asks answers that card (D53): the store writes both lines together.
+      const busyView = busy === null ? null : calls.store.read(request.value.project, busy);
+      const answersCard =
+        busyView !== null && 'summary' in busyView ? (busyView.openCard ?? undefined) : undefined;
       // Main gives the store the reachability: an unreachable project refuses the send and writes nothing (D43, D51).
-      const result = await calls.store.send(request.value, state === 'connected');
+      const result = await calls.store.send(request.value, state === 'connected', answersCard);
       if (result.ok) {
         notifySessionsChanged();
         // The planner answers the saved message (D52). A start that is refused leaves the message as it is.
@@ -476,6 +482,26 @@ function registerIpcHandlers(): void {
       const calls = chatCallsOrThrow();
       if (!request.ok || calls.stateOf(request.value.project) === null) return { running: false };
       return calls.runs.state(request.value.project, request.value.session);
+    },
+  );
+
+  // An answer to a question card (D53). Only the trusted sender can make it, and its request is checked first. Main
+  // refuses it on an unknown or unreachable project, and the runs refuse a card that is not open, a bad choice or a run.
+  ipcMain.handle(
+    IPC_CHANNELS.sessionsAnswer,
+    async (
+      event: IpcMainInvokeEvent,
+      raw: unknown,
+    ): Promise<{ ok: true } | { ok: false; reason: string }> => {
+      assertTrustedSender(event);
+      const request = parseAnswerRequest(raw);
+      if (!request.ok) return { ok: false, reason: request.reason };
+      const calls = chatCallsOrThrow();
+      const state = calls.stateOf(request.value.project);
+      if (state === null) return { ok: false, reason: CHAT_REASONS.noProject };
+      if (state !== 'connected') return { ok: false, reason: CHAT_REASONS.unreachable };
+      const { project, session, card, choice } = request.value;
+      return calls.runs.answer(project, session, card, choice);
     },
   );
 
@@ -556,6 +582,28 @@ async function setUpProjects(): Promise<void> {
           rules: DEFAULT_RULES,
         };
 
+  /**
+   * Writes the spec-locked line (D53) to each session of the project linked to the approved feature, then tells the
+   * window. The watcher follows the project's current feature only, so a session linked to another feature gets no line
+   * until that feature is current.
+   */
+  function appendSpecLocked(projectId: string, feature: string): void {
+    const linked = sessionStore
+      .listForProject(projectId)
+      .filter((session) => session.feature === feature);
+    if (linked.length === 0) return;
+    void (async () => {
+      for (const session of linked) {
+        const result = await sessionStore.event(projectId, session.id, {
+          event: 'spec-locked',
+          feature,
+        });
+        if (!result.ok) log.error('chat: a spec-locked event could not be saved');
+      }
+      notifySessionsChanged();
+    })();
+  }
+
   // The dev project's watcher is the first one started, so it is the first watcher for its root.
   let firstDevStart = devProject !== undefined;
   const createdRegistry = createProjectRegistry({
@@ -563,13 +611,16 @@ async function setUpProjects(): Promise<void> {
     ...(devProject === undefined ? {} : { devProject }),
     environmentFor: (descriptor) =>
       environmentFor(descriptor, { ssh: { servers, secrets, logger: log } }),
-    startLock: (env, root, onRefresh) => {
+    startLock: (env, root, onRefresh, projectId) => {
+      // A spec-locked line is written once per approval (D53); the trigger holds the value seen last.
+      const specLocked = specLockedTrigger((feature) => appendSpecLocked(projectId, feature));
       const lock = createSpecLockWatcher({
         env,
         root,
         onChange: (value) => {
           const feature = value.feature === null ? '' : ` feature=${value.feature}`;
           log.info(`spec lock: ${value.approval}${feature}`);
+          specLocked(value);
         },
         onRefresh,
       });
@@ -620,6 +671,16 @@ async function setUpProjects(): Promise<void> {
     },
     link: async (project, session, feature) => {
       const result = await sessionStore.link(project, session, feature);
+      if (result.ok) notifySessionsChanged();
+      return result;
+    },
+    answer: async (project, session, answer) => {
+      const result = await sessionStore.answer(project, session, answer);
+      if (result.ok) notifySessionsChanged();
+      return result;
+    },
+    event: async (project, session, event) => {
+      const result = await sessionStore.event(project, session, event);
       if (result.ok) notifySessionsChanged();
       return result;
     },

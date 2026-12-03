@@ -27,12 +27,27 @@ export interface JobRunRequest {
   onText?: (text: string) => void;
   /** Stops the run when set (D52). */
   signal?: AbortSignal;
+  /**
+   * Receives each tool call after its gate decision (D53): the tool, the call's own path argument or null, and whether
+   * the gate let it run. A refused call comes with allowed false. `ask_user` is not reported. A throw is caught.
+   */
+  onToolCall?: (call: ToolCallStep) => void;
+}
+
+/** One tool call as the step report sees it (D53). */
+export interface ToolCallStep {
+  tool: string;
+  /** The call's own `path` argument, when it is a string; otherwise null. */
+  path: string | null;
+  /** False when the gate or the before-gate check refused the call. */
+  allowed: boolean;
 }
 
 /**
- * A run's outcome. On success the text, the streamed text and the usage of the run. On failure the reason (for the log
- * and the build loop), the kind (the ProviderError kind, `turn-limit`, or `unknown`), the text that arrived before the
- * failure, and the usage when the run got that far.
+ * A run's outcome. On success the text, the streamed text and the usage of the run. A run that ends with an
+ * `ask_user` call (D53) is a success with `stopped: 'asked'` and the call's parsed arguments. On failure the reason
+ * (for the log and the build loop), the kind (the ProviderError kind, `turn-limit`, or `unknown`), the text that
+ * arrived before the failure, and the usage when the run got that far.
  */
 export type JobRunResult =
   | {
@@ -42,6 +57,15 @@ export type JobRunResult =
       messages: Message[];
       usage: LoopUsage;
       stopped: 'answered';
+    }
+  | {
+      ok: true;
+      text: string;
+      streamed: string;
+      messages: Message[];
+      usage: LoopUsage;
+      stopped: 'asked';
+      asked: Record<string, unknown>;
     }
   | {
       ok: false;
@@ -113,16 +137,28 @@ export function createInProcessJobRunner(options: JobRunnerOptions): JobRunner {
       streamed += text;
       request.onText?.(text);
     };
+    // A throwing step report must not fail the run (D53), as with the rule events.
+    const report = (name: string, args: Record<string, unknown>, allowed: boolean): void => {
+      if (request.onToolCall === undefined || name === 'ask_user') return;
+      const path = typeof args['path'] === 'string' ? args['path'] : null;
+      try {
+        request.onToolCall({ tool: name, path, allowed });
+      } catch {
+        // The step is best effort; the call's own outcome does not depend on it.
+      }
+    };
     const callTool: CallTool = async (name, args) => {
       if (options.beforeGate !== undefined) {
         const claim = await options.beforeGate({ job: request.job, tool: name, args });
         if (!claim.ok) {
           emit(makeRuleEvent({ job: request.job, tool: name, args }, false, claim.reason));
+          report(name, args, false);
           return { ok: false, reason: claim.reason };
         }
       }
       const decision = checkToolCall({ job: request.job, tool: name, args }, options.contextNow());
       emit(decision.event);
+      report(name, args, decision.allow);
       if (!decision.allow) {
         return { ok: false, reason: decision.reason };
       }
@@ -147,6 +183,17 @@ export function createInProcessJobRunner(options: JobRunnerOptions): JobRunner {
           kind: 'turn-limit',
           streamed,
           usage: result.usage,
+        };
+      }
+      if (result.stopped === 'asked' && result.asked !== undefined) {
+        return {
+          ok: true,
+          text: result.text,
+          streamed: result.streamed,
+          messages: result.messages,
+          usage: result.usage,
+          stopped: 'asked',
+          asked: result.asked,
         };
       }
       return {

@@ -6,12 +6,12 @@ The prompts guide the model. They do not enforce anything. Main's gate checks ev
 
 ## The four jobs
 
-| Job (id) | Plain name      | Base tools, in table order                                                         | Prompt                                    |
-| -------- | --------------- | ---------------------------------------------------------------------------------- | ----------------------------------------- |
-| planner  | plans and chats | `read_file`, `list_files`, `search_text`, `write_file`, `edit_file`, `read_ticket` | `planner.ts` (new, not ported)            |
-| writer   | writes code     | `read_file`, `list_files`, `search_text`, `write_file`, `edit_file`, `run_command` | `writer.ts` (ported from the implementor) |
-| reviewer | reviews code    | `read_file`, `list_files`, `search_text`, `run_command`                            | `reviewer.ts` (ported from the reviewer)  |
-| reader   | reads big files | `read_file`, `list_files`, `search_text`, `read_ticket`                            | `reader.ts` (ported from the data agent)  |
+| Job (id) | Plain name      | Base tools, in table order                                                                     | Prompt                                    |
+| -------- | --------------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| planner  | plans and chats | `read_file`, `list_files`, `search_text`, `write_file`, `edit_file`, `read_ticket`, `ask_user` | `planner.ts` (new, not ported)            |
+| writer   | writes code     | `read_file`, `list_files`, `search_text`, `write_file`, `edit_file`, `run_command`             | `writer.ts` (ported from the implementor) |
+| reviewer | reviews code    | `read_file`, `list_files`, `search_text`, `run_command`                                        | `reviewer.ts` (ported from the reviewer)  |
+| reader   | reads big files | `read_file`, `list_files`, `search_text`, `read_ticket`                                        | `reader.ts` (ported from the data agent)  |
 
 A run advertises the job's base tools, with the registry's names, descriptions and schemas from `TOOL_SPECS`. A project can only remove tools from the base set (tightening, D30). This version advertises the base set; sending a project's tightened list is a later step.
 

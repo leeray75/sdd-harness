@@ -8,6 +8,19 @@
 import { isProjectId } from './human-actions';
 import type { SidebarItem } from './workspace-sidebar';
 import { isFeatureSlug } from './spec-docs';
+import {
+  MAX_DETAIL_LENGTH,
+  MAX_LABEL_LENGTH,
+  MAX_PICK_OPTIONS,
+  MAX_QUESTION_LENGTH,
+  MAX_QUESTION_TOTAL,
+} from './tools';
+
+/** Longest progress step text, in characters (p5-chat-blocks, Design §2). */
+export const MAX_STEP_CHARS = 160;
+
+/** Most steps in one saved reply: 30 steps, then `+<n> more` as the 31st (Design §2). */
+export const MAX_STEP_LINES = 31;
 
 /** Longest message text, in characters, after trimming (D51). */
 export const MAX_MESSAGE_CHARS = 16000;
@@ -42,7 +55,58 @@ export interface ChatMessage {
   tokens?: number;
   /** Set on an assistant reply that was stopped or failed; absent on an answered one (D52). */
   status?: ChatReplyStatus;
+  /** The progress steps of a reply, saved when it had any (p5-chat-blocks, D53). */
+  steps?: ChatStep[];
+  /** The question card of a reply that asked the user (D53). Such a reply has no status. */
+  ask?: AskCard;
 }
+
+/** One progress step of a reply: its fixed text and whether the call went through (D53). */
+export interface ChatStep {
+  text: string;
+  /** False for a call the gate or the tool refused. */
+  ok: boolean;
+}
+
+export type AskKind = 'choice' | 'pick';
+
+export interface AskOption {
+  label: string;
+  detail?: string;
+}
+
+/** A question card (D53): a `choice` with 2 to 4 options, or a `pick` with 1 to 50. */
+export interface AskCard {
+  id: string;
+  kind: AskKind;
+  question: string;
+  options: AskOption[];
+  /** The index of the recommended option. It is shown first and marked. */
+  recommended?: number;
+  /** The question's number and the set's total, kept only as a pair. */
+  index?: number;
+  total?: number;
+}
+
+/** An `answer` line (D53): a click (the option's index), or a typed answer (the id of the user message before it). */
+export type AnswerLine =
+  { card: string; at: number; choice: number } | { card: string; at: number; message: string };
+
+export type EventName = 'feature-started' | 'spec-locked';
+
+/** An `event` line (D53): a fixed event of a feature. */
+export interface EventLine {
+  event: EventName;
+  feature: string;
+  /** Milliseconds since the epoch. */
+  at: number;
+}
+
+/** One line of a session in file order, as the view gives it (D53). */
+export type ChatItem =
+  | { kind: 'message'; message: ChatMessage }
+  | ({ kind: 'answer' } & AnswerLine)
+  | ({ kind: 'event' } & EventLine);
 
 export interface SessionSummary {
   id: string;
@@ -59,6 +123,10 @@ export interface SessionSummary {
 export interface SessionView {
   summary: SessionSummary;
   messages: ChatMessage[];
+  /** Messages, answers and events in file order (D53). */
+  items: ChatItem[];
+  /** The card the user can answer now: the last reply's card when it is unanswered, else null (D53). */
+  openCard: string | null;
   /** Lines of the file that were skipped when it was read. */
   skipped: number;
 }
@@ -325,7 +393,8 @@ function hasKeysWithOptional(
 export function parseMessageLine(value: unknown): ChatParse<ChatMessage> {
   const record = plainRecord(value);
   const required = ['kind', 'id', 'role', 'text', 'at'];
-  if (record === null || !hasKeysWithOptional(record, required, ['tokens', 'status'])) {
+  const optional = ['tokens', 'status', 'steps', 'ask'];
+  if (record === null || !hasKeysWithOptional(record, required, optional)) {
     return refuse(CHAT_REASONS.request);
   }
   const role = record['role'];
@@ -336,12 +405,13 @@ export function parseMessageLine(value: unknown): ChatParse<ChatMessage> {
     return refuse(CHAT_REASONS.request);
   }
   if (!isTime(record['at'])) return refuse(CHAT_REASONS.request);
-  const text = checkText(record['text']);
+  const assistantOnly = optional.some((key) => key in record);
+  if (role !== 'assistant' && assistantOnly) return refuse(CHAT_REASONS.request);
+  // A reply that asks never has a status (D53), and may have no text: the card is its content.
+  if ('ask' in record && 'status' in record) return refuse(CHAT_REASONS.request);
+  const text = 'ask' in record ? checkOptionalText(record['text']) : checkText(record['text']);
   if (!text.ok) return refuse(CHAT_REASONS.request);
   const message: ChatMessage = { id: record['id'], role, text: text.value, at: record['at'] };
-  if ('tokens' in record || 'status' in record) {
-    if (role !== 'assistant') return refuse(CHAT_REASONS.request);
-  }
   if ('tokens' in record) {
     if (!isTime(record['tokens'])) return refuse(CHAT_REASONS.request);
     message.tokens = record['tokens'];
@@ -351,7 +421,236 @@ export function parseMessageLine(value: unknown): ChatParse<ChatMessage> {
     if (status !== 'stopped' && status !== 'error') return refuse(CHAT_REASONS.request);
     message.status = status;
   }
+  if ('steps' in record) {
+    const steps = parseStepsValue(record['steps']);
+    if (!steps.ok) return refuse(CHAT_REASONS.request);
+    message.steps = steps.value;
+  }
+  if ('ask' in record) {
+    const ask = parseAskCard(record['ask']);
+    if (!ask.ok) return refuse(CHAT_REASONS.request);
+    message.ask = ask.value;
+  }
   return { ok: true, value: message };
+}
+
+/** A reply's text when it may be empty: a string of at most MAX_MESSAGE_CHARS characters, trimmed. */
+function checkOptionalText(value: unknown): ChatParse<string> {
+  if (typeof value !== 'string') return refuse(CHAT_REASONS.request);
+  const trimmed = value.trim();
+  if (charLength(trimmed) > MAX_MESSAGE_CHARS) return refuse(CHAT_REASONS.tooLong);
+  return { ok: true, value: trimmed };
+}
+
+/** The `steps` value of a reply: 1 to 31 objects `{ text, ok }`, each text 1 to 160 characters (D53). */
+export function parseStepsValue(value: unknown): ChatParse<ChatStep[]> {
+  if (!Array.isArray(value) || value.length < 1 || value.length > MAX_STEP_LINES) {
+    return refuse(CHAT_REASONS.request);
+  }
+  const steps: ChatStep[] = [];
+  for (const item of value) {
+    const record = plainRecord(item);
+    if (record === null || !hasExactKeys(record, ['text', 'ok'])) {
+      return refuse(CHAT_REASONS.request);
+    }
+    const text = record['text'];
+    if (typeof text !== 'string' || text === '' || charLength(text) > MAX_STEP_CHARS) {
+      return refuse(CHAT_REASONS.request);
+    }
+    if (typeof record['ok'] !== 'boolean') return refuse(CHAT_REASONS.request);
+    steps.push({ text, ok: record['ok'] });
+  }
+  return { ok: true, value: steps };
+}
+
+/** True for a whole number in [min, max]. */
+function isIntegerIn(value: unknown, min: number, max: number): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max;
+}
+
+/**
+ * The `ask` value of a reply (D53): `{ id, kind, question, options[, recommended][, index, total] }`. The id is a
+ * session id; the question is 1 to 500 characters; each option has a label of 1 to 120 characters and an optional
+ * detail of at most 200. A choice has 2 to 4 options and a pick 1 to 50; `recommended` is one of them; `index` and
+ * `total` come as a pair with 1 <= index <= total <= 20. Any bad field refuses the whole card.
+ */
+export function parseAskCard(value: unknown): ChatParse<AskCard> {
+  const record = plainRecord(value);
+  const required = ['id', 'kind', 'question', 'options'];
+  if (
+    record === null ||
+    !hasKeysWithOptional(record, required, ['recommended', 'index', 'total'])
+  ) {
+    return refuse(CHAT_REASONS.request);
+  }
+  const kind = record['kind'];
+  if (!isSessionId(record['id']) || (kind !== 'choice' && kind !== 'pick')) {
+    return refuse(CHAT_REASONS.request);
+  }
+  const question = record['question'];
+  if (
+    typeof question !== 'string' ||
+    question.trim() === '' ||
+    charLength(question) > MAX_QUESTION_LENGTH
+  ) {
+    return refuse(CHAT_REASONS.request);
+  }
+  const rawOptions = record['options'];
+  if (!Array.isArray(rawOptions)) return refuse(CHAT_REASONS.request);
+  const count = rawOptions.length;
+  if (kind === 'choice' ? count < 2 || count > 4 : count < 1 || count > MAX_PICK_OPTIONS) {
+    return refuse(CHAT_REASONS.request);
+  }
+  const options: AskOption[] = [];
+  for (const item of rawOptions) {
+    const option = plainRecord(item);
+    if (option === null || !hasKeysWithOptional(option, ['label'], ['detail'])) {
+      return refuse(CHAT_REASONS.request);
+    }
+    const label = option['label'];
+    if (typeof label !== 'string' || label.trim() === '' || charLength(label) > MAX_LABEL_LENGTH) {
+      return refuse(CHAT_REASONS.request);
+    }
+    const detail = option['detail'];
+    if ('detail' in option) {
+      if (typeof detail !== 'string' || charLength(detail) > MAX_DETAIL_LENGTH) {
+        return refuse(CHAT_REASONS.request);
+      }
+      options.push({ label, detail });
+    } else {
+      options.push({ label });
+    }
+  }
+  const card: AskCard = { id: record['id'], kind, question, options };
+  if ('recommended' in record) {
+    if (!isIntegerIn(record['recommended'], 0, count - 1)) return refuse(CHAT_REASONS.request);
+    card.recommended = record['recommended'];
+  }
+  const hasIndex = 'index' in record;
+  const hasTotal = 'total' in record;
+  if (hasIndex !== hasTotal) return refuse(CHAT_REASONS.request);
+  if (hasIndex) {
+    const index = record['index'];
+    const total = record['total'];
+    if (
+      !isIntegerIn(total, 1, MAX_QUESTION_TOTAL) ||
+      !isIntegerIn(index, 1, MAX_QUESTION_TOTAL) ||
+      index > total
+    ) {
+      return refuse(CHAT_REASONS.request);
+    }
+    card.index = index;
+    card.total = total;
+  }
+  return { ok: true, value: card };
+}
+
+/**
+ * An `answer` line (D53): `{ kind, card, at }` with exactly one of `choice` (a whole, non-negative index) and `message`
+ * (the id of the user message before it). The range of `choice` is checked by the store, which knows the card.
+ */
+export function parseAnswerLine(value: unknown): ChatParse<AnswerLine> {
+  const record = plainRecord(value);
+  if (
+    record === null ||
+    !hasKeysWithOptional(record, ['kind', 'card', 'at'], ['choice', 'message'])
+  ) {
+    return refuse(CHAT_REASONS.request);
+  }
+  if (record['kind'] !== 'answer' || !isSessionId(record['card']) || !isTime(record['at'])) {
+    return refuse(CHAT_REASONS.request);
+  }
+  const hasChoice = 'choice' in record;
+  if (hasChoice === 'message' in record) return refuse(CHAT_REASONS.request);
+  if (hasChoice) {
+    if (!isIntegerIn(record['choice'], 0, Number.MAX_SAFE_INTEGER)) {
+      return refuse(CHAT_REASONS.request);
+    }
+    return {
+      ok: true,
+      value: { card: record['card'], at: record['at'], choice: record['choice'] },
+    };
+  }
+  if (!isSessionId(record['message'])) return refuse(CHAT_REASONS.request);
+  return {
+    ok: true,
+    value: { card: record['card'], at: record['at'], message: record['message'] },
+  };
+}
+
+/** An `event` line (D53): the kind is `event`, the event is one of the two names, and the feature is a slug. */
+export function parseEventLine(value: unknown): ChatParse<EventLine> {
+  const record = plainRecord(value);
+  if (record === null || !hasExactKeys(record, ['kind', 'event', 'feature', 'at'])) {
+    return refuse(CHAT_REASONS.request);
+  }
+  const event = record['event'];
+  if (record['kind'] !== 'event' || (event !== 'feature-started' && event !== 'spec-locked')) {
+    return refuse(CHAT_REASONS.request);
+  }
+  if (!isFeatureSlug(record['feature']) || !isTime(record['at'])) {
+    return refuse(CHAT_REASONS.request);
+  }
+  return { ok: true, value: { event, feature: record['feature'], at: record['at'] } };
+}
+
+/** The request of an answer (D53): `{ project, session, card, choice }`, with exactly those keys. */
+export function parseAnswerRequest(
+  value: unknown,
+): ChatParse<{ project: string; session: string; card: string; choice: number }> {
+  const record = plainRecord(value);
+  if (record === null || !hasExactKeys(record, ['project', 'session', 'card', 'choice'])) {
+    return refuse(CHAT_REASONS.request);
+  }
+  if (
+    !isProjectId(record['project']) ||
+    !isSessionId(record['session']) ||
+    !isSessionId(record['card']) ||
+    !isIntegerIn(record['choice'], 0, Number.MAX_SAFE_INTEGER)
+  ) {
+    return refuse(CHAT_REASONS.request);
+  }
+  return {
+    ok: true,
+    value: {
+      project: record['project'],
+      session: record['session'],
+      card: record['card'],
+      choice: record['choice'],
+    },
+  };
+}
+
+/** The card a session can answer now (D53): the last reply's card, when that reply asks and no answer holds it. */
+export function openCardOf(items: readonly ChatItem[]): string | null {
+  let lastReply: ChatMessage | null = null;
+  for (const item of items) {
+    if (item.kind === 'message' && item.message.role === 'assistant') lastReply = item.message;
+  }
+  if (lastReply === null || lastReply.ask === undefined) return null;
+  const card = lastReply.ask.id;
+  const answered = items.some((item) => item.kind === 'answer' && item.card === card);
+  return answered ? null : card;
+}
+
+/**
+ * The history text of a replied card (D53): the reply text, a blank line, `Question: <question>`, then one line per
+ * option `<n>. <label>`, with ` (recommended)` on the recommended one. With no reply text, the blank line is left out.
+ */
+export function cardHistoryText(text: string, card: AskCard): string {
+  const lines = card.options.map((option, at) => {
+    const mark = card.recommended === at ? ' (recommended)' : '';
+    return `${at + 1}. ${option.label}${mark}`;
+  });
+  const question = `Question: ${card.question}`;
+  const body = [question, ...lines].join('\n');
+  return text === '' ? body : `${text}\n\n${body}`;
+}
+
+/** The prompt of a click answer (D53): `Answer to "<question>": <label>`, the label of the option chosen. */
+export function answerPromptOf(card: AskCard, choice: number): string {
+  const option = card.options[choice];
+  return `Answer to "${card.question}": ${option?.label ?? ''}`;
 }
 
 /** A link line of a session file: `{"kind":"link","feature","at"}` (D52). */

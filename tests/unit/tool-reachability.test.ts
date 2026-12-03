@@ -52,6 +52,7 @@ const NEW_TOOL_CALLS: Array<{ tool: ToolName; args: Record<string, unknown> }> =
     },
   },
   { tool: 'read_ticket', args: { id: 'T-1' } },
+  { tool: 'ask_user', args: { kind: 'choice', question: 'Which?', options: ['a', 'b'] } },
 ];
 
 /**
@@ -63,6 +64,7 @@ const ALLOWED_UNDER_DEFAULT: Partial<Record<ToolName, readonly JobId[]>> = {
   list_files: JOB_IDS,
   search_text: JOB_IDS,
   read_ticket: ['planner', 'reader'],
+  ask_user: ['planner'],
 };
 
 let base: string;

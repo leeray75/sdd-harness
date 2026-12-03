@@ -22,6 +22,8 @@ describe('fixed texts', () => {
       noModel: 'No model is connected. Add one in Models and agents.',
       running: 'A reply is still being written.',
       notRunning: 'No reply is being written in this chat.',
+      notOpen: 'This question can no longer be answered.',
+      badChoice: 'That choice is not one of the options.',
     });
     expect(CHAT_RUN_TEXTS.stoppedEmpty).toBe('Stopped before any reply.');
     expect(CHAT_RUN_TEXTS.emptyReply).toBe('The planner sent an empty reply.');

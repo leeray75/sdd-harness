@@ -1,0 +1,237 @@
+/* The chat blocks of p5-chat-blocks (D53, Design §6): receipts, event lines, progress steps, the question card and the picker.
+   Tokens only (design-notes §2): no colour value is written here. The focus ring is the global :focus-visible rule of
+   styles/base.css, so no control here removes its outline. */
+
+.receipt {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-2) var(--space-8);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-soft-text);
+  font-size: var(--size-meta);
+  font-weight: var(--weight-semibold);
+}
+
+.receipt--amber {
+  border-color: var(--amber-panel-border);
+  background: var(--amber-panel);
+  color: var(--amber-text);
+}
+
+.receipt--green {
+  border-color: var(--green-panel-border);
+  background: var(--green-panel);
+  color: var(--green-text);
+}
+
+.receipt__icon {
+  flex: none;
+}
+
+.event-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin: var(--space-12) 0;
+  color: var(--text-muted);
+  font-size: var(--size-meta);
+}
+
+.event-line__rule {
+  flex: 1 1 auto;
+  height: 1px;
+  background: var(--border-subtle);
+}
+
+.event-line__text {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  white-space: nowrap;
+}
+
+.event-line__icon {
+  flex: none;
+}
+
+.progress-steps {
+  list-style: none;
+  margin: 0 0 var(--space-8);
+  padding: 0;
+  display: grid;
+  gap: var(--space-4);
+  color: var(--text-muted);
+  font-size: var(--size-meta);
+}
+
+.progress-steps__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.progress-steps__row--refused {
+  color: var(--text-faint);
+}
+
+.progress-steps__icon {
+  flex: none;
+  color: var(--accent-soft-text);
+}
+
+.progress-steps__row--refused .progress-steps__icon {
+  color: var(--text-faint);
+}
+
+.progress-steps__more {
+  color: var(--text-faint);
+  padding-left: var(--space-24);
+}
+
+.progress-steps__spinner {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2px solid var(--border-control);
+  border-top-color: var(--accent);
+  animation: progress-steps-spin 0.9s linear infinite;
+}
+
+@keyframes progress-steps-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.question-card,
+.picker {
+  margin: var(--space-8) 0 0;
+  padding: var(--space-12) var(--space-16);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-panel);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--size-body);
+  min-width: 0;
+}
+
+.question-card:disabled,
+.picker:disabled {
+  opacity: 0.72;
+}
+
+.question-card__legend,
+.picker__legend {
+  padding: 0 var(--space-4);
+  font-weight: var(--weight-semibold);
+}
+
+.question-card__count,
+.picker__count {
+  margin: 0 0 var(--space-8);
+  color: var(--text-muted);
+  font-size: var(--size-meta);
+}
+
+.question-card__option,
+.picker__row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-8);
+  padding: var(--space-6) 0;
+  cursor: pointer;
+}
+
+.question-card__option:has(input:disabled),
+.picker__row:has(input:disabled) {
+  cursor: default;
+}
+
+.question-card__text,
+.picker__text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-4) var(--space-8);
+}
+
+.question-card__mark {
+  padding: 0 var(--space-6);
+  border-radius: var(--radius-chip);
+  background: var(--accent-soft);
+  color: var(--accent-soft-text);
+  font-size: var(--size-label);
+  font-weight: var(--weight-semibold);
+}
+
+.question-card__detail,
+.picker__detail {
+  flex-basis: 100%;
+  color: var(--text-muted);
+  font-size: var(--size-meta);
+}
+
+.question-card__status,
+.picker__status {
+  margin: var(--space-8) 0 0;
+  color: var(--text-muted);
+  font-size: var(--size-meta);
+}
+
+.picker__search {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin-bottom: var(--space-8);
+  font-size: var(--size-meta);
+  color: var(--text-muted);
+}
+
+.picker__input {
+  font: inherit;
+  padding: var(--space-6) var(--space-8);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--bg-chip);
+  color: var(--text-primary);
+}
+
+.picker__rows {
+  display: grid;
+  gap: 0;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.picker__label {
+  font-weight: var(--weight-medium);
+}
+
+.picker__confirm {
+  margin-top: var(--space-8);
+  font: inherit;
+  padding: var(--space-6) var(--space-16);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--accent-on);
+  cursor: pointer;
+}
+
+.picker__confirm:disabled {
+  background: var(--bg-chip);
+  border-color: var(--border-control);
+  color: var(--text-faint);
+  cursor: default;
+}
+
+.chat-blocks__receipt {
+  display: flex;
+  justify-content: flex-end;
+  margin: var(--space-8) 0;
+}

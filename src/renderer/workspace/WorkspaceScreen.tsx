@@ -108,7 +108,10 @@ type LiveRuns = Record<string, LiveReply & { run: string }>;
  */
 function applyRunEvent(prev: LiveRuns, event: ChatRunEvent): LiveRuns {
   if (event.kind === 'start') {
-    return { ...prev, [event.session]: { run: event.run, text: '', startedAt: Date.now() } };
+    return {
+      ...prev,
+      [event.session]: { run: event.run, text: '', startedAt: Date.now(), steps: [] },
+    };
   }
   const current = prev[event.session];
   if (current === undefined || current.run !== event.run) return prev;
@@ -117,6 +120,10 @@ function applyRunEvent(prev: LiveRuns, event: ChatRunEvent): LiveRuns {
     delete next[event.session];
     return next;
   }
+  if (event.kind === 'step') {
+    return { ...prev, [event.session]: { ...current, steps: [...current.steps, event.step] } };
+  }
+  if (event.kind !== 'text') return prev;
   return { ...prev, [event.session]: { ...current, text: current.text + event.text } };
 }
 
@@ -136,7 +143,10 @@ function syncRunState(prev: LiveRuns, session: string, state: RunState): LiveRun
     return prev;
   }
   const startedAt = held !== undefined && held.run === state.run ? held.startedAt : Date.now();
-  return { ...prev, [session]: { run: state.run, text: state.text, startedAt } };
+  return {
+    ...prev,
+    [session]: { run: state.run, text: state.text, startedAt, steps: state.steps },
+  };
 }
 
 /** The target a send names (D51): the chosen session, the feature, or a new chat. */
@@ -420,6 +430,20 @@ export function WorkspaceScreen({
   }
 
   /** Stops the shown session's reply (D52). A refusal is returned to the box's alert line. */
+  /**
+   * Answers the shown session's open card with one option (D53). Main writes the answer and starts the next run; the
+   * window follows by the session change and the run events. A refusal leaves the card as it is.
+   */
+  function answerCard(card: string, choice: number): void {
+    if (activeId === null || shownSession === null) return;
+    void window.harness.sessions.answer({
+      project: activeId,
+      session: shownSession,
+      card,
+      choice,
+    });
+  }
+
   async function stopReply(): Promise<SendOutcome> {
     if (activeId === null || shownSession === null) {
       return { ok: false, reason: CHAT_RUN_REASONS.notRunning };
@@ -541,16 +565,21 @@ export function WorkspaceScreen({
               {selection === null ? null : (
                 <>
                   <ChatView
-                    messages={shownView?.messages ?? []}
+                    items={shownView?.items ?? []}
                     skipped={shownView?.skipped ?? 0}
                     readOnly={unreachable}
                     sessionKey={shownSession}
                     live={liveReply}
+                    openCard={shownView?.openCard ?? null}
+                    onAnswer={answerCard}
                   />
                   <MessageBox
                     readOnly={unreachable}
                     noModel={noModel}
                     running={liveReply !== null}
+                    placeholder={
+                      shownView?.openCard ? 'Answer the question, or type your own' : undefined
+                    }
                     onSend={sendMessage}
                     onStop={stopReply}
                   />

@@ -71,7 +71,13 @@ export interface ProjectRegistryDeps {
    * Starts the spec-lock watcher for one root in an environment (createSpecLockWatcher in the app). The
    * callback is called after each completed refresh of that watcher (p4-projects-screen).
    */
-  startLock: (env: Environment, root: string, onRefresh: () => void) => SpecLockWatcher;
+  /** Starts the project's spec-lock watcher. The project id lets the caller write per-project events (D53). */
+  startLock: (
+    env: Environment,
+    root: string,
+    onRefresh: () => void,
+    projectId: string,
+  ) => SpecLockWatcher;
   /** Builds a project's spec handlers from its root, rules and environment. */
   makeSpecHandlers: (input: ProjectHandlersInput) => SpecHandlers;
   /** Builds a project's ship handlers from its root, rules, environment and commit format. */
@@ -221,7 +227,12 @@ export function createProjectRegistry(deps: ProjectRegistryDeps): ProjectRegistr
       return;
     }
     const projectId = entry.project.id;
-    const watcher = startLock(entry.env, entry.project.root, () => announceRefresh(projectId));
+    const watcher = startLock(
+      entry.env,
+      entry.project.root,
+      () => announceRefresh(projectId),
+      projectId,
+    );
     const handlers = build(entry.project, entry.env, watcher);
     entry.watcher = watcher;
     entry.spec = handlers.spec;

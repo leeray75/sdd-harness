@@ -6,6 +6,10 @@ All notable changes to SDD Harness are recorded here. The format follows [Keep a
 
 ### Added
 
+- **Chat blocks** (`p5-chat-blocks`, D53): the planner can ask a question through a new `ask_user` tool, and the chat shows it as a card with choices (recommended first, "Question n of m") or a searchable pick list with Confirm.
+  - A click on an option answers the card and sends the answer to the planner as the next turn, with a receipt in the chat (`Picked <label>` for a pick). A typed answer to the open card is saved and sent the same way, and shows as "Answered in your own words". An older unanswered card reads "Not answered".
+  - The chat shows the planner's steps (done, refused, and the current one while a reply is written, with `+<n> more` after 30), and event lines for a feature started and for a spec locked. Sessions keep all of it across a restart.
+  - The planner's tool set has eight tools now, with `ask_user` for the planner only; the session file keeps version 1 and gains `steps`, `ask`, answer and event lines.
 - **Planner chat** (`p5-planner-chat`, D52): each message in the Workspace's chat runs the planner in the main process, with the dev spike's model config in an unpackaged run, and the reply streams into a card with the "writing…" pill.
   - A saved reply shows its token count, and a stopped reply keeps its partial text and says so. Send becomes Stop while a reply is written. A failed reply shows an error card with a fixed sentence.
   - The planner can start a new feature folder under `docs/specs/` for a slug no other chat uses, and the session links to it. The gate refuses every other write.

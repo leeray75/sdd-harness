@@ -27,6 +27,7 @@ const SAMPLE_ARGS: Record<ToolName, Record<string, unknown>> = {
   edit_file: { path: 'src/a.ts', old_text: 'a', new_text: 'b' },
   run_command: { program: 'node', args: ['-v'] },
   read_ticket: { id: 'T-1' },
+  ask_user: { kind: 'choice', question: 'Which?', options: ['a', 'b'] },
 };
 
 const allowAll: CommandCheck = () => ({ allow: true });

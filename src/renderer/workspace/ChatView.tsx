@@ -1,31 +1,49 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '../components/Button';
-import { tokensText } from '../../shared/chat-run';
-import { separatorText, timeText, type ChatMessage } from '../../shared/chat-sessions';
+import { SPEC_LOCKED_TEXT, featureStartedText, tokensText } from '../../shared/chat-run';
+import {
+  separatorText,
+  timeText,
+  type AskCard,
+  type ChatItem,
+  type ChatMessage,
+  type ChatStep,
+} from '../../shared/chat-sessions';
+import { EventLine } from './EventLine';
+import { Picker } from './Picker';
+import { ProgressSteps } from './ProgressSteps';
+import { QuestionCard, type CardAnswer } from './QuestionCard';
+import { Receipt } from './Receipt';
 import './Chat.css';
 
 // The chat list of the Workspace (p5-chat-sessions, D51, Design §6; the live card, the token line and the stopped and
-// error replies are p5-planner-chat, D52): date separators, user bubbles aligned right, assistant cards with Copy, the
-// empty and skipped lines, a scroll to the latest message, and the reply that is being written. It shows what main read
-// and streamed; it writes nothing.
+// error replies are p5-planner-chat, D52; the steps, question cards, pickers, receipts and event lines are
+// p5-chat-blocks, D53): date separators, user bubbles aligned right, assistant cards with Copy, the question card of a
+// reply that asked, its receipt, the event lines, the empty and skipped lines, a scroll to the latest message, and the reply
+// that is being written. It shows what main read and streamed; a click on a card answers it through onAnswer.
 
-/** The reply being written: the text streamed so far, and the time the run started (D52). */
+/** The reply being written: the text streamed so far, its progress steps, and the time the run started (D52, D53). */
 export interface LiveReply {
   text: string;
   startedAt: number;
+  steps: ChatStep[];
 }
 
 export interface ChatViewProps {
-  /** The messages of the shown session, oldest first. Empty for an empty or a new chat. */
-  messages: readonly ChatMessage[];
+  /** The session's messages, answers and events, in file order. Empty for an empty or a new chat. */
+  items: readonly ChatItem[];
   /** Lines of the file that main skipped when it read the session. */
   skipped: number;
-  /** True when the project is unreachable: its empty line is the shorter one (Design §6). */
+  /** True when the project is unreachable: every input of every block is disabled, and the empty line is the shorter one. */
   readOnly: boolean;
   /** The shown session's id, or null for an empty chat. A change of it scrolls the list to the latest message. */
   sessionKey: string | null;
   /** The reply being written in the shown session, or null when none is. Outside the announced list (D52). */
   live: LiveReply | null;
+  /** The card the user can answer now, or null (D53). */
+  openCard: string | null;
+  /** Answers a card with an option's index (D53). */
+  onAnswer: (card: string, choice: number) => void;
 }
 
 /** A local calendar day, as a key: two times on one day have the same key. */
@@ -109,7 +127,48 @@ function ReplyNote({ message }: { message: ChatMessage }): ReactNode {
   return null;
 }
 
-function MessageRow({ message }: { message: ChatMessage }): ReactNode {
+/** What a message row needs of the session's cards: their answers, the open card, and the inputs' state (D53). */
+interface CardContext {
+  answers: ReadonlyMap<string, CardAnswer>;
+  openCard: string | null;
+  disabled: boolean;
+  onAnswer: (card: string, choice: number) => void;
+}
+
+/** The question card or the picker of a reply that asked, with its state (D53). */
+function CardBlock({ card, context }: { card: AskCard; context: CardContext }): ReactNode {
+  const answer = context.answers.get(card.id) ?? null;
+  const open = context.openCard === card.id;
+  const onAnswer = (choice: number) => context.onAnswer(card.id, choice);
+  if (card.kind === 'pick') {
+    return (
+      <Picker
+        card={card}
+        answer={answer}
+        open={open}
+        disabled={context.disabled}
+        onAnswer={onAnswer}
+      />
+    );
+  }
+  return (
+    <QuestionCard
+      card={card}
+      answer={answer}
+      open={open}
+      disabled={context.disabled}
+      onAnswer={onAnswer}
+    />
+  );
+}
+
+function MessageRow({
+  message,
+  context,
+}: {
+  message: ChatMessage;
+  context: CardContext;
+}): ReactNode {
   const time = timeText(message.at);
   if (message.role === 'user') {
     return (
@@ -128,9 +187,13 @@ function MessageRow({ message }: { message: ChatMessage }): ReactNode {
           <span className="chat-msg__name">Claude</span>{' '}
           <span className="chat-msg__time">· {time}</span>
         </div>
-        <div className={errored ? 'chat-msg__card chat-msg__card--error' : 'chat-msg__card'}>
-          {message.text}
-        </div>
+        <ProgressSteps steps={message.steps ?? []} live={false} />
+        {message.text === '' ? null : (
+          <div className={errored ? 'chat-msg__card chat-msg__card--error' : 'chat-msg__card'}>
+            {message.text}
+          </div>
+        )}
+        {message.ask === undefined ? null : <CardBlock card={message.ask} context={context} />}
         <div className="chat-msg__foot">
           <CopyButton text={message.text} />
           <ReplyNote message={message} />
@@ -140,7 +203,7 @@ function MessageRow({ message }: { message: ChatMessage }): ReactNode {
   );
 }
 
-/** The card of the reply being written: the streamed text so far, and the writing pill (D52). */
+/** The card of the reply being written: its progress steps, the streamed text so far, and the writing pill (D52, D53). */
 function LiveCard({ live }: { live: LiveReply }) {
   return (
     <div className="chat-msg chat-msg--assistant chat-msg--live">
@@ -153,13 +216,27 @@ function LiveCard({ live }: { live: LiveReply }) {
             writing…
           </span>
         </div>
+        <ProgressSteps steps={live.steps} live />
         <div className="chat-msg__card">{live.text}</div>
       </div>
     </div>
   );
 }
 
-export function ChatView({ messages, skipped, readOnly, sessionKey, live }: ChatViewProps) {
+/** The text of an event line (D53): the fixed texts of shared/chat-run.ts. */
+function eventText(item: Extract<ChatItem, { kind: 'event' }>): string {
+  return item.event === 'spec-locked' ? SPEC_LOCKED_TEXT : featureStartedText(item.feature);
+}
+
+export function ChatView({
+  items,
+  skipped,
+  readOnly,
+  sessionKey,
+  live,
+  openCard,
+  onAnswer,
+}: ChatViewProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   // The day texts (Today, Yesterday) are read against the time the chat was opened.
   const [now] = useState(() => Date.now());
@@ -176,7 +253,7 @@ export function ChatView({ messages, skipped, readOnly, sessionKey, live }: Chat
     if (el === null) return;
     el.scrollTop = el.scrollHeight;
     atBottom.current = true;
-  }, [sessionKey, messages.length, liveLength]);
+  }, [sessionKey, items.length, liveLength]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -190,17 +267,59 @@ export function ChatView({ messages, skipped, readOnly, sessionKey, live }: Chat
     };
   }, []);
 
+  // The cards by id, and the answer each one holds (a click, or a typed message), read before the rows are made.
+  const cards = new Map<string, AskCard>();
+  const answers = new Map<string, CardAnswer>();
+  for (const item of items) {
+    if (item.kind === 'message' && item.message.ask !== undefined) {
+      cards.set(item.message.ask.id, item.message.ask);
+    }
+    if (item.kind === 'answer') {
+      answers.set(item.card, 'choice' in item ? { choice: item.choice } : 'typed');
+    }
+  }
+  const context: CardContext = {
+    answers,
+    openCard,
+    // Every input of every block is disabled while the project is read-only or a reply is being written (D53).
+    disabled: readOnly || live !== null,
+    onAnswer,
+  };
+
   const rows: ReactNode[] = [];
-  messages.forEach((message, at) => {
-    const previous = messages[at - 1];
-    if (previous === undefined || dayOf(previous.at) !== dayOf(message.at)) {
+  let previousAt: number | null = null;
+  items.forEach((item, at) => {
+    if (item.kind === 'message') {
+      const message = item.message;
+      if (previousAt === null || dayOf(previousAt) !== dayOf(message.at)) {
+        rows.push(
+          <li key={`day-${message.id}`} className="chat__separator">
+            {separatorText(message.at, now)}
+          </li>,
+        );
+      }
+      previousAt = message.at;
+      rows.push(<MessageRow key={message.id} message={message} context={context} />);
+      return;
+    }
+    if (item.kind === 'answer') {
+      // A click shows its receipt; a typed answer shows none, since the user's own message shows it (D53).
+      const card = cards.get(item.card);
+      if (card === undefined || !('choice' in item)) return;
+      const label = card.options[item.choice]?.label ?? '';
+      const text = card.kind === 'pick' ? `Picked ${label}` : label;
       rows.push(
-        <li key={`day-${message.id}`} className="chat__separator">
-          {separatorText(message.at, now)}
+        <li key={`answer-${at}`} className="chat-blocks__receipt">
+          <Receipt text={text} />
         </li>,
       );
+      return;
     }
-    rows.push(<MessageRow key={message.id} message={message} />);
+    rows.push(
+      <li key={`event-${at}`} className="chat__event">
+        <EventLine text={eventText(item)} />
+      </li>,
+    );
   });
 
   return (
@@ -223,7 +342,7 @@ export function ChatView({ messages, skipped, readOnly, sessionKey, live }: Chat
             {rows}
           </ol>
           {live === null ? null : <LiveCard live={live} />}
-          {messages.length === 0 && live === null ? (
+          {items.length === 0 && live === null ? (
             <p className="chat__empty">
               {readOnly ? 'No messages yet.' : 'No messages yet. Describe what you want to build.'}
             </p>

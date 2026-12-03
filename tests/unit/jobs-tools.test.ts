@@ -13,6 +13,7 @@ describe('jobToolDefinitions: the advertised tools (AC2)', () => {
       'write_file',
       'edit_file',
       'read_ticket',
+      'ask_user',
     ]);
   });
 
