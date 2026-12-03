@@ -5,14 +5,62 @@
 //
 // No text here echoes a value from an input, a key, an address, a header or a raw body.
 
-import { parseReadRequest, type ChatParse } from './chat-sessions';
+import { parseReadRequest, type ChatParse, type ChatStep } from './chat-sessions';
 
 /** The refusals of a chat run request. Each is shown in the UI and returned to the caller. */
 export const CHAT_RUN_REASONS = {
   noModel: 'No model is connected. Add one in Models and agents.',
   running: 'A reply is still being written.',
   notRunning: 'No reply is being written in this chat.',
+  /** The card is not the session's open card (D53). */
+  notOpen: 'This question can no longer be answered.',
+  /** The choice is not an option of the card (D53). */
+  badChoice: 'That choice is not one of the options.',
 } as const;
+
+/** The longest path shown in a progress step, in characters, the rest cut with an ellipsis (D53). */
+const STEP_PATH_CHARS = 120;
+
+/** The path text of a progress step: the call's own path, cut to 120 characters, or `the project` when it has none. */
+export function stepPathText(path: string | null): string {
+  if (path === null || path.trim() === '') return 'the project';
+  const chars = Array.from(path);
+  if (chars.length <= STEP_PATH_CHARS) return path;
+  return `${chars.slice(0, STEP_PATH_CHARS - 1).join('')}…`;
+}
+
+/**
+ * The fixed text of a progress step (D53): `Read <path>`, `Listed <path>`, `Searched the project`, `Wrote <path>`,
+ * `Edited <path>` and `Read the ticket`. A refused call reads `Couldn't <verb>` instead. `path` is the call's own path
+ * argument, or null. The planner's tools are the only ones named; any other reads as a plain check of the project.
+ */
+export function stepTextOf(tool: string, path: string | null, ok: boolean): string {
+  const target = stepPathText(path);
+  switch (tool) {
+    case 'read_file':
+      return ok ? `Read ${target}` : `Couldn't read ${target}`;
+    case 'list_files':
+      return ok ? `Listed ${target}` : `Couldn't list ${target}`;
+    case 'search_text':
+      return ok ? 'Searched the project' : "Couldn't search the project";
+    case 'write_file':
+      return ok ? `Wrote ${target}` : `Couldn't write ${target}`;
+    case 'edit_file':
+      return ok ? `Edited ${target}` : `Couldn't edit ${target}`;
+    case 'read_ticket':
+      return ok ? 'Read the ticket' : "Couldn't read the ticket";
+    default:
+      return ok ? 'Checked the project' : "Couldn't check the project";
+  }
+}
+
+/** The event line text when the claim links a session to a feature (D53). */
+export function featureStartedText(feature: string): string {
+  return `Started the feature ${feature}`;
+}
+
+/** The event line text when a feature's spec is approved and locked (D53). */
+export const SPEC_LOCKED_TEXT = 'Spec locked · code changes are now allowed';
 
 /** The fixed texts saved as a reply when a run does not end in an answer (D52). */
 export const CHAT_RUN_TEXTS = {
@@ -48,10 +96,15 @@ export function errorTextOf(kind: string): string {
 export type ChatRunEvent =
   | { session: string; run: string; kind: 'start' }
   | { session: string; run: string; kind: 'text'; text: string }
+  | { session: string; run: string; kind: 'step'; step: ChatStep }
   | { session: string; run: string; kind: 'end' };
 
-/** The live state of a session's run: none, or the run id and the text streamed so far. */
-export type RunState = { running: false } | { running: true; run: string; text: string };
+/**
+ * The live state of a session's run: none, or the run id, the text streamed so far and the progress steps so far
+ * (D53), so a reloaded window shows them.
+ */
+export type RunState =
+  { running: false } | { running: true; run: string; text: string; steps: ChatStep[] };
 
 /** Whether a chat model is configured (the banner and the send refusal read it). */
 export interface ModelState {

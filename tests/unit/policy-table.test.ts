@@ -11,9 +11,9 @@ import {
 const READ_SET: ToolName[] = ['read_file', 'list_files', 'search_text'];
 
 describe('BASE_TOOLS: the design table', () => {
-  it('gives the planner the read tools, write and edit, and read_ticket', () => {
+  it('gives the planner the read tools, write and edit, read_ticket and ask_user', () => {
     expect([...BASE_TOOLS.planner].sort()).toEqual(
-      [...READ_SET, 'write_file', 'edit_file', 'read_ticket'].sort(),
+      [...READ_SET, 'write_file', 'edit_file', 'read_ticket', 'ask_user'].sort(),
     );
   });
 

@@ -185,8 +185,10 @@ describe('planner prompt (AC4)', () => {
     expect(planner).toMatch(/Never approve a spec/);
   });
 
-  it('asks about load-bearing ambiguity with choices and a recommendation', () => {
-    expect(planner).toContain('two or three choices');
-    expect(planner).toContain('(recommended)');
+  it('asks about load-bearing ambiguity with ask_user, choices and a recommendation first (D53)', () => {
+    expect(planner).toContain('Ask it with ask_user, one question per reply');
+    expect(planner).toContain('two to four choices and your recommendation first');
+    expect(planner).toContain('Use kind pick to let the user choose one item from a list.');
+    expect(planner).toContain("Never answer your own question; wait for the user's answer");
   });
 });

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { validateAgentToMainMessage, type MainToAgentMessage } from '../../shared/agent-protocol';
 import {
+  checkAskUserArgs,
   checkEditFileArgs,
   checkListFilesArgs,
   checkReadFileArgs,
@@ -195,6 +196,13 @@ export function makeToolRunner(
       case 'read_ticket': {
         const checked = checkReadTicketArgs(args);
         return checked.ok ? readTicket(checked.args) : refused(checked.reason);
+      }
+      case 'ask_user': {
+        // Touches no file. The loop ends the reply on this result; the question is shown by main (D53).
+        const checked = checkAskUserArgs(args);
+        return checked.ok
+          ? Promise.resolve({ ok: true, output: 'asked' })
+          : refused(checked.reason);
       }
       default:
         return refused(NO_SUCH_TOOL);

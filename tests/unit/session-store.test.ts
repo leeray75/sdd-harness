@@ -663,3 +663,286 @@ describe('assistant replies and links (D52)', () => {
     });
   });
 });
+
+describe('questions, answers, steps and events (p5-chat-blocks, D53)', () => {
+  const CARD = '99999999-8888-4777-8666-555555555555';
+  const CARD2 = '99999999-8888-4777-8666-444444444444';
+  const MSG = '77777777-6666-4555-8444-333333333333';
+  const ask = {
+    id: CARD,
+    kind: 'choice' as const,
+    question: 'Which path?',
+    options: [{ label: 'Plain' }, { label: 'Detailed', detail: 'More work' }],
+    recommended: 1,
+    index: 1,
+    total: 2,
+  };
+
+  /** A new chat-only session with one user message, returns its id. */
+  async function newChat(store: SessionStore): Promise<string> {
+    const sent = await store.send(
+      { project: PROJECT, target: { kind: 'new' }, text: 'Plan a login page.' },
+      true,
+    );
+    if (!sent.ok) throw new Error(`send refused: ${sent.reason}`);
+    return sent.session.id;
+  }
+
+  /** A reply that asks, saved through the store. */
+  async function askReply(store: SessionStore, session: string, extra = {}) {
+    return store.appendAssistant(PROJECT, session, {
+      text: 'Here is my plan.',
+      steps: [{ text: 'Read docs/a.md', ok: true }],
+      ask,
+      ...extra,
+    });
+  }
+
+  it('saves a reply with its card and steps, and restores them, with the card open', async () => {
+    const store = makeStore();
+    await store.load();
+    const id = await newChat(store);
+    expect(await askReply(store, id)).toEqual({ ok: true });
+    const view = store.read(PROJECT, id);
+    if (!('summary' in view)) throw new Error('expected a view');
+    expect(view.openCard).toBe(CARD);
+    const reply = view.messages[view.messages.length - 1];
+    expect(reply?.ask).toEqual(ask);
+    expect(reply?.steps).toEqual([{ text: 'Read docs/a.md', ok: true }]);
+    expect(reply?.status).toBeUndefined();
+
+    const again = makeStore();
+    await again.load();
+    expect(again.read(PROJECT, id)).toMatchObject({ openCard: CARD });
+  });
+
+  it('saves a reply that asks with empty text, and refuses a card with a status', async () => {
+    const store = makeStore();
+    await store.load();
+    const id = await newChat(store);
+    expect(await askReply(store, id, { text: '' })).toEqual({ ok: true });
+    expect(await askReply(store, id, { status: 'stopped', ask: { ...ask, id: CARD2 } })).toEqual({
+      ok: false,
+      reason: CHAT_REASONS.save,
+    });
+  });
+
+  it('refuses a card id that a reply of the session already has', async () => {
+    const store = makeStore();
+    await store.load();
+    const id = await newChat(store);
+    expect((await askReply(store, id)).ok).toBe(true);
+    expect((await askReply(store, id)).ok).toBe(false);
+  });
+
+  it('a click answer saves an answer line, closes the card, and restores after a restart', async () => {
+    const store = makeStore();
+    await store.load();
+    const id = await newChat(store);
+    await askReply(store, id);
+    expect(await store.answer(PROJECT, id, { card: CARD, choice: 1 })).toEqual({ ok: true });
+    const view = store.read(PROJECT, id);
+    if (!('summary' in view)) throw new Error('expected a view');
+    expect(view.openCard).toBeNull();
+    expect(view.items.at(-1)).toMatchObject({ kind: 'answer', card: CARD, choice: 1 });
+
+    const again = makeStore();
+    await again.load();
+    const restored = again.read(PROJECT, id);
+    if (!('summary' in restored)) throw new Error('expected a view');
+    expect(restored.openCard).toBeNull();
+    expect(restored.items.at(-1)).toMatchObject({ kind: 'answer', card: CARD, choice: 1 });
+  });
+
+  it('refuses an answer for a card that is not open, a bad choice, and a message that is not the user', async () => {
+    const store = makeStore();
+    await store.load();
+    const id = await newChat(store);
+    const before = await fs.readFile(sessionFile(PROJECT, id), 'utf8');
+    expect(await store.answer(PROJECT, id, { card: CARD, choice: 0 })).toEqual({
+      ok: false,
+      reason: 'This question can no longer be answered.',
+    });
+    await askReply(store, id);
+    expect(await store.answer(PROJECT, id, { card: CARD, choice: 2 })).toEqual({
+      ok: false,
+      reason: 'That choice is not one of the options.',
+    });
+    expect(await store.answer(PROJECT, id, { card: CARD, choice: -1 })).toEqual({
+      ok: false,
+      reason: 'That choice is not one of the options.',
+    });
+    expect(await store.answer(PROJECT, id, { card: CARD, message: MSG })).toEqual({
+      ok: false,
+      reason: CHAT_REASONS.save,
+    });
+    expect(await store.answer('no-such-project', id, { card: CARD, choice: 0 })).toEqual({
+      ok: false,
+      reason: CHAT_REASONS.noSession,
+    });
+    const after = await fs.readFile(sessionFile(PROJECT, id), 'utf8');
+    expect(after.split('\n').filter((line) => line.includes('"kind":"answer"'))).toHaveLength(0);
+    expect(before.length).toBeLessThan(after.length);
+  });
+
+  it('a second answer to the same card is refused, and writes nothing', async () => {
+    const store = makeStore();
+    await store.load();
+    const id = await newChat(store);
+    await askReply(store, id);
+    expect((await store.answer(PROJECT, id, { card: CARD, choice: 0 })).ok).toBe(true);
+    const size = (await fs.readFile(sessionFile(PROJECT, id), 'utf8')).length;
+    expect(await store.answer(PROJECT, id, { card: CARD, choice: 1 })).toEqual({
+      ok: false,
+      reason: 'This question can no longer be answered.',
+    });
+    expect((await fs.readFile(sessionFile(PROJECT, id), 'utf8')).length).toBe(size);
+  });
+
+  it('a typed message to an open card writes the user line and the answer line together', async () => {
+    const store = makeStore();
+    await store.load();
+    const id = await newChat(store);
+    await askReply(store, id);
+    const sent = await store.send(
+      { project: PROJECT, target: { kind: 'session', session: id }, text: 'My own way.' },
+      true,
+      CARD,
+    );
+    expect(sent.ok).toBe(true);
+    const lines = (await fs.readFile(sessionFile(PROJECT, id), 'utf8')).trim().split('\n');
+    const last = JSON.parse(lines[lines.length - 1] ?? '{}') as Record<string, unknown>;
+    const before = JSON.parse(lines[lines.length - 2] ?? '{}') as Record<string, unknown>;
+    expect(before).toMatchObject({ kind: 'message', role: 'user', text: 'My own way.' });
+    expect(last).toMatchObject({ kind: 'answer', card: CARD });
+    expect(last['message']).toBe(before['id']);
+
+    const view = store.read(PROJECT, id);
+    if (!('summary' in view)) throw new Error('expected a view');
+    expect(view.openCard).toBeNull();
+  });
+
+  it('a send with a card that is not open is refused with notOpen, and writes nothing', async () => {
+    const store = makeStore();
+    await store.load();
+    const id = await newChat(store);
+    const size = (await fs.readFile(sessionFile(PROJECT, id), 'utf8')).length;
+    const sent = await store.send(
+      { project: PROJECT, target: { kind: 'session', session: id }, text: 'Hi.' },
+      true,
+      CARD,
+    );
+    expect(sent).toEqual({ ok: false, reason: 'This question can no longer be answered.' });
+    expect((await fs.readFile(sessionFile(PROJECT, id), 'utf8')).length).toBe(size);
+  });
+
+  it('an event line is saved in file order, restored after a restart, and a bad one is refused', async () => {
+    const store = makeStore();
+    await store.load();
+    const id = await newChat(store);
+    expect(
+      await store.event(PROJECT, id, { event: 'feature-started', feature: 'p5-chat-blocks' }),
+    ).toEqual({ ok: true });
+    expect(await store.event(PROJECT, id, { event: 'spec-locked', feature: 'Bad Slug' })).toEqual({
+      ok: false,
+      reason: CHAT_REASONS.save,
+    });
+    const again = makeStore();
+    await again.load();
+    const view = again.read(PROJECT, id);
+    if (!('summary' in view)) throw new Error('expected a view');
+    expect(view.items.at(-1)).toMatchObject({
+      kind: 'event',
+      event: 'feature-started',
+      feature: 'p5-chat-blocks',
+    });
+  });
+
+  it('restores every block after a restart: the steps, the answered cards and the receipts', async () => {
+    const store = makeStore();
+    await store.load();
+    const id = await newChat(store);
+    await askReply(store, id);
+    await store.answer(PROJECT, id, { card: CARD, choice: 0 });
+    await store.appendAssistant(PROJECT, id, {
+      text: 'Next.',
+      ask: { ...ask, id: CARD2, question: 'Second?' },
+    });
+    const again = makeStore();
+    await again.load();
+    const view = again.read(PROJECT, id);
+    if (!('summary' in view)) throw new Error('expected a view');
+    expect(view.openCard).toBe(CARD2);
+    expect(view.items.filter((item) => item.kind === 'answer')).toHaveLength(1);
+    expect(view.messages.find((message) => message.ask?.id === CARD)?.steps).toHaveLength(1);
+  });
+
+  it('skips and counts a bad answer, a second answer, an unknown card and a bad event on load', async () => {
+    const id = idOf(9001);
+    await seed(PROJECT, id, [
+      headerLine(id, PROJECT),
+      JSON.stringify({ kind: 'message', id: MSG, role: 'user', text: 'hi', at: 1 }),
+      JSON.stringify({
+        kind: 'message',
+        id: idOf(9002),
+        role: 'assistant',
+        text: 'Q',
+        at: 2,
+        ask,
+      }),
+      JSON.stringify({ kind: 'answer', card: CARD, at: 3, choice: 0 }),
+      JSON.stringify({ kind: 'answer', card: CARD, at: 4, choice: 1 }),
+      JSON.stringify({ kind: 'answer', card: CARD2, at: 5, choice: 0 }),
+      JSON.stringify({ kind: 'answer', card: CARD, at: 6, choice: 9 }),
+      JSON.stringify({ kind: 'event', event: 'other', feature: 'p5-x', at: 7 }),
+    ]);
+    const store = makeStore();
+    await store.load();
+    const view = store.read(PROJECT, id);
+    if (!('summary' in view)) throw new Error('expected a view');
+    expect(view.items.filter((item) => item.kind === 'answer')).toHaveLength(1);
+    expect(view.skipped).toBe(4);
+    expect(view.openCard).toBeNull();
+  });
+
+  it('skips and counts a repeated card id and a bad card on load, and an answer that points at a missing message', async () => {
+    const id = idOf(9003);
+    await seed(PROJECT, id, [
+      headerLine(id, PROJECT),
+      JSON.stringify({ kind: 'message', id: idOf(9004), role: 'assistant', text: 'Q', at: 2, ask }),
+      JSON.stringify({ kind: 'message', id: idOf(9005), role: 'assistant', text: 'Q', at: 3, ask }),
+      JSON.stringify({
+        kind: 'message',
+        id: idOf(9006),
+        role: 'assistant',
+        text: 'Q',
+        at: 4,
+        ask: { ...ask, id: CARD2, options: [{ label: 'only' }] },
+      }),
+      JSON.stringify({ kind: 'answer', card: CARD, at: 5, message: MSG }),
+    ]);
+    const store = makeStore();
+    await store.load();
+    const view = store.read(PROJECT, id);
+    if (!('summary' in view)) throw new Error('expected a view');
+    expect(view.messages).toHaveLength(1);
+    expect(view.skipped).toBe(3);
+    expect(view.openCard).toBe(CARD);
+  });
+
+  it('does not count answer and event lines toward the message limit', async () => {
+    const store = makeStore();
+    await store.load();
+    const id = await newChat(store);
+    await askReply(store, id);
+    for (let n = 0; n < 5; n++) {
+      expect((await store.event(PROJECT, id, { event: 'spec-locked', feature: 'p5-x' })).ok).toBe(
+        true,
+      );
+    }
+    const view = store.read(PROJECT, id);
+    if (!('summary' in view)) throw new Error('expected a view');
+    expect(view.messages).toHaveLength(2);
+    expect(view.items.filter((item) => item.kind === 'event')).toHaveLength(5);
+  });
+});

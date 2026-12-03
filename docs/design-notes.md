@@ -169,6 +169,8 @@ Monospace is reserved for file paths, branch names, model ids, URLs, hashes, tas
 - **Event line:** centered text between two rules, with an icon ("Spec locked · code changes are now allowed").
 - **Build card:** rounds as three small cards (done, live with a blue outline, dashed future), a progress bar and a link to the build view.
 
+**Built so far (p5-chat-blocks, D53).** The chat blocks are built in `src/renderer/workspace/`: the progress steps above a reply (a check for a done step, a muted cross for a refused one, and a spinner on the current step while the reply is written); the question card, a blue-outlined fieldset with its question, "Question n of m", and one radio per option with its detail line and the Recommended mark; the Picker, a search field over the labels, radio rows and a Confirm button; the receipt, a right-aligned blue pill with a check; and the event line between two rules. Every model-given string is plain text.
+
 ### Stage stepper
 
 A row of six numbered dots with labels and a one-line status under each ("waiting on you", "in progress"), joined by short lines that turn green as stages finish. The current dot is blue, or amber when the stage waits on the user. It sits under the feature name; the Build view repeats it, and project cards show a six-segment mini bar.
@@ -313,6 +315,15 @@ The chat was compared with `docs/design/screens/Main.dc.html` and `docs/design/p
 - **Copy's labels** are `Copied` for 2 s, and `Couldn't copy` on a failure. The button is the ghost button of the design system, not the design's text button.
 - **The assistant avatar uses `accent/selected`,** and the card's text uses `text/primary`. The design's `#1F3150` and `#D5D9DF` are not tokens, and a new token is not allowed in this subtask (as with the sidebar's tile above).
 - **Times read as `9:10 AM`** in the local time zone, and the day reads `Today`, `Yesterday` or `Mon, Nov 30`.
+
+### Kept differences from the chat blocks design (p5-chat-blocks, D53)
+
+**Built so far (p5-chat-blocks, D53).** The question cards, the pickers, the progress steps, the receipts and the event lines are in the Workspace chat (`ChatView`, with the components listed under §6). A question card's options answer it on click, and an open card's inputs are disabled while a reply is written. A read-only session disables every block's inputs with the read-only reason. The message box's placeholder reads "Answer the question, or type your own" while a card is open.
+
+- **No confirm button on a question card.** A click on an option answers it at once, and the receipt replaces a confirm step, as §6 says. The Picker keeps its Confirm button, which is disabled until a row is chosen.
+- **Amber and green receipts are not used.** The tone is a prop, with a test, and nothing in this phase uses it; they wait for phase 6.
+- **The spinner is on the current step only,** and only while the reply is written; saved steps show checks and crosses.
+- **Compared by eye at 1440 by 900** with `Flow1Start.png`, from a screenshot of the built app (scenario 1 of `tests/e2e/chat-blocks.spec.ts`): the blue receipt pill and the step rows follow the design. The card, its "Question n of m" line and the placeholder are this phase's own. No design image shows a question card with radio options, so the card was not compared pixel by pixel, and the checked radio of an answered card was not checked by eye.
 
 ## 8. Rules the app enforces (and the UI must show)
 

@@ -160,6 +160,7 @@ describe('a planner run: answered, streamed and saved once', () => {
     await until(() => textOf(made, session) === 'Part');
     expect(made.runs.state(PROJECT, session)).toEqual({
       running: true,
+      steps: [],
       run: expect.any(String),
       text: 'Part',
     });
@@ -414,6 +415,196 @@ describe('the claim of a new feature folder (AC7)', () => {
     await expect(
       fs.access(join(projectRoot, 'docs', 'specs', 'fresh', 'PLAN.md')),
     ).rejects.toThrow();
+  });
+});
+
+const ASK_ARGS = {
+  kind: 'choice',
+  question: 'Which path?',
+  options: ['Plain', 'Detailed'],
+  recommended: 1,
+  index: 1,
+  total: 2,
+};
+
+/** The last saved message of a session. */
+function lastReplyOf(store: SessionStore, session: string) {
+  const messages = messagesOf(store, session);
+  return messages[messages.length - 1];
+}
+
+describe('the planner chat blocks: steps, questions and answers (p5-chat-blocks, D53)', () => {
+  it('saves the steps of a reply, with a refused call marked, and pushes a step event for each', async () => {
+    const made = await harness({
+      planner: [
+        {
+          toolCalls: [
+            { name: 'read_file', args: { path: 'docs/a.md' } },
+            { name: 'write_file', args: { path: 'src/nope.ts', content: 'x' } },
+          ],
+        },
+        { text: 'Done.' },
+      ],
+    });
+    const session = await newChat(made.store);
+    made.runs.start(PROJECT, session);
+    await until(() => !made.runs.isRunning(PROJECT, session));
+    expect(made.pushes.filter((event) => event.kind === 'step')).toHaveLength(2);
+    expect(lastReplyOf(made.store, session)).toMatchObject({
+      role: 'assistant',
+      text: 'Done.',
+      steps: [
+        { text: 'Read docs/a.md', ok: true },
+        { text: "Couldn't write src/nope.ts", ok: false },
+      ],
+    });
+  });
+
+  it('caps the saved steps at 30, then one +<n> more step', async () => {
+    // One reply with 33 calls: the planner's turn cap is 16, so the calls go in one reply.
+    const reads = Array.from({ length: 33 }, (_, at) => ({
+      name: 'read_file',
+      args: { path: `f${at}.md` },
+    }));
+    const made = await harness({ planner: [{ toolCalls: reads }, { text: 'Done.' }] });
+    const session = await newChat(made.store);
+    made.runs.start(PROJECT, session);
+    await until(() => !made.runs.isRunning(PROJECT, session));
+    const steps = lastReplyOf(made.store, session)?.steps ?? [];
+    expect(steps).toHaveLength(31);
+    expect(steps[30]).toEqual({ text: '+3 more', ok: true });
+  });
+
+  it('a reply that asks is saved with its card and text, and the card is the open one', async () => {
+    const made = await harness({
+      planner: [{ text: 'Let me ask.', toolCalls: [{ name: 'ask_user', args: ASK_ARGS }] }],
+    });
+    const session = await newChat(made.store);
+    made.runs.start(PROJECT, session);
+    await until(() => !made.runs.isRunning(PROJECT, session));
+    const reply = lastReplyOf(made.store, session);
+    expect(reply).toMatchObject({ role: 'assistant', text: 'Let me ask.' });
+    expect(reply).not.toHaveProperty('status');
+    expect(reply?.ask).toMatchObject({
+      kind: 'choice',
+      question: 'Which path?',
+      recommended: 1,
+      index: 1,
+      total: 2,
+    });
+    const view = made.store.read(PROJECT, session);
+    if (!('summary' in view)) throw new Error(view.reason);
+    expect(view.openCard).toBe(reply?.ask?.id);
+  });
+
+  it('a click answer starts the next run with the answer prompt, and the history carries the card', async () => {
+    const made = await harness({
+      planner: [
+        { text: 'Which?', toolCalls: [{ name: 'ask_user', args: ASK_ARGS }] },
+        { text: 'Plain it is.' },
+      ],
+    });
+    const session = await newChat(made.store, 'Plan it.');
+    made.runs.start(PROJECT, session);
+    await until(() => !made.runs.isRunning(PROJECT, session));
+    const card = lastReplyOf(made.store, session)?.ask?.id ?? '';
+    expect(await made.runs.answer(PROJECT, session, card, 0)).toEqual({ ok: true });
+    await until(() => !made.runs.isRunning(PROJECT, session));
+    const second = made.provider.requests[1]?.messages ?? [];
+    expect(second[1]).toEqual({
+      role: 'assistant',
+      text: 'Which?\n\nQuestion: Which path?\n1. Plain\n2. Detailed (recommended)',
+      toolCalls: [],
+    });
+    expect(second[second.length - 1]).toEqual({
+      role: 'user',
+      text: 'Answer to "Which path?": Plain',
+    });
+    expect(lastReplyOf(made.store, session)).toMatchObject({ text: 'Plain it is.' });
+  });
+
+  it('refuses an answer for a card that is not open or a bad choice, with no write', async () => {
+    const made = await harness({
+      planner: [{ text: 'Which?', toolCalls: [{ name: 'ask_user', args: ASK_ARGS }] }],
+    });
+    const session = await newChat(made.store);
+    made.runs.start(PROJECT, session);
+    await until(() => !made.runs.isRunning(PROJECT, session));
+    const card = lastReplyOf(made.store, session)?.ask?.id ?? '';
+    const before = messagesOf(made.store, session).length;
+    expect(await made.runs.answer(PROJECT, session, 'not-the-card', 0)).toEqual({
+      ok: false,
+      reason: CHAT_RUN_REASONS.notOpen,
+    });
+    expect(await made.runs.answer(PROJECT, session, card, 5)).toEqual({
+      ok: false,
+      reason: CHAT_RUN_REASONS.badChoice,
+    });
+    expect(messagesOf(made.store, session).length).toBe(before);
+  });
+
+  it('refuses an answer with no model, before any write', async () => {
+    const none = await harness({}, {}, false);
+    const session = await newChat(none.store);
+    expect(await none.runs.answer(PROJECT, session, 'any', 0)).toEqual({
+      ok: false,
+      reason: CHAT_RUN_REASONS.noModel,
+    });
+  });
+
+  it('a typed answer to the open card starts a run with the typed text as its prompt', async () => {
+    const made = await harness({
+      planner: [
+        { text: 'Which?', toolCalls: [{ name: 'ask_user', args: ASK_ARGS }] },
+        { text: 'Noted.' },
+      ],
+    });
+    const session = await newChat(made.store, 'Plan it.');
+    made.runs.start(PROJECT, session);
+    await until(() => !made.runs.isRunning(PROJECT, session));
+    const view = made.store.read(PROJECT, session);
+    if (!('summary' in view) || view.openCard === null) throw new Error('expected an open card');
+    await made.store.send(
+      { project: PROJECT, target: { kind: 'session', session }, text: 'My own way.' },
+      true,
+      view.openCard,
+    );
+    made.runs.start(PROJECT, session);
+    await until(() => !made.runs.isRunning(PROJECT, session));
+    const second = made.provider.requests[1]?.messages ?? [];
+    expect(second[second.length - 1]).toEqual({ role: 'user', text: 'My own way.' });
+    expect(lastReplyOf(made.store, session)).toMatchObject({ text: 'Noted.' });
+  });
+
+  it('a claim that links a chat writes the feature-started event after the link line', async () => {
+    const made = await harness({
+      planner: [
+        {
+          toolCalls: [
+            { name: 'write_file', args: { path: 'docs/specs/p5-demo/PLAN.md', content: '# Plan' } },
+          ],
+        },
+        { text: 'Planned.' },
+      ],
+    });
+    const session = await newChat(made.store);
+    made.runs.start(PROJECT, session);
+    await until(() => !made.runs.isRunning(PROJECT, session));
+    const view = made.store.read(PROJECT, session);
+    if (!('summary' in view)) throw new Error(view.reason);
+    expect(view.summary.feature).toBe('p5-demo');
+    // The event follows the claim and comes before the reply that the run saves last.
+    const at = view.items.findIndex((item) => item.kind === 'event');
+    expect(view.items[at]).toMatchObject({
+      kind: 'event',
+      event: 'feature-started',
+      feature: 'p5-demo',
+    });
+    expect(view.items[view.items.length - 1]).toMatchObject({
+      kind: 'message',
+      message: { role: 'assistant', text: 'Planned.' },
+    });
+    expect(at).toBeLessThan(view.items.length - 1);
   });
 });
 

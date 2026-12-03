@@ -67,6 +67,7 @@ export const IPC_CHANNELS = {
   sessionsModelState: 'harness:sessions-model-state',
   sessionsStop: 'harness:sessions-stop',
   sessionsRunState: 'harness:sessions-run-state',
+  sessionsAnswer: 'harness:sessions-answer',
   workspaceGetView: 'harness:workspace-get-view',
   workspaceSetView: 'harness:workspace-set-view',
 } as const;
@@ -176,5 +177,15 @@ export interface HarnessBridge {
     runState(request: { project: string; session: string }): Promise<RunState>;
     /** Calls `listener` with each run event of the main window (D52). Returns a function that removes it. */
     onRun(listener: (event: ChatRunEvent) => void): () => void;
+    /**
+     * Answers the session's open card with one of its options (D53). Only the main window can call it, and only a click
+     * or a choice made in the window starts it. A refusal names its fixed reason, and nothing is written.
+     */
+    answer(request: {
+      project: string;
+      session: string;
+      card: string;
+      choice: number;
+    }): Promise<{ ok: true } | { ok: false; reason: string }>;
   };
 }

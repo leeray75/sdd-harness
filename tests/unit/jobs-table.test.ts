@@ -18,7 +18,15 @@ describe('JOBS: the plain-language names (AC1)', () => {
 describe('BASE_TOOLS: the shared table (AC1)', () => {
   it('keeps the contents and order of the design table', () => {
     expect(BASE_TOOLS).toEqual({
-      planner: ['read_file', 'list_files', 'search_text', 'write_file', 'edit_file', 'read_ticket'],
+      planner: [
+        'read_file',
+        'list_files',
+        'search_text',
+        'write_file',
+        'edit_file',
+        'read_ticket',
+        'ask_user',
+      ],
       writer: ['read_file', 'list_files', 'search_text', 'write_file', 'edit_file', 'run_command'],
       reviewer: ['read_file', 'list_files', 'search_text', 'run_command'],
       reader: ['read_file', 'list_files', 'search_text', 'read_ticket'],

@@ -23,7 +23,15 @@ export const JOBS: Record<JobId, JobDefinition> = {
  * any project tightening. A project can only remove names from these sets (see tightening.ts).
  */
 export const BASE_TOOLS: Record<JobId, readonly ToolName[]> = {
-  planner: ['read_file', 'list_files', 'search_text', 'write_file', 'edit_file', 'read_ticket'],
+  planner: [
+    'read_file',
+    'list_files',
+    'search_text',
+    'write_file',
+    'edit_file',
+    'read_ticket',
+    'ask_user',
+  ],
   writer: ['read_file', 'list_files', 'search_text', 'write_file', 'edit_file', 'run_command'],
   reviewer: ['read_file', 'list_files', 'search_text', 'run_command'],
   reader: ['read_file', 'list_files', 'search_text', 'read_ticket'],

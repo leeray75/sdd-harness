@@ -16,6 +16,7 @@ Status: in progress · Started: 2026-12-02
 - D50 (`p5-workspace-shell`): Workspace navigation and the sidebar model: four pages, no rail on the Workspace at 1024 px and wider, the overview's `history`, the view state in the renderer, and the global shortcuts.
 - D51 (`p5-chat-sessions`): Chat sessions: main owns them, one append-only JSON-lines file per session in app data, and the restored workspace view (`workspace.json`, which replaces D50's "nothing stored"). The push is `sessionsChanged`.
 - D52 (`p5-planner-chat`): Planner chat: the chat model before phase 8 (the dev spike config and the stored key in an unpackaged run; a packaged app has no model and shows the No providers banner), the chat run in main with streaming, Stop and the token count, the claim of one new feature folder through `beforeGate`, and the link line and the optional keys of the session file (amends D51).
+- D53 (`p5-chat-blocks`): Chat blocks: the planner's `ask_user` tool (the planner only; eight tools in the registry), its card with choices or a pick list, the answer as a session line that starts the next run, the steps of a reply, and the feature-started and spec-locked event lines; the renderer's receipt, event line, steps, question card and picker (amends D51 and D52: the session file's `steps`, `ask`, answer and event lines, version 1 unchanged).
 
 ## Decide during planning
 
@@ -71,6 +72,15 @@ Still open, for `p5-chat-sessions`: chat state management (main owns the session
   - **Real model not run.** The e2e uses a local fake server with the OpenAI format, so no reply from a real model has been seen through the app. A run against the dev spike's address is needed before this row is closed.
   - **Not compared by eye against `Main.dc.html`:** a built-app screenshot at 1440 by 900 shows the pill, the streamed text, the token line and Stop, but the full design comparison (the documents pane and the stage stepper are phase 6) is partial.
   - **Carried:** the claim is one new feature folder, and a second chat for the same slug is refused; the linked session shows as a feature row in In progress (`linkedSessionItem`).
+
+- From `p5-chat-blocks` (row 4, D53):
+  - **Status.** Built on the feature branch; the row's status and commit are filled in after the merge.
+  - **The build.** One spec revision, before any review: Design §4 now keeps the default rule-event target `-` for a refused `ask_user`, so no part of the question is logged (AC11 holds). The code already did that.
+  - **Tooling.** `tests/unit/chat-blocks-render.test.ts` imports `.tsx` components. The Node program has no JSX, so the file is excluded there (`tsconfig.node.json`) and included in the web program (`tsconfig.web.json`), which has JSX and DOM.
+  - **Checks run.** The full e2e run passed: 46 passed, 2 skipped (the macOS-only window tests). The chat-blocks spec passed all six scenarios on the fake server only.
+  - **Compared by eye, not pixel by pixel.** Scenario 1's 1440 by 900 screenshot against `Flow1Start.png`: the blue receipt and the step rows follow the design. The question card has no confirm button (kept, §7). The checked state of an answered card's radio was not checked by eye.
+  - **Not run:** a real model. The e2e uses the fake server with the `ask_user` fixtures, so no `ask_user` call from a real model has been seen through the app. A run against the dev spike's address is needed before the row is closed, as for row 3.
+  - **Carried to later rows:** the amber and green receipts (phase 6); the start screen and the ticket picker (rows 5 and 6); the planner's cards in the build loop are not built.
 
 ## Phase summary
 

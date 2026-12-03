@@ -1,0 +1,12 @@
+data: {"id":"chat-pick","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{"role":"assistant","content":"Which item do you mean?"},"finish_reason":null}]}
+
+data: {"id":"chat-pick","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_pick_1","type":"function","index":0,"function":{"name":"ask_user","arguments":""}}]},"finish_reason":null}]}
+
+data: {"id":"chat-pick","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"kind\": \"pick\", \"question\": \"Which item?\", \"options\": [\"Alpha\", \"Beta\", \"Gamma\"]}"}}]},"finish_reason":null}]}
+
+data: {"id":"chat-pick","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
+
+data: {"id":"chat-pick","object":"chat.completion.chunk","created":1,"model":"fake","choices":[],"usage":{"prompt_tokens":90,"total_tokens":130,"completion_tokens":40}}
+
+data: [DONE]
+

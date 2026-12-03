@@ -488,7 +488,7 @@ describe('environments (AC8, D41)', () => {
     const env = registry.environmentOf(added.project.id);
     expect(env).toBe(localEnvironment());
     expect(registry.environmentOf('no-such-project')).toBeNull();
-    expect(startLock).toHaveBeenCalledWith(env, projA, expect.any(Function));
+    expect(startLock).toHaveBeenCalledWith(env, projA, expect.any(Function), expect.any(String));
   });
 
   it('refuses a project whose environment cannot be made, through handlerFor, with no watcher', async () => {
@@ -541,7 +541,12 @@ describe('WSL projects through the registry (AC8, D42)', () => {
     expect(made).toEqual([WSL]);
     const env = registry.environmentOf(added.project.id);
     expect(env?.path).toBe(posix);
-    expect(startLock).toHaveBeenCalledWith(env, '/home/u/project', expect.any(Function));
+    expect(startLock).toHaveBeenCalledWith(
+      env,
+      '/home/u/project',
+      expect.any(Function),
+      expect.any(String),
+    );
   });
 
   it('refuses a WSL project off Windows with the fixed reason, and stores nothing', async () => {
@@ -634,7 +639,12 @@ describe('connections: unreachable projects, reconnect and the state (AC11, D43)
     if (!added.ok) return;
     expect(registry.stateOf(added.project.id)).toBe('connected');
     expect(registry.environmentOf(added.project.id)).not.toBeNull();
-    expect(startLock).toHaveBeenCalledWith(expect.anything(), '/srv/app', expect.any(Function));
+    expect(startLock).toHaveBeenCalledWith(
+      expect.anything(),
+      '/srv/app',
+      expect.any(Function),
+      expect.any(String),
+    );
   });
 
   it('an SSH add to a server that cannot be reached is refused with its reason, and stores nothing', async () => {
@@ -702,7 +712,12 @@ describe('connections: unreachable projects, reconnect and the state (AC11, D43)
     transport.script.connectFailure = undefined;
     expect(await registry.reconnect(id)).toEqual({ ok: true });
     expect(registry.stateOf(id)).toBe('connected');
-    expect(startLock).toHaveBeenCalledWith(expect.anything(), '/srv/app', expect.any(Function));
+    expect(startLock).toHaveBeenCalledWith(
+      expect.anything(),
+      '/srv/app',
+      expect.any(Function),
+      expect.any(String),
+    );
     expect(registry.environmentOf(id)).not.toBeNull();
   });
 
@@ -743,7 +758,12 @@ describe('connections: unreachable projects, reconnect and the state (AC11, D43)
     known = true;
     expect(await registry.reconnect(id)).toEqual({ ok: true });
     expect(registry.stateOf(id)).toBe('connected');
-    expect(startLock).toHaveBeenCalledWith(expect.anything(), '/srv/app', expect.any(Function));
+    expect(startLock).toHaveBeenCalledWith(
+      expect.anything(),
+      '/srv/app',
+      expect.any(Function),
+      expect.any(String),
+    );
 
     // An unreachable, never-made project is removable too.
     const removed = await registry.removeProject(id);
@@ -840,6 +860,7 @@ describe('connections: unreachable projects, reconnect and the state (AC11, D43)
       expect.anything(),
       '/home/u/project',
       expect.any(Function),
+      expect.any(String),
     );
   });
 });
@@ -877,7 +898,12 @@ describe('dev container projects through the registry (AC9, D44)', () => {
     expect(added.ok).toBe(true);
     if (!added.ok) return;
     expect(registry.stateOf(added.project.id)).toBe('connected');
-    expect(startLock).toHaveBeenCalledWith(expect.anything(), '/work', expect.any(Function));
+    expect(startLock).toHaveBeenCalledWith(
+      expect.anything(),
+      '/work',
+      expect.any(Function),
+      expect.any(String),
+    );
   });
 
   it('an add to a container that cannot be reached is refused with the store root reason, and stores nothing', async () => {
@@ -912,7 +938,12 @@ describe('dev container projects through the registry (AC9, D44)', () => {
     docker.script.startFails = false;
     expect(await registry.reconnect(id)).toEqual({ ok: true });
     expect(registry.stateOf(id)).toBe('connected');
-    expect(startLock).toHaveBeenCalledWith(expect.anything(), '/work', expect.any(Function));
+    expect(startLock).toHaveBeenCalledWith(
+      expect.anything(),
+      '/work',
+      expect.any(Function),
+      expect.any(String),
+    );
     expect(docker.containers[0]?.running).toBe(true);
   });
 

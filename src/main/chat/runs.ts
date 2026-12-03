@@ -1,24 +1,37 @@
-// The planner chat runs (p5-planner-chat, D52). A user message starts one planner run in the main process (D39). The
-// reply streams to the window by push, and is saved once when the run ends: answered, stopped, or failed with a fixed
-// text. Every tool call goes through the gate (D1, D4). In a chat-only session, the planner's first write of a planning
-// file in a new docs/specs/<slug>/ folder links the session to <slug> (the claim hook). Main owns the state; nothing here
-// reads a key, an address, a header or a raw body, and nothing logs message text.
+// The planner chat runs (p5-planner-chat, D52; p5-chat-blocks, D53). A user message starts one planner run in the main
+// process (D39). The reply streams to the window by push, and is saved once when the run ends: answered, stopped, or
+// failed with a fixed text. A run that ends with `ask_user` saves its reply with the question card (D53). Every tool
+// call goes through the gate (D1, D4) and is reported as a progress step. In a chat-only session, the planner's first
+// write of a planning file in a new docs/specs/<slug>/ folder links the session to <slug> (the claim hook), and the
+// session gets the feature-started event. Main owns the state; nothing here reads a key, an address, a header or a raw
+// body, and nothing logs message text.
 
 import type { Provider, Message } from '../../agent/provider/types';
+import { checkAskUserArgs, type AskUserArgs } from '../../shared/tools';
 import { classifyPath } from '../policy/path-areas';
 import {
   CHAT_RUN_REASONS,
   CHAT_RUN_TEXTS,
   CLAIM_REASON,
   errorTextOf,
+  stepTextOf,
   type ChatRunEvent,
   type RunState,
 } from '../../shared/chat-run';
-import { CHAT_REASONS, type ChatMessage, type ChatReplyStatus } from '../../shared/chat-sessions';
+import {
+  CHAT_REASONS,
+  answerPromptOf,
+  cardHistoryText,
+  isSessionId,
+  type AskCard,
+  type ChatItem,
+  type ChatReplyStatus,
+  type ChatStep,
+} from '../../shared/chat-sessions';
 import { isFeatureSlug } from '../../shared/spec-docs';
 import { createAppJobRunner, type AppJobRunnerOptions } from '../workflow/app-runner';
 import { approvalOf } from '../workflow/spec-lock';
-import type { BeforeGate, JobRunResult } from '../workflow/job-runner';
+import type { BeforeGate, JobRunResult, ToolCallStep } from '../workflow/job-runner';
 import type { Environment } from '../env/types';
 import { specStateOf, type LiveSpec, type SpecState } from '../policy/context';
 import type { RuleLogger } from '../policy/rule-event';
@@ -33,6 +46,9 @@ export interface ChatRunModel {
 
 /** The most messages of the session sent as history before the new one (D52). */
 const HISTORY_LIMIT = 50;
+
+/** The most progress steps of a reply saved as they are; the rest become one `+<n> more` step (D53). */
+const MAX_SAVED_STEPS = 30;
 
 /** The planning files a claim may create, in lower case as the gate classifies them. */
 const CLAIM_NAME_EXCLUDED = 'changes.md';
@@ -55,7 +71,7 @@ export interface ChatRunsOptions {
   logRule: RuleLogger;
   /** Receives each run event, for the window (`harness:chat-run`). */
   push(event: ChatRunEvent): void;
-  /** Makes a run id. */
+  /** Makes a run id, and a card id (D53). */
   ids: () => string;
   /** The clock. */
   now: () => number;
@@ -66,9 +82,16 @@ export type ChatRunStart = { ok: true } | { ok: false; reason: string };
 export interface ChatRuns {
   /** Starts the planner for the session's last message. Returns at once; the run goes on in the background. */
   start(project: string, session: string): ChatRunStart;
+  /**
+   * Answers the session's open card (D53) with an option's index, and starts the planner with the answer as its prompt.
+   * Refused, with no write, when there is no model, the session has a run, the project is unreachable or unknown, the
+   * card is not the open card (notOpen), or the choice is out of range (badChoice). Resolves refused when the answer
+   * line cannot be saved.
+   */
+  answer(project: string, session: string, card: string, choice: number): Promise<ChatRunStart>;
   /** Stops the session's run. Refuses with notRunning when there is none. */
   stop(project: string, session: string): ChatRunStart;
-  /** The session's live state: none, or the run id and the text so far. */
+  /** The session's live state: none, or the run id, the text so far and the steps so far. */
   state(project: string, session: string): RunState;
   /** True while the session has a run. */
   isRunning(project: string, session: string): boolean;
@@ -87,6 +110,8 @@ interface Run {
   controller: AbortController;
   /** The text streamed so far. */
   text: string;
+  /** The progress steps so far, one per tool call the gate decided on (D53). */
+  steps: ChatStep[];
   /** Stop was pressed. */
   stopped: boolean;
   /** The project went unreachable. */
@@ -99,11 +124,13 @@ interface Live {
   spec: SpecState;
 }
 
-/** The reply a run saves: its text, and its tokens or its status. */
+/** The reply a run saves: its text, and its tokens or its status, its steps and its card (D53). */
 interface Reply {
   text: string;
   tokens?: number;
   status?: ChatReplyStatus;
+  steps?: ChatStep[];
+  ask?: AskCard;
 }
 
 function refuse(reason: string): ChatRunStart {
@@ -116,10 +143,68 @@ function isMissing(error: unknown): boolean {
   return code === 'ENOENT' || code === 'ENOTDIR';
 }
 
-/** The history entry of one saved message: its text, and no tool turns (D52). */
-function historyOf(message: ChatMessage): Message {
-  if (message.role === 'user') return { role: 'user', text: message.text };
-  return { role: 'assistant', text: message.text, toolCalls: [] };
+/**
+ * The history of a session's items before the prompt, as the planner sees them (D52, D53). A replied card adds its
+ * history text to its reply. An answered card (a click, not a typed answer, which is a user message already) adds its
+ * answer prompt as a user message after the reply.
+ */
+function historyFrom(items: readonly ChatItem[]): Message[] {
+  const out: Message[] = [];
+  const asks = new Map<string, AskCard>();
+  for (const item of items) {
+    if (item.kind === 'message') {
+      const message = item.message;
+      if (message.role === 'user') {
+        out.push({ role: 'user', text: message.text });
+      } else {
+        const text =
+          message.ask === undefined ? message.text : cardHistoryText(message.text, message.ask);
+        out.push({ role: 'assistant', text, toolCalls: [] });
+      }
+      if (message.ask !== undefined) asks.set(message.ask.id, message.ask);
+    } else if (item.kind === 'answer' && 'choice' in item) {
+      const card = asks.get(item.card);
+      if (card !== undefined) out.push({ role: 'user', text: answerPromptOf(card, item.choice) });
+    }
+  }
+  return out;
+}
+
+/** The card of a session's items with this id, or undefined. */
+function askOf(items: readonly ChatItem[], id: string): AskCard | undefined {
+  for (const item of items) {
+    if (item.kind === 'message' && item.message.ask?.id === id) return item.message.ask;
+  }
+  return undefined;
+}
+
+/** The steps a reply saves: all of them up to 30, then `+<n> more` (D53). Nothing when there are none. */
+function savedStepsOf(steps: readonly ChatStep[]): ChatStep[] | undefined {
+  if (steps.length === 0) return undefined;
+  const kept = steps.slice(0, MAX_SAVED_STEPS).map((step) => ({ ...step }));
+  if (steps.length > MAX_SAVED_STEPS) {
+    kept.push({ text: `+${steps.length - MAX_SAVED_STEPS} more`, ok: true });
+  }
+  return kept;
+}
+
+/** The card a checked `ask_user` makes, with its id (D53). Each option keeps its detail when it has one. */
+function cardFrom(id: string, args: AskUserArgs): AskCard {
+  const card: AskCard = {
+    id,
+    kind: args.kind,
+    question: args.question,
+    options: args.options.map((label, at) => {
+      const detail = args.details?.[at];
+      return detail === undefined ? { label } : { label, detail };
+    }),
+  };
+  if (args.recommended !== undefined) card.recommended = args.recommended;
+  if (args.index !== undefined && args.total !== undefined) {
+    card.index = args.index;
+    card.total = args.total;
+  }
+  return card;
 }
 
 export function createChatRuns(options: ChatRunsOptions): ChatRuns {
@@ -159,7 +244,8 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
 
   /**
    * The claim (D52): a planner write of a planning file in a new folder links the session to that slug. Refused with
-   * CLAIM_REASON when a check fails; with CHAT_REASONS.save when the link write fails for another reason.
+   * CLAIM_REASON when a check fails; with CHAT_REASONS.save when the link write fails for another reason. A claim that
+   * links the session appends the feature-started event (D53) after the link line.
    */
   function claim(
     run: Run,
@@ -186,6 +272,11 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
         const held = store.findByFeature(run.project, slug) !== null;
         return { ok: false as const, reason: held ? CLAIM_REASON : CHAT_REASONS.save };
       }
+      const started = await store.event(run.project, run.session, {
+        event: 'feature-started',
+        feature: slug,
+      });
+      if (!started.ok) logRule.error('chat run: the feature-started event could not be saved');
       live.feature = slug;
       await refreshLive(env, root, live);
       return { ok: true as const };
@@ -208,8 +299,29 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
       return claim(run, env, root, live, area.feature, area.name);
     };
 
+  /** One progress step of a run: kept in memory and pushed to the window (D53). */
+  function recordStep(run: Run, call: ToolCallStep): void {
+    const step: ChatStep = {
+      text: stepTextOf(call.tool, call.path, call.allowed),
+      ok: call.allowed,
+    };
+    run.steps.push(step);
+    push({ session: run.session, run: run.id, kind: 'step', step: { ...step } });
+  }
+
+  /**
+   * The reply of a run that ended with a card (D53): the second check of the asked arguments, then the card with a new
+   * id. Arguments that fail the check give no card, and the run is saved as an answered reply.
+   */
+  function replyForAsk(streamed: string, asked: Record<string, unknown>): Reply | null {
+    const checked = checkAskUserArgs(asked);
+    const id = options.ids();
+    if (!checked.ok || !isSessionId(id)) return null;
+    return { text: streamed.trim() === '' ? '' : streamed, ask: cardFrom(id, checked.args) };
+  }
+
   /** Runs the planner for one message and returns the reply to save (D52, the run's step 3 and 4). */
-  async function answer(
+  async function replyFor(
     run: Run,
     prompt: string,
     history: Message[],
@@ -241,14 +353,20 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
         run.text += text;
         push({ session: run.session, run: run.id, kind: 'text', text });
       },
+      onToolCall: (call) => recordStep(run, call),
       signal: run.controller.signal,
     });
     if (result.ok) {
       const streamed = result.streamed.trim() !== '' ? result.streamed : result.text;
+      const total = result.usage.total;
+      const tokens = total === null ? undefined : total.inputTokens + total.outputTokens;
+      if (result.stopped === 'asked') {
+        // A reply that asks keeps its text, which may be empty, and its tokens (D53).
+        const asking = replyForAsk(streamed, result.asked);
+        if (asking !== null) return tokens === undefined ? asking : { ...asking, tokens };
+      }
       if (streamed.trim() === '') return { text: CHAT_RUN_TEXTS.emptyReply, status: 'error' };
-      if (result.usage.total === null) return { text: streamed };
-      const { inputTokens, outputTokens } = result.usage.total;
-      return { text: streamed, tokens: inputTokens + outputTokens };
+      return tokens === undefined ? { text: streamed } : { text: streamed, tokens };
     }
     if (run.unreachable) {
       return { text: CHAT_RUN_TEXTS.errors.unreachable, status: 'error' };
@@ -273,12 +391,17 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
       push({ session: run.session, run: run.id, kind: 'start' });
       let reply: Reply;
       try {
-        reply = await answer(run, prompt, history, feature);
+        reply = await replyFor(run, prompt, history, feature);
       } catch {
         logRule.error('chat run: unknown');
         reply = { text: errorTextOf('unknown'), status: 'error' };
       }
-      const saved = await store.appendAssistant(run.project, run.session, reply);
+      const steps = savedStepsOf(run.steps);
+      const saved = await store.appendAssistant(
+        run.project,
+        run.session,
+        steps === undefined ? reply : { ...reply, steps },
+      );
       if (!saved.ok) {
         logRule.error('chat run: the reply could not be saved');
       }
@@ -288,27 +411,67 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
     }
   }
 
+  /** A new run for a session: its id, its controller and its empty text and steps. */
+  function newRun(project: string, session: string): Run {
+    return {
+      id: options.ids(),
+      project,
+      session,
+      controller: new AbortController(),
+      text: '',
+      steps: [],
+      stopped: false,
+      unreachable: false,
+    };
+  }
+
   return {
     start(project, session) {
       if (model === null) return refuse(CHAT_RUN_REASONS.noModel);
       if (runs.has(session)) return refuse(CHAT_RUN_REASONS.running);
       const view = store.read(project, session);
       if (!('summary' in view)) return refuse(view.reason);
-      const messages = view.messages;
-      const last = messages[messages.length - 1];
-      if (last === undefined || last.role !== 'user') return refuse(CHAT_REASONS.request);
-      const history = messages.slice(0, -1).slice(-HISTORY_LIMIT).map(historyOf);
-      const run: Run = {
-        id: options.ids(),
-        project,
-        session,
-        controller: new AbortController(),
-        text: '',
-        stopped: false,
-        unreachable: false,
-      };
+      const items = view.items;
+      let at = items.length - 1;
+      while (at >= 0 && items[at]?.kind !== 'message') at--;
+      const last = items[at];
+      if (last === undefined || last.kind !== 'message' || last.message.role !== 'user') {
+        return refuse(CHAT_REASONS.request);
+      }
+      const history = historyFrom(items.slice(0, at)).slice(-HISTORY_LIMIT);
+      const run = newRun(project, session);
       runs.set(session, run);
-      void execute(run, last.text, history, view.summary.feature);
+      void execute(run, last.message.text, history, view.summary.feature);
+      return { ok: true };
+    },
+
+    async answer(project, session, card, choice) {
+      if (model === null) return refuse(CHAT_RUN_REASONS.noModel);
+      if (runs.has(session)) return refuse(CHAT_RUN_REASONS.running);
+      if (options.environmentOf(project) === null || options.rootOf(project) === null) {
+        return refuse(CHAT_REASONS.unreachable);
+      }
+      const view = store.read(project, session);
+      if (!('summary' in view)) return refuse(view.reason);
+      if (view.openCard === null || view.openCard !== card) return refuse(CHAT_RUN_REASONS.notOpen);
+      const ask = askOf(view.items, card);
+      if (ask === undefined) return refuse(CHAT_RUN_REASONS.notOpen);
+      if (!Number.isSafeInteger(choice) || choice < 0 || choice >= ask.options.length) {
+        return refuse(CHAT_RUN_REASONS.badChoice);
+      }
+      // The history is built before the answer is saved, so the answer is the run's prompt and not a second copy.
+      const history = historyFrom(view.items).slice(-HISTORY_LIMIT);
+      const run = newRun(project, session);
+      // The run is registered before the write, so a second answer cannot start while this one saves.
+      runs.set(session, run);
+      const saved = await store
+        .answer(project, session, { card, choice })
+        .catch(() => ({ ok: false as const, reason: CHAT_REASONS.save }));
+      if (!saved.ok) {
+        runs.delete(session);
+        return refuse(saved.reason);
+      }
+      void execute(run, answerPromptOf(ask, choice), history, view.summary.feature);
       return { ok: true };
     },
 
@@ -323,7 +486,12 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
     state(project, session) {
       const run = runs.get(session);
       if (run === undefined || run.project !== project) return { running: false };
-      return { running: true, run: run.id, text: run.text };
+      return {
+        running: true,
+        run: run.id,
+        text: run.text,
+        steps: run.steps.map((step) => ({ ...step })),
+      };
     },
 
     isRunning(project, session) {
