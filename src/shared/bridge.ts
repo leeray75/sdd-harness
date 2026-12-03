@@ -12,6 +12,13 @@ import type {
   DockerRequest,
   WhereInfo,
 } from './add-project';
+import type {
+  SendRequest,
+  SendResult,
+  SessionSummary,
+  SessionView,
+  WorkspaceView,
+} from './chat-sessions';
 import type { HumanActionResult, HumanRequest } from './human-actions';
 import type {
   ProjectActionRequest,
@@ -53,12 +60,18 @@ export const IPC_CHANNELS = {
   sshServerTrust: 'harness:ssh-server-trust',
   sshServerRemove: 'harness:ssh-server-remove',
   sshKeyBrowse: 'harness:ssh-key-browse',
+  sessionsList: 'harness:sessions-list',
+  sessionsRead: 'harness:sessions-read',
+  sessionsSend: 'harness:sessions-send',
+  workspaceGetView: 'harness:workspace-get-view',
+  workspaceSetView: 'harness:workspace-set-view',
 } as const;
 
 /** Event channel names. Main sends these to the renderer; each one must also be sent from src/main. */
 export const EVENT_CHANNELS = {
   windowMaximizedChanged: 'harness:window-maximized-changed',
   projectsChanged: 'harness:projects-changed',
+  sessionsChanged: 'harness:sessions-changed',
 } as const;
 
 /** The operating system the renderer runs on. Anything else is reported as 'win32'. */
@@ -129,5 +142,23 @@ export interface HarnessBridge {
     remove(request: ServerIdRequest): Promise<RemoveServerResult>;
     /** The key file dialog, at the user's `.ssh` folder. */
     browseKey(request: KeyBrowseRequest): Promise<KeyBrowseResult>;
+  };
+  /**
+   * The chat sessions (p5-chat-sessions, D51). Main checks the sender and the request of each call; a send is not a
+   * human-only action. Main tells the window of each change by the sessionsChanged event; nothing polls.
+   */
+  sessions: {
+    /** The project's sessions, newest first. Rejects for a project that is not known. */
+    list(project: string): Promise<SessionSummary[]>;
+    /** One session's messages, or the refusal. */
+    read(project: string, session: string): Promise<SessionView | { ok: false; reason: string }>;
+    /** Appends a user message. A refusal names its fixed reason, and nothing is written. */
+    send(request: SendRequest): Promise<SendResult>;
+    /** The saved Workspace view (the project and the selection). */
+    getView(): Promise<WorkspaceView>;
+    /** Saves the Workspace view. */
+    setView(view: WorkspaceView): Promise<{ ok: true } | { ok: false; reason: string }>;
+    /** Calls `cb` (with no argument) when a session changed. Returns a function that removes this listener. */
+    onChanged(cb: () => void): () => void;
   };
 }

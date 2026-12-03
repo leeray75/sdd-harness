@@ -41,12 +41,12 @@ The Workspace frame and a real chat: sidebar, feature header, streaming messages
 
 A starting point. Claude adjusts it in step 2 and you confirm.
 
-| #   | Feature               | Delivers                                                          |
-| --- | --------------------- | ----------------------------------------------------------------- |
-| 1   | `p5-workspace-shell`  | Layout, navigation, sidebar                                       |
-| 2   | `p5-chat-core`        | Messages, streaming, message box, session persistence and restore |
-| 3   | `p5-chat-blocks`      | Receipts, events, progress steps, question cards, pickers         |
-| 4   | `p5-new-feature-flow` | Start screen, ticket picker, idea and import paths into planning  |
+| #   | Feature               | Delivers                                                                                                     |
+| --- | --------------------- | ------------------------------------------------------------------------------------------------------------ |
+| 1   | `p5-workspace-shell`  | Layout, navigation, sidebar                                                                                  |
+| 2   | `p5-chat-sessions`    | Messages, message box, session persistence and restore (streaming comes with the planner, `p5-planner-chat`) |
+| 3   | `p5-chat-blocks`      | Receipts, events, progress steps, question cards, pickers                                                    |
+| 4   | `p5-new-feature-flow` | Start screen, ticket picker, idea and import paths into planning                                             |
 
 ## Definition of done
 

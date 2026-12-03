@@ -1,0 +1,319 @@
+import { describe, expect, it } from 'vitest';
+import {
+  CHAT_REASONS,
+  MAX_MESSAGE_CHARS,
+  MAX_TITLE_CHARS,
+  dayText,
+  parseHeaderLine,
+  parseListRequest,
+  parseMessageLine,
+  parseReadRequest,
+  parseSendRequest,
+  parseWorkspaceFile,
+  parseWorkspaceView,
+  separatorText,
+  sessionItem,
+  timeText,
+  titleOf,
+  type SessionSummary,
+} from '../../src/shared/chat-sessions';
+
+// The chat sessions' shared contract (p5-chat-sessions, D51, Design §3 and §7): every parser, the title, the date
+// texts and the sidebar item of a chat-only session.
+
+const PROJECT = '0b8f7a3e-2c4d-4e5f-8a9b-1c2d3e4f5a6b';
+const SESSION = '5f1e2d3c-4b5a-4968-8777-665544332211';
+const MESSAGE = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d';
+
+function expectRefused(result: { ok: boolean; reason?: string }, reason: string) {
+  expect(result.ok).toBe(false);
+  expect(result.reason).toBe(reason);
+}
+
+describe('parseListRequest', () => {
+  it('accepts exactly a project id, a UUID or dev', () => {
+    expect(parseListRequest({ project: PROJECT })).toEqual({
+      ok: true,
+      value: { project: PROJECT },
+    });
+    expect(parseListRequest({ project: 'dev' })).toEqual({ ok: true, value: { project: 'dev' } });
+  });
+
+  it('refuses extra keys, missing keys, wrong types and an upper-case UUID', () => {
+    expectRefused(parseListRequest({ project: PROJECT, extra: 1 }), CHAT_REASONS.request);
+    expectRefused(parseListRequest({}), CHAT_REASONS.request);
+    expectRefused(parseListRequest({ project: 7 }), CHAT_REASONS.request);
+    expectRefused(parseListRequest({ project: PROJECT.toUpperCase() }), CHAT_REASONS.request);
+    expectRefused(parseListRequest(['dev']), CHAT_REASONS.request);
+    expectRefused(parseListRequest(null), CHAT_REASONS.request);
+  });
+});
+
+describe('parseReadRequest', () => {
+  it('accepts a project and a session UUID', () => {
+    expect(parseReadRequest({ project: 'dev', session: SESSION })).toEqual({
+      ok: true,
+      value: { project: 'dev', session: SESSION },
+    });
+  });
+
+  it('refuses a bad session UUID, a bad project and extra keys', () => {
+    expectRefused(
+      parseReadRequest({ project: 'dev', session: 'not-a-uuid' }),
+      CHAT_REASONS.request,
+    );
+    expectRefused(parseReadRequest({ project: 'Dev', session: SESSION }), CHAT_REASONS.request);
+    expectRefused(
+      parseReadRequest({ project: 'dev', session: SESSION, feature: 'x' }),
+      CHAT_REASONS.request,
+    );
+    expectRefused(parseReadRequest({ project: 'dev' }), CHAT_REASONS.request);
+  });
+});
+
+describe('parseSendRequest', () => {
+  it('accepts each target kind and trims the text', () => {
+    const session = parseSendRequest({
+      project: PROJECT,
+      target: { kind: 'session', session: SESSION },
+      text: '  hello  ',
+    });
+    expect(session).toEqual({
+      ok: true,
+      value: { project: PROJECT, target: { kind: 'session', session: SESSION }, text: 'hello' },
+    });
+    expect(
+      parseSendRequest({ project: 'dev', target: { kind: 'feature', feature: 'p5-x' }, text: 'a' }),
+    ).toEqual({
+      ok: true,
+      value: { project: 'dev', target: { kind: 'feature', feature: 'p5-x' }, text: 'a' },
+    });
+    expect(parseSendRequest({ project: 'dev', target: { kind: 'new' }, text: 'a' })).toEqual({
+      ok: true,
+      value: { project: 'dev', target: { kind: 'new' }, text: 'a' },
+    });
+  });
+
+  it('refuses an empty or blank message with the empty reason', () => {
+    expectRefused(
+      parseSendRequest({ project: 'dev', target: { kind: 'new' }, text: '   ' }),
+      CHAT_REASONS.empty,
+    );
+  });
+
+  it('refuses a message over 16,000 characters with the too-long reason, and accepts exactly 16,000', () => {
+    const exact = 'a'.repeat(MAX_MESSAGE_CHARS);
+    expect(parseSendRequest({ project: 'dev', target: { kind: 'new' }, text: exact }).ok).toBe(
+      true,
+    );
+    expectRefused(
+      parseSendRequest({ project: 'dev', target: { kind: 'new' }, text: `${exact}a` }),
+      CHAT_REASONS.tooLong,
+    );
+  });
+
+  it('refuses a bad slug, dev as a feature slug, a bad session id and extra keys in a target', () => {
+    expectRefused(
+      parseSendRequest({
+        project: 'dev',
+        target: { kind: 'feature', feature: 'Bad Slug' },
+        text: 'a',
+      }),
+      CHAT_REASONS.request,
+    );
+    expectRefused(
+      parseSendRequest({ project: 'dev', target: { kind: 'session', session: 'dev' }, text: 'a' }),
+      CHAT_REASONS.request,
+    );
+    expectRefused(
+      parseSendRequest({ project: PROJECT, target: { kind: 'session', session: 'x' }, text: 'a' }),
+      CHAT_REASONS.request,
+    );
+    expectRefused(
+      parseSendRequest({ project: 'dev', target: { kind: 'new', feature: 'p5-x' }, text: 'a' }),
+      CHAT_REASONS.request,
+    );
+    expectRefused(
+      parseSendRequest({ project: 'dev', target: { kind: 'other' }, text: 'a' }),
+      CHAT_REASONS.request,
+    );
+  });
+
+  it('refuses extra or missing top-level keys and a non-string text', () => {
+    expectRefused(
+      parseSendRequest({ project: 'dev', target: { kind: 'new' }, text: 'a', extra: true }),
+      CHAT_REASONS.request,
+    );
+    expectRefused(
+      parseSendRequest({ project: 'dev', target: { kind: 'new' } }),
+      CHAT_REASONS.request,
+    );
+    expectRefused(
+      parseSendRequest({ project: 'dev', target: { kind: 'new' }, text: 5 }),
+      CHAT_REASONS.request,
+    );
+  });
+});
+
+describe('parseWorkspaceView and parseWorkspaceFile', () => {
+  it('accepts each selection kind and a null project', () => {
+    expect(parseWorkspaceView({ project: null, selection: null }).ok).toBe(true);
+    expect(
+      parseWorkspaceView({ project: 'dev', selection: { kind: 'feature', feature: 'p5-x' } }).ok,
+    ).toBe(true);
+    expect(
+      parseWorkspaceView({ project: PROJECT, selection: { kind: 'session', session: SESSION } }).ok,
+    ).toBe(true);
+    expect(parseWorkspaceView({ project: PROJECT, selection: { kind: 'new' } }).ok).toBe(true);
+  });
+
+  it('refuses extra keys inside a selection and a bad kind', () => {
+    expectRefused(
+      parseWorkspaceView({ project: 'dev', selection: { kind: 'new', feature: 'p5-x' } }),
+      CHAT_REASONS.request,
+    );
+    expectRefused(
+      parseWorkspaceView({ project: 'dev', selection: { kind: 'other' } }),
+      CHAT_REASONS.request,
+    );
+    expectRefused(parseWorkspaceView({ project: 'dev' }), CHAT_REASONS.request);
+  });
+
+  it('reads the file with v 1 and refuses another version or extra keys', () => {
+    expect(parseWorkspaceFile({ v: 1, project: 'dev', selection: { kind: 'new' } }).ok).toBe(true);
+    expectRefused(
+      parseWorkspaceFile({ v: 2, project: 'dev', selection: null }),
+      CHAT_REASONS.request,
+    );
+    expectRefused(
+      parseWorkspaceFile({ v: 1, project: 'dev', selection: null, extra: 1 }),
+      CHAT_REASONS.request,
+    );
+  });
+});
+
+describe('parseHeaderLine', () => {
+  const header = {
+    v: 1,
+    kind: 'session',
+    id: SESSION,
+    project: PROJECT,
+    feature: null,
+    title: 'Build a timer',
+    created: 1790000000000,
+  };
+
+  it('accepts a chat-only header and a feature header', () => {
+    expect(parseHeaderLine(header).ok).toBe(true);
+    expect(parseHeaderLine({ ...header, feature: 'p5-timer' }).ok).toBe(true);
+  });
+
+  it('refuses version 2, a wrong kind, a bad id or slug, a long title and extra keys', () => {
+    expectRefused(parseHeaderLine({ ...header, v: 2 }), CHAT_REASONS.request);
+    expectRefused(parseHeaderLine({ ...header, kind: 'message' }), CHAT_REASONS.request);
+    expectRefused(parseHeaderLine({ ...header, id: 'nope' }), CHAT_REASONS.request);
+    expectRefused(parseHeaderLine({ ...header, feature: 'Bad' }), CHAT_REASONS.request);
+    expectRefused(parseHeaderLine({ ...header, project: 'x' }), CHAT_REASONS.request);
+    expectRefused(
+      parseHeaderLine({ ...header, title: 'x'.repeat(MAX_TITLE_CHARS + 1) }),
+      CHAT_REASONS.request,
+    );
+    expectRefused(parseHeaderLine({ ...header, created: -1 }), CHAT_REASONS.request);
+    expectRefused(parseHeaderLine({ ...header, extra: 1 }), CHAT_REASONS.request);
+  });
+});
+
+describe('parseMessageLine', () => {
+  const message = {
+    kind: 'message',
+    id: MESSAGE,
+    role: 'user',
+    text: 'hello',
+    at: 1790000000000,
+  };
+
+  it('accepts a user or an assistant message', () => {
+    expect(parseMessageLine(message)).toEqual({
+      ok: true,
+      value: { id: MESSAGE, role: 'user', text: 'hello', at: 1790000000000 },
+    });
+    expect(parseMessageLine({ ...message, role: 'assistant' }).ok).toBe(true);
+  });
+
+  it('refuses a bad role, an empty or over-long text, a bad id and extra keys', () => {
+    expectRefused(parseMessageLine({ ...message, role: 'system' }), CHAT_REASONS.request);
+    expectRefused(parseMessageLine({ ...message, text: '  ' }), CHAT_REASONS.request);
+    expectRefused(
+      parseMessageLine({ ...message, text: 'a'.repeat(MAX_MESSAGE_CHARS + 1) }),
+      CHAT_REASONS.request,
+    );
+    expectRefused(parseMessageLine({ ...message, id: 'x' }), CHAT_REASONS.request);
+    expectRefused(parseMessageLine({ ...message, at: '1' }), CHAT_REASONS.request);
+    expectRefused(parseMessageLine({ ...message, extra: 1 }), CHAT_REASONS.request);
+    expectRefused(parseMessageLine({ ...message, kind: 'header' }), CHAT_REASONS.request);
+  });
+});
+
+describe('titleOf', () => {
+  it('takes the first line of the trimmed text with whitespace collapsed', () => {
+    expect(titleOf('  Build   a\ttimer  \nsecond line')).toBe('Build a timer');
+    expect(titleOf('one\r\ntwo')).toBe('one');
+  });
+
+  it('cuts a long title to 59 characters and adds an ellipsis', () => {
+    const title = titleOf('w'.repeat(100));
+    expect(Array.from(title)).toHaveLength(MAX_TITLE_CHARS);
+    expect(title.endsWith('…')).toBe(true);
+    expect(title.slice(0, 59)).toBe('w'.repeat(59));
+  });
+
+  it('keeps a title of exactly 60 characters whole', () => {
+    expect(titleOf('x'.repeat(MAX_TITLE_CHARS))).toBe('x'.repeat(MAX_TITLE_CHARS));
+  });
+});
+
+describe('dayText and separatorText around midnight', () => {
+  // Local dates: now is Wednesday 2 December 2026, 00:30.
+  const now = new Date(2026, 11, 2, 0, 30).getTime();
+
+  it('says Today, Yesterday, then the weekday and the date', () => {
+    expect(dayText(new Date(2026, 11, 2, 0, 1).getTime(), now)).toBe('Today');
+    expect(dayText(new Date(2026, 11, 1, 23, 59).getTime(), now)).toBe('Yesterday');
+    expect(dayText(new Date(2026, 10, 30, 23, 59).getTime(), now)).toBe('Mon, Nov 30');
+  });
+
+  it('counts the calendar date, not 24 hours', () => {
+    const lateYesterday = new Date(2026, 11, 1, 23, 59).getTime();
+    expect(dayText(lateYesterday, now)).toBe('Yesterday');
+    const earlyToday = new Date(2026, 11, 2, 0, 0).getTime();
+    expect(dayText(earlyToday, new Date(2026, 11, 2, 23, 59).getTime())).toBe('Today');
+  });
+
+  it('joins the day and the time with a middle dot', () => {
+    const at = new Date(2026, 11, 2, 9, 10).getTime();
+    expect(separatorText(at, now)).toBe(`Today · ${timeText(at)}`);
+    expect(timeText(at)).toMatch(/^9:10 (AM|PM)$/);
+  });
+});
+
+describe('sessionItem', () => {
+  it('makes a start item titled by the session, carrying its id', () => {
+    const summary: SessionSummary = {
+      id: SESSION,
+      project: 'dev',
+      feature: null,
+      title: 'Build a timer',
+      created: 1,
+      updated: 1,
+      count: 1,
+    };
+    expect(sessionItem(summary)).toEqual({
+      feature: 'Build a timer',
+      word: 'start',
+      tone: 'blue',
+      nextStep: 'Planning not started',
+      isNew: false,
+      session: SESSION,
+    });
+  });
+});

@@ -44,11 +44,12 @@ function mayTouchSystem(file: string): boolean {
     file.startsWith('src/main/env/') ||
     file.startsWith('src/main/git/') ||
     file === 'src/main/projects/store.ts' ||
-    file === 'src/main/secrets/store.ts'
+    file === 'src/main/secrets/store.ts' ||
+    file === 'src/main/sessions/store.ts'
   );
 }
 
-describe('only the environment and the two app-data stores touch the file system (AC2)', () => {
+describe('only the environment and the three app-data stores touch the file system (AC2)', () => {
   it('no file under src/main outside the allowed set imports node:fs, node:fs/promises or node:child_process', () => {
     const files = tsFiles('src/main');
     expect(files.length).toBeGreaterThan(40);
@@ -62,6 +63,7 @@ describe('only the environment and the two app-data stores touch the file system
     expect(textOf('src/main/env/local.ts')).toMatch(/from 'node:fs'/);
     expect(textOf('src/main/projects/store.ts')).toMatch(/from 'node:fs'/);
     expect(textOf('src/main/secrets/store.ts')).toMatch(/from 'node:fs'/);
+    expect(textOf('src/main/sessions/store.ts')).toMatch(/from 'node:fs'/);
   });
 });
 

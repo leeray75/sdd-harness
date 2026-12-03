@@ -16,6 +16,8 @@ export interface SidebarItem {
   nextStep: string;
   /** True only for the one unsaved New feature item. */
   isNew: boolean;
+  /** The chat session's id, for a chat-only session's item (p5-chat-sessions, D51); absent for a feature. */
+  session?: string;
 }
 
 /** One History item: the feature's name and the date text `shipped · <date>` shows. */

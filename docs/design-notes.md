@@ -224,6 +224,8 @@ Labels above fields (12px, `text/muted`). Inputs 38–40px, `bg/app` fill, `bord
 
 **Built so far (p5-workspace-shell, D50).** The sidebar of Flow0Empty is built with its own values: the switcher, New feature, search, In progress (each feature's word, tone and next step) and History (`shipped · <date>`), with Models & settings at the foot. The main column has the feature's name in its header, the read-only banner of an unreachable project, and an empty chat region for `p5-chat-sessions`. Below 1024 px the rail replaces the sidebar. The rail's four pages are enabled, and Builds and Models are placeholders until phases 7 and 8.
 
+**Built so far (p5-chat-sessions, D51).** The chat of `Main.dc.html` is built in the main column's chat region: the date separators, the user bubbles with `You · <time>`, the assistant cards with their avatar, `Claude · <time>` and Copy, the empty and skipped lines, and the message box with its disabled "+" and Send. The list is the centred 800 px column. An unreachable project's history shows, and its message box is disabled with the reason.
+
 ### Build run (page 2)
 
 - **Running.** A to-do style Tasks panel tops the side panel: a progress bar, done tasks checked and struck through, the current task in a highlighted card with a Now chip and who is working on it, then the tasks still to do. Paused or problem tasks turn amber; tasks a spec change would add appear dashed as "proposed". Below that: review rounds, agent cards with model and tool chips, issues table, files changed (checked against git), and an activity log filtered by All, Files, Tests and Rules. Rule lines are red and name what was blocked and why.
@@ -286,9 +288,22 @@ The sidebar was compared with `docs/design/screens/Flow0Empty.dc.html` and `docs
 
 - **The switcher's initial tile** uses `accent/selected` (`#22324D`) with `accent/soft-text`, not the design's `#1F3150`. The design's value is not a token, and a new token is not allowed in this subtask.
 - **The header has the feature's name only,** with no chips, stage stepper or Models button. They come in phase 6, with the documents pane and the Next bar.
-- **The main column's chat region is empty,** and there is no documents pane. Their content comes in `p5-chat-sessions` and phase 6.
+- **The main column's chat region is filled by `p5-chat-sessions`** (see below), and there is no documents pane yet. It comes in phase 6.
 - **No Chat-only History items and no Ctrl/Cmd+K action menu.** Both are later work (D50).
 - **The Workspace is not the page the app opens on.** Projects stays first, as the phase plan has it (D50).
+
+### Kept differences from the chat design (p5-chat-sessions, AC5)
+
+The chat was compared with `docs/design/screens/Main.dc.html` and `docs/design/png/Main.png` at 1440 by 900, in a screenshot of the built app. The differences that are kept, and why:
+
+- **No "writing…" pill, cost or Stop, and no streaming.** Nothing in this subtask writes an assistant message; the planner comes in `p5-planner-chat`.
+- **No receipts, event lines, progress steps, question cards or pickers.** Their blocks come in `p5-chat-blocks`, so an assistant card holds plain text only.
+- **No documents pane and no Next bar,** and the header has the feature's or session's name only, with no chips. They come in phase 6.
+- **The "+" is disabled,** with the title and the description "Attachments come later". Attachments are later work.
+- **The message box's placeholder is "Message Claude",** and the composer is a plain textarea that grows to about eight lines.
+- **Copy's labels** are `Copied` for 2 s, and `Couldn't copy` on a failure. The button is the ghost button of the design system, not the design's text button.
+- **The assistant avatar uses `accent/selected`,** and the card's text uses `text/primary`. The design's `#1F3150` and `#D5D9DF` are not tokens, and a new token is not allowed in this subtask (as with the sidebar's tile above).
+- **Times read as `9:10 AM`** in the local time zone, and the day reads `Today`, `Yesterday` or `Mon, Nov 30`.
 
 ## 8. Rules the app enforces (and the UI must show)
 
