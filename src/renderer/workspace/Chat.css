@@ -152,6 +152,42 @@
   align-self: flex-start;
 }
 
+/* The row under a saved reply: Copy, then its token count, Stopped, or nothing (D52). */
+.chat-msg__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.chat-msg__meta {
+  font-size: var(--size-meta);
+  color: var(--text-muted);
+}
+
+.chat-msg__meta--stopped {
+  color: var(--text-secondary);
+}
+
+/* A reply that failed: its text is the error text, in the error colour (D52). */
+.chat-msg__card--error {
+  border-color: var(--red-panel-border);
+  background: var(--red-panel);
+  color: var(--red-text);
+}
+
+/* The "writing…" pill of the reply being written (D52). */
+.chat-msg__pill {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 var(--space-8);
+  border-radius: var(--radius-pill);
+  background: var(--bg-chip);
+  color: var(--text-muted);
+  font-size: var(--size-meta);
+}
+
 /* The message box under the list. */
 .message-box {
   box-sizing: border-box;
@@ -238,6 +274,12 @@
   background: var(--accent-selected);
   color: var(--text-faint);
   cursor: not-allowed;
+}
+
+/* Send becomes Stop while a reply is written (D52): the same square, in the chip colour, so it reads as a control. */
+.message-box__send--stop {
+  background: var(--bg-chip);
+  color: var(--text-primary);
 }
 
 .message-box__attach:disabled {

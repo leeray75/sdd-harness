@@ -9,7 +9,14 @@
 
 import type { JobId } from '../shared/agent-protocol';
 import { JOB_PROMPTS, jobToolDefinitions } from './jobs';
-import type { Message, Provider, StreamEvent, ToolCall, Usage } from './provider/types';
+import {
+  ProviderError,
+  type Message,
+  type Provider,
+  type StreamEvent,
+  type ToolCall,
+  type Usage,
+} from './provider/types';
 
 /** Most model requests one run makes. Tool calls in the last allowed reply are not run. */
 export const MAX_TURNS = 4;
@@ -33,6 +40,11 @@ export interface LoopInput {
   maxTurns?: number;
   /** Earlier messages of the same job's conversation, sent before the prompt. Not changed. */
   history?: Message[];
+  /**
+   * Stops the run (D52). It is passed to provider.stream, and the loop checks it before each turn, after each
+   * streamed reply and after each tool call. Once it is set the run throws ProviderError('aborted').
+   */
+  signal?: AbortSignal;
 }
 
 export interface LoopUsage {
@@ -49,6 +61,8 @@ export interface LoopResult {
   turns: number;
   /** Text of the last reply. */
   text: string;
+  /** Every text chunk of the run, joined in order, across all turns (D52). */
+  streamed: string;
   usage: LoopUsage;
   /**
    * The run's full message list: the history, the prompt, the assistant turns and the tool
@@ -65,34 +79,52 @@ interface Reply {
 
 /** Streams one reply. Text goes to onText as it arrives; tool calls and usage are collected. */
 async function streamReply(input: LoopInput, messages: Message[]): Promise<Reply> {
-  const stream = input.provider.stream({
-    model: input.model,
-    system: JOB_PROMPTS[input.job].system,
-    messages: [...messages],
-    tools: jobToolDefinitions(input.job),
-  });
+  const stream = input.provider.stream(
+    {
+      model: input.model,
+      system: JOB_PROMPTS[input.job].system,
+      messages: [...messages],
+      tools: jobToolDefinitions(input.job),
+    },
+    input.signal,
+  );
   let text = '';
   const calls: ToolCall[] = [];
   let usage: Usage | null = null;
-  for await (const event of stream) {
-    switch (event.type) {
-      case 'text':
-        if (event.text !== '') {
-          text += event.text;
-          input.onText(event.text);
-        }
-        break;
-      case 'tool-call':
-        calls.push({ id: event.id, name: event.name, arguments: event.arguments });
-        break;
-      case 'usage':
-        usage = toUsage(event);
-        break;
-      case 'done':
-        break;
+  try {
+    for await (const event of stream) {
+      switch (event.type) {
+        case 'text':
+          if (event.text !== '') {
+            text += event.text;
+            input.onText(event.text);
+          }
+          break;
+        case 'tool-call':
+          calls.push({ id: event.id, name: event.name, arguments: event.arguments });
+          break;
+        case 'usage':
+          usage = toUsage(event);
+          break;
+        case 'done':
+          break;
+      }
     }
+  } catch (error) {
+    // A stream that fails after Stop is the stop, whatever the adapter threw (D52).
+    if (input.signal?.aborted) {
+      throw new ProviderError('aborted');
+    }
+    throw error;
   }
   return { text, calls, usage };
+}
+
+/** Throws ProviderError('aborted') once the run's signal is set (D52). */
+function throwIfAborted(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) {
+    throw new ProviderError('aborted');
+  }
 }
 
 /** Copies the counts of a usage event, leaving out the event type and absent cache counts. */
@@ -167,15 +199,19 @@ export async function runAgentLoop(input: LoopInput): Promise<LoopResult> {
   const perTurn: (Usage | null)[] = [];
   let total: Usage | null = null;
   let text = '';
+  let streamed = '';
   const usageOf = (): LoopUsage => ({ perTurn: [...perTurn], total });
   for (let turn = 1; turn <= cap; turn++) {
+    throwIfAborted(input.signal);
     const reply = await streamReply(input, messages);
+    throwIfAborted(input.signal);
     text = reply.text;
+    streamed += reply.text;
     perTurn.push(reply.usage);
     total = addUsage(total, reply.usage);
     if (reply.calls.length === 0) {
       messages.push({ role: 'assistant', text: reply.text, toolCalls: [] });
-      return { stopped: 'answered', turns: turn, text, usage: usageOf(), messages };
+      return { stopped: 'answered', turns: turn, text, streamed, usage: usageOf(), messages };
     }
     if (turn === cap) {
       break;
@@ -184,7 +220,8 @@ export async function runAgentLoop(input: LoopInput): Promise<LoopResult> {
     for (const call of reply.calls) {
       const content = await runCall(input.callTool, call);
       messages.push({ role: 'tool', toolCallId: call.id, content });
+      throwIfAborted(input.signal);
     }
   }
-  return { stopped: 'turn-limit', turns: cap, text, usage: usageOf(), messages };
+  return { stopped: 'turn-limit', turns: cap, text, streamed, usage: usageOf(), messages };
 }

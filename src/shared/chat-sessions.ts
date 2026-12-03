@@ -29,12 +29,19 @@ export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0
 
 export type ChatRole = 'user' | 'assistant';
 
+/** How a saved assistant reply ended, when it did not get an answer: stopped by the user, or failed (D52). */
+export type ChatReplyStatus = 'stopped' | 'error';
+
 export interface ChatMessage {
   id: string;
   role: ChatRole;
   text: string;
   /** Milliseconds since the epoch. */
   at: number;
+  /** Input plus output tokens of an answered assistant reply (D52). */
+  tokens?: number;
+  /** Set on an assistant reply that was stopped or failed; absent on an answered one (D52). */
+  status?: ChatReplyStatus;
 }
 
 export interface SessionSummary {
@@ -298,13 +305,27 @@ export function parseHeaderLine(value: unknown): ChatParse<HeaderLine> {
   };
 }
 
+/** True when the record's keys are the required ones, plus any of the optional ones and no others. */
+function hasKeysWithOptional(
+  record: Record<string, unknown>,
+  required: readonly string[],
+  optional: readonly string[],
+): boolean {
+  const own = Object.keys(record);
+  const allowed = (key: string) => required.includes(key) || optional.includes(key);
+  return required.every((key) => own.includes(key)) && own.every(allowed);
+}
+
 /**
- * A later line of a session file: `{"kind":"message","id","role","text","at"}`. The text is 1 to 16,000 characters
- * after trimming, and the role is `user` or `assistant`.
+ * A later line of a session file: `{"kind":"message","id","role","text","at"[,"tokens"][,"status"]}` (D52). The text is
+ * 1 to 16,000 characters after trimming, and the role is `user` or `assistant`. `tokens` (a non-negative safe integer)
+ * and `status` (`stopped` or `error`) are optional and are allowed only on an assistant line; a user line that carries
+ * either is refused.
  */
 export function parseMessageLine(value: unknown): ChatParse<ChatMessage> {
   const record = plainRecord(value);
-  if (record === null || !hasExactKeys(record, ['kind', 'id', 'role', 'text', 'at'])) {
+  const required = ['kind', 'id', 'role', 'text', 'at'];
+  if (record === null || !hasKeysWithOptional(record, required, ['tokens', 'status'])) {
     return refuse(CHAT_REASONS.request);
   }
   const role = record['role'];
@@ -317,10 +338,39 @@ export function parseMessageLine(value: unknown): ChatParse<ChatMessage> {
   if (!isTime(record['at'])) return refuse(CHAT_REASONS.request);
   const text = checkText(record['text']);
   if (!text.ok) return refuse(CHAT_REASONS.request);
-  return {
-    ok: true,
-    value: { id: record['id'], role, text: text.value, at: record['at'] },
-  };
+  const message: ChatMessage = { id: record['id'], role, text: text.value, at: record['at'] };
+  if ('tokens' in record || 'status' in record) {
+    if (role !== 'assistant') return refuse(CHAT_REASONS.request);
+  }
+  if ('tokens' in record) {
+    if (!isTime(record['tokens'])) return refuse(CHAT_REASONS.request);
+    message.tokens = record['tokens'];
+  }
+  if ('status' in record) {
+    const status = record['status'];
+    if (status !== 'stopped' && status !== 'error') return refuse(CHAT_REASONS.request);
+    message.status = status;
+  }
+  return { ok: true, value: message };
+}
+
+/** A link line of a session file: `{"kind":"link","feature","at"}` (D52). */
+export interface LinkLine {
+  feature: string;
+  /** Milliseconds since the epoch. */
+  at: number;
+}
+
+/** A link line: the kind is `link`, the feature passes isFeatureSlug, and `at` is a whole, non-negative time. */
+export function parseLinkLine(value: unknown): ChatParse<LinkLine> {
+  const record = plainRecord(value);
+  if (record === null || !hasExactKeys(record, ['kind', 'feature', 'at'])) {
+    return refuse(CHAT_REASONS.request);
+  }
+  if (record['kind'] !== 'link' || !isFeatureSlug(record['feature']) || !isTime(record['at'])) {
+    return refuse(CHAT_REASONS.request);
+  }
+  return { ok: true, value: { feature: record['feature'], at: record['at'] } };
 }
 
 /**
@@ -392,6 +442,22 @@ export function sessionItem(summary: SessionSummary): SidebarItem {
     word: 'start',
     tone: 'blue',
     nextStep: 'Planning not started',
+    isNew: false,
+    session: summary.id,
+  };
+}
+
+/**
+ * The feature row of a session linked to a feature (D52): titled by the feature, `start`, `Planning in progress`. It
+ * carries the session id, so the selection stays on the chat. A chat-only session has no row here (null).
+ */
+export function linkedSessionItem(summary: SessionSummary): SidebarItem | null {
+  if (summary.feature === null) return null;
+  return {
+    feature: summary.feature,
+    word: 'start',
+    tone: 'blue',
+    nextStep: 'Planning in progress',
     isNew: false,
     session: summary.id,
   };

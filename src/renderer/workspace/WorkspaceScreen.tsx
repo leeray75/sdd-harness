@@ -5,6 +5,7 @@ import type { Page } from '../shell/NavRail';
 import type { ProjectOverview, ProjectsOverview } from '../../shared/project-overview';
 import {
   CHAT_REASONS,
+  linkedSessionItem,
   sessionItem,
   type SendTarget,
   type SessionSummary,
@@ -18,7 +19,8 @@ import {
   READ_ONLY_TEXT,
   type SidebarItem,
 } from '../../shared/workspace-sidebar';
-import { ChatView } from './ChatView';
+import { CHAT_RUN_REASONS, type ChatRunEvent, type RunState } from '../../shared/chat-run';
+import { ChatView, type LiveReply } from './ChatView';
 import { MessageBox, type SendOutcome } from './MessageBox';
 import { Sidebar, type Selection } from './Sidebar';
 import './Workspace.css';
@@ -97,6 +99,46 @@ function shownSessionOf(selection: Selection, sessions: readonly SessionSummary[
   return sessionForFeature(sessions, selection.feature)?.id ?? null;
 }
 
+/** The replies being written, by session id: each one's run id, and the text streamed so far (D52). */
+type LiveRuns = Record<string, LiveReply & { run: string }>;
+
+/**
+ * Applies one run event (D52). A start resets its session's text; text is added when the run matches; an end clears it.
+ * Events of other sessions, and of a run that is not the live one, change nothing.
+ */
+function applyRunEvent(prev: LiveRuns, event: ChatRunEvent): LiveRuns {
+  if (event.kind === 'start') {
+    return { ...prev, [event.session]: { run: event.run, text: '', startedAt: Date.now() } };
+  }
+  const current = prev[event.session];
+  if (current === undefined || current.run !== event.run) return prev;
+  if (event.kind === 'end') {
+    const next = { ...prev };
+    delete next[event.session];
+    return next;
+  }
+  return { ...prev, [event.session]: { ...current, text: current.text + event.text } };
+}
+
+/**
+ * Brings one session's live reply in line with main's run state (D52), read on a change of the shown session and after
+ * a change in the sessions. A run's text already held is kept when it is longer than main's.
+ */
+function syncRunState(prev: LiveRuns, session: string, state: RunState): LiveRuns {
+  if (!state.running) {
+    if (prev[session] === undefined) return prev;
+    const next = { ...prev };
+    delete next[session];
+    return next;
+  }
+  const held = prev[session];
+  if (held !== undefined && held.run === state.run && held.text.length >= state.text.length) {
+    return prev;
+  }
+  const startedAt = held !== undefined && held.run === state.run ? held.startedAt : Date.now();
+  return { ...prev, [session]: { run: state.run, text: state.text, startedAt } };
+}
+
 /** The target a send names (D51): the chosen session, the feature, or a new chat. */
 function sendTargetOf(selection: Selection): SendTarget | null {
   if (selection === null) return null;
@@ -117,6 +159,8 @@ export type WorkspaceCommand =
 export interface WorkspaceScreenProps {
   /** Switches the page: All projects opens Projects, Models & settings opens Models. */
   onNavigate: (page: Page) => void;
+  /** True when no chat model is connected (D52): the message box is disabled with its reason. */
+  noModel: boolean;
   /** Opens the Add project wizard on the Projects page. */
   onAddProject: () => void;
   /** Reports the title bar's breadcrumb: the project's name and location, or `Workspace` with no project. */
@@ -130,6 +174,7 @@ export function WorkspaceScreen({
   onAddProject,
   onLocation,
   command,
+  noModel,
 }: WorkspaceScreenProps) {
   const [overview, setOverview] = useState<ProjectsOverview | null>(null);
   const [view, setView] = useState<ViewState>({ projectId: null, selection: null, newItem: false });
@@ -190,6 +235,16 @@ export function WorkspaceScreen({
 
   useEffect(() => window.harness.sessions.onChanged(() => setSessionsVersion((n) => n + 1)), []);
 
+  // The planner's reply stream (D52). It is kept per session, so a reply keeps streaming while another chat is shown.
+  const [runs, setRuns] = useState<LiveRuns>({});
+  useEffect(
+    () =>
+      window.harness.sessions.onRun((event) => {
+        setRuns((prev) => applyRunEvent(prev, event));
+      }),
+    [],
+  );
+
   // Derived state. A project change, or a feature that left both lists, clears the selection by construction.
   const projects = overview?.projects ?? [];
   const activeId = resolveProjectId(projects, view.projectId);
@@ -202,8 +257,22 @@ export function WorkspaceScreen({
     .map(sessionItem);
   const openItems: SidebarItem[] = project === null ? [] : inProgressItems(project);
   const history = project === null || overview === null ? [] : historyItems(project, overview.now);
+  // A session linked to a feature (D52) lists under its feature, until the overview has that feature itself.
+  const linkedItems: SidebarItem[] = projectSessions
+    .map(linkedSessionItem)
+    .filter(
+      (item): item is SidebarItem =>
+        item !== null &&
+        !openItems.some((open) => open.feature === item.feature) &&
+        !history.some((past) => past.feature === item.feature),
+    );
   const newItem = sameProject && view.newItem;
-  const inProgress = [...(newItem ? [NEW_FEATURE_ITEM] : []), ...chatItems, ...openItems];
+  const inProgress = [
+    ...(newItem ? [NEW_FEATURE_ITEM] : []),
+    ...chatItems,
+    ...linkedItems,
+    ...openItems,
+  ];
   let selection: Selection = sameProject ? view.selection : null;
   if (selection?.kind === 'new' && !newItem) selection = null;
   if (selection?.kind === 'feature') {
@@ -213,9 +282,10 @@ export function WorkspaceScreen({
       history.some((item) => item.feature === kept);
     if (!listed) selection = null;
   }
+  // A chat-only session or a session linked to a feature (D52) still resolves to its own selection.
   if (selection?.kind === 'session' && listReady) {
     const kept = selection.session;
-    if (!projectSessions.some((session) => session.id === kept && session.feature === null)) {
+    if (!projectSessions.some((session) => session.id === kept)) {
       selection = null;
     }
   }
@@ -224,6 +294,7 @@ export function WorkspaceScreen({
   const newFeatureEnabled = project !== null && !unreachable;
   const shownSession = shownSessionOf(selection, projectSessions);
   const shownView = shown !== null && shown.session === shownSession ? shown.view : null;
+  const liveReply = shownSession === null ? null : (runs[shownSession] ?? null);
 
   // The title bar follows the project (Design §2).
   const locationKey = project === null ? '' : `${project.name}\n${project.location}`;
@@ -259,6 +330,22 @@ export function WorkspaceScreen({
         if (viewGate.current.isLatest(request)) setShown({ session: shownSession, view: null });
       },
     );
+  }, [activeId, shownSession, sessionsVersion]);
+
+  // The shown session's run state is read on each change of the shown session, and when the sessions change, so a
+  // reload or a switch shows the reply that is being written (D52).
+  useEffect(() => {
+    if (activeId === null || shownSession === null) return;
+    let active = true;
+    window.harness.sessions.runState({ project: activeId, session: shownSession }).then(
+      (state) => {
+        if (active) setRuns((prev) => syncRunState(prev, shownSession, state));
+      },
+      () => undefined,
+    );
+    return () => {
+      active = false;
+    };
   }, [activeId, shownSession, sessionsVersion]);
 
   // The view is saved on each change of project or selection, once it is restored and its sessions are listed, so the
@@ -330,6 +417,15 @@ export function WorkspaceScreen({
     }
     setSessionsVersion((n) => n + 1);
     return { ok: true };
+  }
+
+  /** Stops the shown session's reply (D52). A refusal is returned to the box's alert line. */
+  async function stopReply(): Promise<SendOutcome> {
+    if (activeId === null || shownSession === null) {
+      return { ok: false, reason: CHAT_RUN_REASONS.notRunning };
+    }
+    const result = await window.harness.sessions.stop({ project: activeId, session: shownSession });
+    return result.ok ? { ok: true } : { ok: false, reason: result.reason };
   }
 
   /** Applies one command: the switcher opens, New feature is started, or a project and feature is opened. */
@@ -449,8 +545,15 @@ export function WorkspaceScreen({
                     skipped={shownView?.skipped ?? 0}
                     readOnly={unreachable}
                     sessionKey={shownSession}
+                    live={liveReply}
                   />
-                  <MessageBox readOnly={unreachable} onSend={sendMessage} />
+                  <MessageBox
+                    readOnly={unreachable}
+                    noModel={noModel}
+                    running={liveReply !== null}
+                    onSend={sendMessage}
+                    onStop={stopReply}
+                  />
                 </>
               )}
             </section>

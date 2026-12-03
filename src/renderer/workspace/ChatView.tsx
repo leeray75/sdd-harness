@@ -1,11 +1,19 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '../components/Button';
+import { tokensText } from '../../shared/chat-run';
 import { separatorText, timeText, type ChatMessage } from '../../shared/chat-sessions';
 import './Chat.css';
 
-// The chat list of the Workspace (p5-chat-sessions, D51, Design §6): date separators, user bubbles aligned right,
-// assistant cards with Copy, the empty and skipped lines, and a scroll to the latest message. It shows what main
-// read; it writes nothing.
+// The chat list of the Workspace (p5-chat-sessions, D51, Design §6; the live card, the token line and the stopped and
+// error replies are p5-planner-chat, D52): date separators, user bubbles aligned right, assistant cards with Copy, the
+// empty and skipped lines, a scroll to the latest message, and the reply that is being written. It shows what main read
+// and streamed; it writes nothing.
+
+/** The reply being written: the text streamed so far, and the time the run started (D52). */
+export interface LiveReply {
+  text: string;
+  startedAt: number;
+}
 
 export interface ChatViewProps {
   /** The messages of the shown session, oldest first. Empty for an empty or a new chat. */
@@ -16,6 +24,8 @@ export interface ChatViewProps {
   readOnly: boolean;
   /** The shown session's id, or null for an empty chat. A change of it scrolls the list to the latest message. */
   sessionKey: string | null;
+  /** The reply being written in the shown session, or null when none is. Outside the announced list (D52). */
+  live: LiveReply | null;
 }
 
 /** A local calendar day, as a key: two times on one day have the same key. */
@@ -84,6 +94,21 @@ function AssistantAvatar() {
   );
 }
 
+/**
+ * What a saved assistant reply shows beside Copy (D52): its token count when it was answered, `Stopped` when Stop ended
+ * it, and nothing for an error (its text is the error text in the card).
+ */
+function ReplyNote({ message }: { message: ChatMessage }): ReactNode {
+  if (message.status === 'stopped') {
+    return <span className="chat-msg__meta chat-msg__meta--stopped">Stopped</span>;
+  }
+  if (message.status === 'error') return null;
+  if (message.tokens !== undefined) {
+    return <span className="chat-msg__meta">{tokensText(message.tokens)}</span>;
+  }
+  return null;
+}
+
 function MessageRow({ message }: { message: ChatMessage }): ReactNode {
   const time = timeText(message.at);
   if (message.role === 'user') {
@@ -94,6 +119,7 @@ function MessageRow({ message }: { message: ChatMessage }): ReactNode {
       </li>
     );
   }
+  const errored = message.status === 'error';
   return (
     <li className="chat-msg chat-msg--assistant">
       <AssistantAvatar />
@@ -102,14 +128,38 @@ function MessageRow({ message }: { message: ChatMessage }): ReactNode {
           <span className="chat-msg__name">Claude</span>{' '}
           <span className="chat-msg__time">· {time}</span>
         </div>
-        <div className="chat-msg__card">{message.text}</div>
-        <CopyButton text={message.text} />
+        <div className={errored ? 'chat-msg__card chat-msg__card--error' : 'chat-msg__card'}>
+          {message.text}
+        </div>
+        <div className="chat-msg__foot">
+          <CopyButton text={message.text} />
+          <ReplyNote message={message} />
+        </div>
       </div>
     </li>
   );
 }
 
-export function ChatView({ messages, skipped, readOnly, sessionKey }: ChatViewProps) {
+/** The card of the reply being written: the streamed text so far, and the writing pill (D52). */
+function LiveCard({ live }: { live: LiveReply }) {
+  return (
+    <div className="chat-msg chat-msg--assistant chat-msg--live">
+      <AssistantAvatar />
+      <div className="chat-msg__body">
+        <div className="chat-msg__head">
+          <span className="chat-msg__name">Claude</span>{' '}
+          <span className="chat-msg__time">· {timeText(live.startedAt)}</span>{' '}
+          <span className="chat-msg__pill" aria-label="writing">
+            writing…
+          </span>
+        </div>
+        <div className="chat-msg__card">{live.text}</div>
+      </div>
+    </div>
+  );
+}
+
+export function ChatView({ messages, skipped, readOnly, sessionKey, live }: ChatViewProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   // The day texts (Today, Yesterday) are read against the time the chat was opened.
   const [now] = useState(() => Date.now());
@@ -118,13 +168,15 @@ export function ChatView({ messages, skipped, readOnly, sessionKey }: ChatViewPr
   // or the message box can grow after the messages arrive), so the latest message stays in view.
   const atBottom = useRef(true);
 
-  // The list scrolls to its latest message on open, on a change of session and after a message is added.
+  // The list scrolls to its latest message on open, on a change of session, after a message is added and as the
+  // reply being written grows.
+  const liveLength = live === null ? 0 : live.text.length;
   useEffect(() => {
     const el = scrollRef.current;
     if (el === null) return;
     el.scrollTop = el.scrollHeight;
     atBottom.current = true;
-  }, [sessionKey, messages.length]);
+  }, [sessionKey, messages.length, liveLength]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -170,7 +222,8 @@ export function ChatView({ messages, skipped, readOnly, sessionKey }: ChatViewPr
           <ol className="chat__list" aria-live="polite" aria-label="Messages">
             {rows}
           </ol>
-          {messages.length === 0 ? (
+          {live === null ? null : <LiveCard live={live} />}
+          {messages.length === 0 && live === null ? (
             <p className="chat__empty">
               {readOnly ? 'No messages yet.' : 'No messages yet. Describe what you want to build.'}
             </p>

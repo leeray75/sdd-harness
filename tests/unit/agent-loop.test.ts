@@ -7,6 +7,7 @@ import { JOB_PROMPTS, jobToolDefinitions } from '../../src/agent/jobs';
 import { addUsage, MAX_TURNS, runAgentLoop, type CallTool } from '../../src/agent/loop';
 import { createAnthropicProvider } from '../../src/agent/provider/anthropic';
 import { createOpenAIProvider } from '../../src/agent/provider/openai';
+import { ProviderError } from '../../src/agent/provider/types';
 import type {
   Message,
   Provider,
@@ -559,5 +560,124 @@ describe('runAgentLoop options: maxTurns, history and messages', () => {
       { role: 'user', text: 'Follow-up.' },
     ]);
     expect(second.messages).toHaveLength(first.messages.length + 2);
+  });
+});
+
+describe('runAgentLoop signal and streamed (D52)', () => {
+  it('joins the text of every turn into streamed, in order', async () => {
+    const { provider } = scriptedProvider([
+      [
+        { type: 'text', text: 'one ' },
+        { type: 'tool-call', id: 'c1', name: 'read_file', arguments: '{"path":"a"}' },
+        { type: 'done', stopReason: 'tool-use' },
+      ],
+      textReply('two'),
+    ]);
+    const chunks: string[] = [];
+    const result = await run(provider, noopTool, (text) => chunks.push(text));
+    expect(result.streamed).toBe('one two');
+    expect(chunks.join('')).toBe('one two');
+    expect(result.text).toBe('two');
+  });
+
+  it('passes the signal to provider.stream', async () => {
+    const seen: (AbortSignal | undefined)[] = [];
+    const provider: Provider = {
+      listModels() {
+        return Promise.resolve([]);
+      },
+      stream(_request, signal) {
+        seen.push(signal);
+        return (async function* () {
+          yield* textReply('hi');
+        })();
+      },
+    };
+    const controller = new AbortController();
+    await runAgentLoop({
+      provider,
+      model: MODEL,
+      job: 'reader',
+      prompt: PROMPT,
+      callTool: noopTool,
+      onText: () => undefined,
+      signal: controller.signal,
+    });
+    expect(seen[0]).toBe(controller.signal);
+  });
+
+  it('throws aborted before a turn when the signal is already set, and sends no request', async () => {
+    const { provider, requests } = scriptedProvider([textReply('never')]);
+    const controller = new AbortController();
+    controller.abort();
+    const run$ = runAgentLoop({
+      provider,
+      model: MODEL,
+      job: 'reader',
+      prompt: PROMPT,
+      callTool: noopTool,
+      onText: () => undefined,
+      signal: controller.signal,
+    });
+    await expect(run$).rejects.toMatchObject({ kind: 'aborted' });
+    await expect(run$).rejects.toBeInstanceOf(ProviderError);
+    expect(requests).toHaveLength(0);
+  });
+
+  it('throws aborted between tool calls, and runs no later call', async () => {
+    const { provider } = scriptedProvider([
+      [
+        { type: 'tool-call', id: 'c1', name: 'read_file', arguments: '{"path":"a"}' },
+        { type: 'tool-call', id: 'c2', name: 'read_file', arguments: '{"path":"b"}' },
+        { type: 'done', stopReason: 'tool-use' },
+      ],
+    ]);
+    const controller = new AbortController();
+    const calls: string[] = [];
+    const callTool: CallTool = async (_name, args) => {
+      calls.push(String(args['path']));
+      controller.abort();
+      return { ok: true, output: 'x' };
+    };
+    await expect(
+      runAgentLoop({
+        provider,
+        model: MODEL,
+        job: 'reader',
+        prompt: PROMPT,
+        callTool,
+        onText: () => undefined,
+        signal: controller.signal,
+      }),
+    ).rejects.toMatchObject({ kind: 'aborted' });
+    expect(calls).toEqual(['a']);
+  });
+
+  it('throws aborted when the stream ends after the signal was set, and does not answer', async () => {
+    const controller = new AbortController();
+    const provider: Provider = {
+      listModels() {
+        return Promise.resolve([]);
+      },
+      stream() {
+        return (async function* () {
+          yield { type: 'text', text: 'part' } as StreamEvent;
+          controller.abort();
+          yield { type: 'text', text: ' more' } as StreamEvent;
+          yield { type: 'done', stopReason: 'end' } as StreamEvent;
+        })();
+      },
+    };
+    await expect(
+      runAgentLoop({
+        provider,
+        model: MODEL,
+        job: 'reader',
+        prompt: PROMPT,
+        callTool: noopTool,
+        onText: () => undefined,
+        signal: controller.signal,
+      }),
+    ).rejects.toMatchObject({ kind: 'aborted' });
   });
 });

@@ -226,6 +226,15 @@ Labels above fields (12px, `text/muted`). Inputs 38–40px, `bg/app` fill, `bord
 
 **Built so far (p5-chat-sessions, D51).** The chat of `Main.dc.html` is built in the main column's chat region: the date separators, the user bubbles with `You · <time>`, the assistant cards with their avatar, `Claude · <time>` and Copy, the empty and skipped lines, and the message box with its disabled "+" and Send. The list is the centred 800 px column. An unreachable project's history shows, and its message box is disabled with the reason.
 
+**Built so far (p5-planner-chat, D52).** A reply streams into a live card with the `writing` pill beside the `Claude · <time>` header, outside the announced list, and the text fills in as it arrives. When the reply is saved, the card shows its token count as `<n> tokens` (`1 token`, or `1.2k tokens` from 1,000), with Copy. A reply that was stopped shows `Stopped` in place of the count and keeps its partial text; a failed reply shows a red error card with a fixed sentence and no count. While a reply is written, Send in the message box becomes a square Stop button. Without a connected model, the message box is disabled with its reason, and the No providers banner shows above the pages. Stop sits in the message box for now, and it stays there until the phase 6 Next bar and the documents pane arrive.
+
+### Kept differences from the planner chat design (p5-planner-chat, AC5 and AC6)
+
+- **No cost figure.** The design's `$` figure under the card is not built: the chat shows the token count only, because no price table or price source is in the app (D52 leaves a price out, and the spec's alternatives record why).
+- **Stop is in the message box,** not in the Next bar, until phase 6 moves the run controls there.
+- **The No providers banner is above the pages,** in the app shell, not on each screen's own header, so one banner covers every page while no model is connected.
+- **The banner and the error card use the amber and red tokens of §2,** with no new hex value.
+
 ### Build run (page 2)
 
 - **Running.** A to-do style Tasks panel tops the side panel: a progress bar, done tasks checked and struck through, the current task in a highlighted card with a Now chip and who is working on it, then the tasks still to do. Paused or problem tasks turn amber; tasks a spec change would add appear dashed as "proposed". Below that: review rounds, agent cards with model and tool chips, issues table, files changed (checked against git), and an activity log filtered by All, Files, Tests and Rules. Rule lines are red and name what was blocked and why.
@@ -328,6 +337,8 @@ The chat was compared with `docs/design/screens/Main.dc.html` and `docs/design/p
 | Agent blocked by a rule  | Red Rule line in the activity log; nothing shown in the chat unless the agent can't continue                    |
 | Environment unreachable  | Project card turns red with Reconnect; sessions open read-only                                                  |
 | Documents pane collapsed | Tab row only, statuses still visible; an amber tab still pulses once when it needs the user                     |
+
+**Built so far (p5-planner-chat, D52).** The No providers row is built as a banner (`src/renderer/shell/NoProvidersBanner.tsx`): a `role="status"` line in the amber tokens, with the sentence "No model is connected. The chat can't reply until one is." and an "Open models and agents" button that goes to the Models page. It shows above the pages while no model is connected, and it is read once at start. A packaged app shows it, because it has no model until phase 8.
 
 ## 10. Accessibility
 

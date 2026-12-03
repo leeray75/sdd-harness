@@ -8,6 +8,7 @@ import {
   type ElectronApplication,
   type Page,
 } from '@playwright/test';
+import { startFakeSseServer, type FakeSseServer } from '../support/fake-sse-server';
 
 // The chat sessions in the built app (p5-chat-sessions, D51). The store is seeded through HARNESS_USER_DATA (an
 // unpackaged-only override, a temp folder here): alpha, a reachable local project with a spec feature feat-a; and gone,
@@ -130,15 +131,33 @@ function seedSession(
   writeFileSync(join(folder, `${id}.jsonl`), `${lines.join('\n')}\n`, 'utf8');
 }
 
+// A local fake model server (D52): a send now runs the planner, so every launch has a chat model. It never leaves 127.0.0.1.
+let fakeModel: FakeSseServer | null = null;
+
+test.beforeAll(async () => {
+  fakeModel = await startFakeSseServer({ file: 'hello.sse' });
+});
+
+test.afterAll(async () => {
+  await fakeModel?.close();
+  fakeModel = null;
+});
+
 async function launchApp(userData: string): Promise<ElectronApplication> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
     // The developer's own values for these must not change the run.
     if (value === undefined || key === 'ELECTRON_RENDERER_URL') continue;
     if (key === 'HARNESS_SPIKE_ROOT' || key === 'HARNESS_USER_DATA') continue;
+    if (key.startsWith('HARNESS_SPIKE_')) continue;
     env[key] = value;
   }
   env['HARNESS_USER_DATA'] = userData;
+  if (fakeModel !== null) {
+    env['HARNESS_SPIKE_PRESET'] = 'vllm';
+    env['HARNESS_SPIKE_BASE_URL'] = fakeModel.url;
+    env['HARNESS_SPIKE_MODEL'] = 'fake';
+  }
   return electron.launch({ args: [root], cwd: root, env });
 }
 

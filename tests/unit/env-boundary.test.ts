@@ -59,6 +59,15 @@ describe('only the environment and the three app-data stores touch the file syst
     }
   });
 
+  it('the chat run folder is outside the allowed set and imports no system module (D52)', () => {
+    const files = tsFiles('src/main/chat');
+    expect(files.length).toBeGreaterThan(0);
+    for (const file of files) {
+      expect(mayTouchSystem(file), file).toBe(false);
+      expect(textOf(file), file).not.toMatch(SYSTEM_IMPORT);
+    }
+  });
+
   it('the allowed set still holds the local backend and the stores', () => {
     expect(textOf('src/main/env/local.ts')).toMatch(/from 'node:fs'/);
     expect(textOf('src/main/projects/store.ts')).toMatch(/from 'node:fs'/);

@@ -35,3 +35,23 @@
   overflow: auto;
   padding: var(--space-22) var(--space-28);
 }
+
+/* The "No providers" banner above every page (D52): the amber panel of a warning, laid out like the read-only banner. */
+.no-providers {
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-12);
+  margin: var(--space-12) var(--space-16) 0;
+  padding: var(--space-12) var(--space-16);
+  border: 1px solid var(--amber-panel-border);
+  border-radius: var(--radius-panel);
+  background: var(--amber-panel);
+  color: var(--amber-text);
+}
+
+.no-providers__text {
+  flex: 1 1 auto;
+  margin: 0;
+}

@@ -113,7 +113,7 @@ describe('renderLedger', () => {
     expect(text).toContain('current round: 2 of 3, in revision 1');
     expect(text).toContain('Writer: writer-model    Reviewer: reviewer-model');
     expect(text).toContain(`Turn caps: writer ${TURN_CAPS.writer}, reviewer ${TURN_CAPS.reviewer}`);
-    expect(TURN_CAPS).toEqual({ writer: 40, reviewer: 20 });
+    expect(TURN_CAPS).toEqual({ writer: 40, reviewer: 20, planner: 16 });
   });
 
   it('writes the sections in order, with the findings table and the decisions', () => {

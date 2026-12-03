@@ -168,7 +168,7 @@ describe('createInProcessJobRunner: history and results', () => {
   });
 
   it('uses the writer and reviewer turn caps by default (40 and 20)', async () => {
-    expect(TURN_CAPS).toEqual({ writer: 40, reviewer: 20 });
+    expect(TURN_CAPS).toEqual({ writer: 40, reviewer: 20, planner: 16 });
     const toolRunner = okTool();
     const writerTurns = Array.from({ length: 40 }, () => READ('a.txt'));
     const writerProvider = createScriptedProvider({ writer: writerTurns, reviewer: [] });
@@ -178,7 +178,7 @@ describe('createInProcessJobRunner: history and results', () => {
       history: [],
     });
     expect(writerProvider.requests).toHaveLength(40);
-    expect(writer).toEqual({
+    expect(writer).toMatchObject({
       ok: false,
       reason: 'the writer did not finish within its turn limit',
     });
@@ -191,7 +191,7 @@ describe('createInProcessJobRunner: history and results', () => {
       history: [],
     });
     expect(reviewerProvider.requests).toHaveLength(20);
-    expect(reviewer).toEqual({
+    expect(reviewer).toMatchObject({
       ok: false,
       reason: 'the reviewer did not finish within its turn limit',
     });
@@ -210,9 +210,11 @@ describe('createInProcessJobRunner: failures', () => {
       task: 'Implement.',
       history: [],
     });
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       ok: false,
       reason: 'the writer did not finish within its turn limit',
+      kind: 'turn-limit',
+      streamed: '',
     });
     expect(provider.requests).toHaveLength(2);
   });
@@ -226,7 +228,13 @@ describe('createInProcessJobRunner: failures', () => {
       },
     };
     const result = await runnerWith(failing)({ job: 'writer', task: 'Implement.', history: [] });
-    expect(result).toEqual({ ok: false, reason: error.message });
+    expect(result).toEqual({
+      ok: false,
+      reason: error.message,
+      kind: 'server',
+      streamed: '',
+      usage: null,
+    });
     expect(JSON.stringify(result)).not.toMatch(/sk-|key|authorization/i);
   });
 
@@ -359,5 +367,137 @@ describe('createInProcessJobRunner: rule events (AC6)', () => {
       history: [],
     });
     expect(result).toMatchObject({ ok: true, stopped: 'answered' });
+  });
+});
+
+describe('createInProcessJobRunner: planner, streaming, stop and the claim hook (D52)', () => {
+  const CLAIM =
+    'not allowed: this chat can start only a new feature folder that no other chat uses';
+
+  it('runs the planner job with its own prompt, and returns the streamed text', async () => {
+    const provider = createScriptedProvider({ planner: [{ text: 'Planning.' }] });
+    const chunks: string[] = [];
+    const result = await runnerWith(provider)({
+      job: 'planner',
+      task: 'Plan a login page.',
+      history: [],
+      onText: (text) => chunks.push(text),
+    });
+    expect(provider.requests[0]?.job).toBe('planner');
+    expect(chunks).toEqual(['Planning.']);
+    expect(result).toMatchObject({
+      ok: true,
+      text: 'Planning.',
+      streamed: 'Planning.',
+      stopped: 'answered',
+    });
+    expect(result.ok && result.usage).toEqual({ perTurn: [null], total: null });
+  });
+
+  it('keeps the planner turn cap at TURN_CAPS.planner (16)', () => {
+    expect(TURN_CAPS.planner).toBe(16);
+  });
+
+  it('stops within the run when the signal is set, returning kind aborted and the partial text', async () => {
+    const provider = createScriptedProvider({ planner: [{ text: 'partial ', hold: true }] });
+    const controller = new AbortController();
+    const chunks: string[] = [];
+    const pending = runnerWith(provider)({
+      job: 'planner',
+      task: 'Plan.',
+      history: [],
+      onText: (text) => chunks.push(text),
+      signal: controller.signal,
+    });
+    setTimeout(() => controller.abort(), 10);
+    const result = await pending;
+    expect(result).toMatchObject({ ok: false, kind: 'aborted', streamed: 'partial ', usage: null });
+    expect(chunks.join('')).toBe('partial ');
+  });
+
+  it('returns the provider error kind, with the text that arrived before it', async () => {
+    const provider = createScriptedProvider({
+      planner: [{ text: 'some ', error: 'rate-limit', status: 429 }],
+    });
+    const result = await runnerWith(provider)({ job: 'planner', task: 'Plan.', history: [] });
+    expect(result).toMatchObject({ ok: false, kind: 'rate-limit', streamed: 'some ', usage: null });
+  });
+
+  it('returns kind unknown for a failure that is not a provider error', async () => {
+    const provider = createScriptedProvider({ planner: [] });
+    const result = await runnerWith(provider)({ job: 'planner', task: 'Plan.', history: [] });
+    expect(result).toMatchObject({ ok: false, kind: 'unknown', streamed: '' });
+  });
+
+  it('returns kind turn-limit with the usage of the run when the last reply still asks for a tool', async () => {
+    const provider = createScriptedProvider({
+      writer: [{ ...READ('a.txt'), usage: { inputTokens: 3, outputTokens: 2 } }],
+    });
+    const result = await runnerWith(provider, { maxTurns: 1, toolRunner: okTool() })({
+      job: 'writer',
+      task: 'Implement.',
+      history: [],
+    });
+    expect(result).toMatchObject({ ok: false, kind: 'turn-limit', streamed: '' });
+    expect(result.ok === false && result.usage?.total).toEqual({ inputTokens: 3, outputTokens: 2 });
+  });
+
+  it('a beforeGate refusal goes back to the model, is logged, and the gate is not checked', async () => {
+    const provider = createScriptedProvider({
+      planner: [READ('notes.txt'), { text: 'Noted.' }],
+    });
+    const toolRunner = okTool();
+    const contextNow = vi.fn(() => approved);
+    const events: RuleEvent[] = [];
+    const beforeGate = vi.fn(async () => ({ ok: false as const, reason: CLAIM }));
+    const runner = createInProcessJobRunner({
+      env: localEnvironment(),
+      root: ROOT,
+      provider,
+      model: MODEL,
+      contextNow,
+      toolRunner,
+      onRuleEvent: (e) => events.push(e),
+      beforeGate,
+    });
+    const result = await runner({ job: 'planner', task: 'Plan.', history: [] });
+    expect(beforeGate).toHaveBeenCalledWith({
+      job: 'planner',
+      tool: 'read_file',
+      args: { path: 'notes.txt' },
+    });
+    expect(toolRunner).not.toHaveBeenCalled();
+    expect(contextNow).not.toHaveBeenCalled();
+    expect(provider.requests[1]?.messages.at(-1)).toEqual({
+      role: 'tool',
+      toolCallId: 'call_1',
+      content: `tool error: ${CLAIM}`,
+    });
+    expect(events).toEqual([
+      expect.objectContaining({
+        kind: 'rule',
+        decision: 'deny',
+        job: 'planner',
+        tool: 'read_file',
+        reason: CLAIM,
+      }),
+    ]);
+    expect(result).toMatchObject({ ok: true, stopped: 'answered' });
+  });
+
+  it('a beforeGate pass lets the gate decide, and the call runs when the gate allows it', async () => {
+    const provider = createScriptedProvider({ planner: [READ('notes.txt'), { text: 'Done.' }] });
+    const toolRunner = okTool();
+    const runner = createInProcessJobRunner({
+      env: localEnvironment(),
+      root: ROOT,
+      provider,
+      model: MODEL,
+      contextNow: () => approved,
+      toolRunner,
+      beforeGate: async () => ({ ok: true }),
+    });
+    await runner({ job: 'planner', task: 'Plan.', history: [] });
+    expect(toolRunner).toHaveBeenCalledTimes(1);
   });
 });

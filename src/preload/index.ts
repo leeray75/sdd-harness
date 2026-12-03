@@ -24,6 +24,7 @@ import type {
   SessionView,
   WorkspaceView,
 } from '../shared/chat-sessions';
+import type { ChatRunEvent, ModelState, RunState } from '../shared/chat-run';
 import type { HumanActionResult, HumanRequest } from '../shared/human-actions';
 import type {
   ProjectActionRequest,
@@ -115,6 +116,28 @@ const harness: HarnessBridge = {
       ipcRenderer.on(EVENT_CHANNELS.sessionsChanged, listener);
       return () => {
         ipcRenderer.removeListener(EVENT_CHANNELS.sessionsChanged, listener);
+      };
+    },
+    // The planner chat run (D52). Each call passes only its own fields; main checks the sender and the request.
+    modelState: () => ipcRenderer.invoke(IPC_CHANNELS.sessionsModelState) as Promise<ModelState>,
+    stop: (request: { project: string; session: string }) =>
+      ipcRenderer.invoke(IPC_CHANNELS.sessionsStop, {
+        project: request.project,
+        session: request.session,
+      }) as Promise<{ ok: true } | { ok: false; reason: string }>,
+    runState: (request: { project: string; session: string }) =>
+      ipcRenderer.invoke(IPC_CHANNELS.sessionsRunState, {
+        project: request.project,
+        session: request.session,
+      }) as Promise<RunState>,
+    onRun: (listener: (event: ChatRunEvent) => void) => {
+      // The listener gets only the event payload, so the IPC event object never reaches the renderer.
+      const wrapped = (_event: IpcRendererEvent, payload: ChatRunEvent) => {
+        listener(payload);
+      };
+      ipcRenderer.on(EVENT_CHANNELS.chatRun, wrapped);
+      return () => {
+        ipcRenderer.removeListener(EVENT_CHANNELS.chatRun, wrapped);
       };
     },
   },

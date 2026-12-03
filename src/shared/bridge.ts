@@ -12,6 +12,7 @@ import type {
   DockerRequest,
   WhereInfo,
 } from './add-project';
+import type { ChatRunEvent, ModelState, RunState } from './chat-run';
 import type {
   SendRequest,
   SendResult,
@@ -63,6 +64,9 @@ export const IPC_CHANNELS = {
   sessionsList: 'harness:sessions-list',
   sessionsRead: 'harness:sessions-read',
   sessionsSend: 'harness:sessions-send',
+  sessionsModelState: 'harness:sessions-model-state',
+  sessionsStop: 'harness:sessions-stop',
+  sessionsRunState: 'harness:sessions-run-state',
   workspaceGetView: 'harness:workspace-get-view',
   workspaceSetView: 'harness:workspace-set-view',
 } as const;
@@ -72,6 +76,7 @@ export const EVENT_CHANNELS = {
   windowMaximizedChanged: 'harness:window-maximized-changed',
   projectsChanged: 'harness:projects-changed',
   sessionsChanged: 'harness:sessions-changed',
+  chatRun: 'harness:chat-run',
 } as const;
 
 /** The operating system the renderer runs on. Anything else is reported as 'win32'. */
@@ -160,5 +165,16 @@ export interface HarnessBridge {
     setView(view: WorkspaceView): Promise<{ ok: true } | { ok: false; reason: string }>;
     /** Calls `cb` (with no argument) when a session changed. Returns a function that removes this listener. */
     onChanged(cb: () => void): () => void;
+    /** Whether a chat model is configured (D52). The banner and the send refusal read it. */
+    modelState(): Promise<ModelState>;
+    /** Stops the session's reply. A refusal names its fixed reason (D52). Not gesture-checked: not a human action. */
+    stop(request: {
+      project: string;
+      session: string;
+    }): Promise<{ ok: true } | { ok: false; reason: string }>;
+    /** The session's live reply state: none, or the run id and the text so far (D52). */
+    runState(request: { project: string; session: string }): Promise<RunState>;
+    /** Calls `listener` with each run event of the main window (D52). Returns a function that removes it. */
+    onRun(listener: (event: ChatRunEvent) => void): () => void;
   };
 }

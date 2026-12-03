@@ -719,6 +719,9 @@ describe('unreadable reports and provider failures (restate once)', () => {
     const runner: JobRunner = async () => ({
       ok: false,
       reason: 'the writer did not finish within its turn limit',
+      kind: 'turn-limit',
+      streamed: '',
+      usage: null,
     });
     const { controller } = await makeController({ writer: [], reviewer: [] }, { runner });
     expect(await controller.start()).toEqual({
@@ -753,7 +756,14 @@ describe('illegal calls and concurrency (AC6)', () => {
     });
     const runner: JobRunner = async () => {
       await gate;
-      return { ok: true, text: IMPL_OK, messages: [], stopped: 'answered' };
+      return {
+        ok: true,
+        text: IMPL_OK,
+        streamed: IMPL_OK,
+        messages: [],
+        usage: { perTurn: [], total: null },
+        stopped: 'answered',
+      };
     };
     const { controller } = await makeController({ writer: [], reviewer: [] }, { runner });
     const first = controller.start();

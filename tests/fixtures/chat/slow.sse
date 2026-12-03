@@ -1,0 +1,26 @@
+data: {"id":"chat-slow","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{"role":"assistant","content":"Word1 "},"finish_reason":null}]}
+
+data: {"id":"chat-slow","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{"content":"Word2 "},"finish_reason":null}]}
+
+data: {"id":"chat-slow","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{"content":"Word3 "},"finish_reason":null}]}
+
+data: {"id":"chat-slow","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{"content":"Word4 "},"finish_reason":null}]}
+
+data: {"id":"chat-slow","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{"content":"Word5 "},"finish_reason":null}]}
+
+data: {"id":"chat-slow","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{"content":"Word6 "},"finish_reason":null}]}
+
+data: {"id":"chat-slow","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{"content":"Word7 "},"finish_reason":null}]}
+
+data: {"id":"chat-slow","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{"content":"Word8 "},"finish_reason":null}]}
+
+data: {"id":"chat-slow","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{"content":"Word9 "},"finish_reason":null}]}
+
+data: {"id":"chat-slow","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{"content":"Word10 "},"finish_reason":null}]}
+
+data: {"id":"chat-slow","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: {"id":"chat-slow","object":"chat.completion.chunk","created":1,"model":"fake","choices":[],"usage":{"prompt_tokens":90,"total_tokens":120,"completion_tokens":30}}
+
+data: [DONE]
+

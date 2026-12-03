@@ -9,7 +9,7 @@
 import type { FindingRow, ImplementationReport, ReviewFinding } from './build-reports';
 
 /** The turn caps the job runner gives each job; the ledger header states them. */
-export const TURN_CAPS = { writer: 40, reviewer: 20 } as const;
+export const TURN_CAPS = { writer: 40, reviewer: 20, planner: 16 } as const;
 
 /** The ledger's `state:` word. */
 export type LedgerWord = 'running' | 'paused-for-revision' | 'done';

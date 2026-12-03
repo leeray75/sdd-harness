@@ -55,6 +55,11 @@ async function launch(gallery: boolean, userData?: string): Promise<ElectronAppl
   if (userData !== undefined) {
     env['HARNESS_USER_DATA'] = userData;
   }
+  // A model is set (D52) so the message box is enabled, as in a run with a model. Nothing is sent to this
+  // address unless a test sends. The no-model banner is covered by planner-chat.spec.ts.
+  env['HARNESS_SPIKE_PRESET'] = 'vllm';
+  env['HARNESS_SPIKE_BASE_URL'] = 'http://127.0.0.1:9';
+  env['HARNESS_SPIKE_MODEL'] = 'fake';
   return electron.launch({ args: [root], cwd: root, env });
 }
 
