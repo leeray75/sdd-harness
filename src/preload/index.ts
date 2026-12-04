@@ -42,6 +42,7 @@ import type {
   TrustRequest,
   TrustResult,
 } from '../shared/ssh-server-form';
+import type { IssueListItem, TrackerResult, TrackerStatus } from '../shared/tracker';
 
 // The only object the renderer can reach. `ipcRenderer` stays inside this
 // module: it is used to make the call, never exposed.
@@ -148,6 +149,25 @@ const harness: HarnessBridge = {
         ipcRenderer.removeListener(EVENT_CHANNELS.chatRun, wrapped);
       };
     },
+  },
+  // The GitHub Issues tracker (D54). Each call passes only its request; main checks the sender of each one.
+  tracker: {
+    status: (projectId?: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.trackerStatus, projectId) as Promise<TrackerStatus>,
+    saveToken: (token: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.trackerSaveToken, token) as Promise<
+        TrackerResult<{ login: string }>
+      >,
+    removeToken: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.trackerRemoveToken) as Promise<TrackerResult<null>>,
+    setRepo: (projectId: string, repo: string | null) =>
+      ipcRenderer.invoke(IPC_CHANNELS.trackerSetRepo, { projectId, repo }) as Promise<
+        TrackerResult<TrackerStatus>
+      >,
+    listIssues: (projectId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.trackerListIssues, { projectId }) as Promise<
+        TrackerResult<IssueListItem[]>
+      >,
   },
   window: {
     minimize: () => ipcRenderer.invoke(IPC_CHANNELS.windowMinimize) as Promise<void>,

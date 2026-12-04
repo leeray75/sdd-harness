@@ -81,6 +81,16 @@ export function rulesRule(project: ProjectOverview): MenuItemRule {
 }
 
 /**
+ * The Tracker item of the card menu (p5-tracker-read, D54). It needs the project's environment, so an unreachable
+ * project gets the reconnect reason (D43), as Rename does.
+ */
+export function trackerRule(project: ProjectOverview): MenuItemRule {
+  return project.state === 'unreachable'
+    ? { enabled: false, reason: RECONNECT_FIRST_REASON }
+    : { enabled: true, reason: '' };
+}
+
+/**
  * Keeps the newest list request. Each request takes the next number; only the newest one may write the screen, so a
  * slow older response never replaces a newer one.
  */

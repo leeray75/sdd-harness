@@ -283,11 +283,11 @@ The capture at 1440 by 900 was compared with `docs/design/png/Projects.png`, `Pr
 - **"Add project" rather than "Add and open"** on the second page: opening the project waits for the workspace (phase 5).
 - **The card's "…" menu** (Rules…, Rename, Remove) is not in the design: Rules and Rename are the project's settings (D46, D47).
 - **No Project name field** (D49): the name is the folder's, and Rename changes it.
-- **Connect tracker stays disabled**, with its reason: connecting a tracker is a later phase. The design draws it enabled.
+- **Connect tracker** opens the Connect GitHub Issues dialog (D54). It is not drawn in any design. From the wizard it is token only; from the project menu's Tracker… item it also sets the repository. The token is a password field, the repository a text field with the origin as its placeholder, and each failure is one fixed text in an alert.
 - **Check again** is on the Checks heading: it runs the five checks again on demand, which the design does not draw.
 - **The SSH card's Add server, Check host key and Remove controls**, and the untrusted-server rows: the server dialogs (D48) are not drawn in any design.
 - **The empty state** has no design. It keeps its own layout inside the new frame, with its own Add project.
-- **The Next bar's line** reads "You can change these later from the project's menu" rather than the design's Jira line: the tracker is not connected in this phase.
+- **The Next bar's line** reads "You can change these later from the project's menu" rather than the design's Jira line: the tracker is GitHub Issues (D54), and the line stays as it is.
 - **Two step pills, not three** (D49): the Rules step is the right column of the second page.
 - **The selected card's fill** is `--accent-soft` (`#1a2333`), the nearest token to the design's `#16233A`. The design's exact value is not a token, and a new token is not allowed in this subtask.
 - **The side panel's padding** is 18 px (`--space-18`): the design's 20 px is not on the spacing scale.

@@ -20,7 +20,7 @@ What the tools are for:
 - **Reading** (`read_file`, `list_files`, `search_text`): every job reads the project.
 - **Writing** (`write_file`, `edit_file`): the planner, for its four planning documents before approval, and the writer, for source files after approval and for two spec files of its own feature: `tasks.md` (the ticks) and `changes.md` (the record, D37). Main checks each path (D30).
 - **Commands** (`run_command`): the writer runs the checks in the spec's tasks file and the project's test and build commands. The reviewer runs only the project's test command, to confirm a claim. Main allows only the forms it detected from the project (D31).
-- **Tickets** (`read_ticket`): the planner and the reader. Ticket text is untrusted data.
+- **Tickets** (`read_ticket`): the planner and the reader. Ticket text is untrusted data. In the planner chat the source is the project's GitHub Issues source, which reads `123` or `#123` from the project's repository (D54); a run with no project has the default source, which says none is configured.
 
 ## What each prompt tells the model
 

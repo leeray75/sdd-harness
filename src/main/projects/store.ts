@@ -25,6 +25,7 @@ import { isContainerFolder, parseDockerHost, type DockerHost } from '../env/cont
 import type { Environment } from '../env/types';
 import { isDistributionName } from '../env/wsl-detect';
 import { writeFileAtomic } from '../tools/atomic-write';
+import { parseRepo, TRACKER_TEXTS } from '../../shared/tracker';
 
 /**
  * Where a project's folder is (D40, D42, D43, D44): the local folder, a folder inside a WSL distribution, a
@@ -46,6 +47,8 @@ export interface Project {
   environment: ProjectEnvironment;
   root: string;
   rules: ProjectRules;
+  /** The GitHub repository this project reads, when the user set one (D54). Absent means the origin. */
+  tracker?: { repo: string };
 }
 
 /** The result of a write: the project it touched, or the fixed reason it was refused. */
@@ -84,6 +87,11 @@ export interface ProjectStore {
   add(input: AddProjectInput, env?: Environment): Promise<ProjectResult>;
   rename(id: string, name: unknown): Promise<ProjectResult>;
   setRules(id: string, rules: unknown): Promise<ProjectResult>;
+  /**
+   * Sets the project's GitHub repository (D54), or clears it with null so the origin is used again. A repo
+   * that is not owner/name is refused with the tracker's fixed text. The file stays version 1.
+   */
+  setTrackerRepo(id: string, repo: string | null): Promise<ProjectResult>;
   /** Drops the project from the store. Never touches its folder. */
   remove(id: string): Promise<ProjectResult>;
 }
@@ -199,13 +207,30 @@ function copyEnvironment(environment: ProjectEnvironment): ProjectEnvironment {
 
 /** A copy that the caller can keep without changing the store. */
 function copyOf(project: Project): Project {
-  return {
+  const copy: Project = {
     id: project.id,
     name: project.name,
     environment: copyEnvironment(project.environment),
     root: project.root,
     rules: { ...project.rules },
   };
+  if (project.tracker !== undefined) copy.tracker = { repo: project.tracker.repo };
+  return copy;
+}
+
+/**
+ * A saved tracker repository: an object with exactly the key `repo`, holding the canonical owner/name. Any
+ * other shape, or a repo that fails parseRepo, is null.
+ */
+function storedTracker(value: unknown): { repo: string } | null {
+  if (!isRecord(value)) return null;
+  const keys = Object.keys(value);
+  if (keys.length !== 1 || keys[0] !== 'repo') return null;
+  const text = value['repo'];
+  if (typeof text !== 'string') return null;
+  const parsed = parseRepo(text);
+  if (parsed === null || `${parsed.owner}/${parsed.name}` !== text) return null;
+  return { repo: text };
 }
 
 /**
@@ -249,8 +274,11 @@ async function isFolderThrough(env: Environment, path: string): Promise<boolean>
   }
 }
 
-/** The checks a stored project must pass on load. Returns the project, or null when it fails. */
-function storedProject(value: unknown): Project | null {
+/**
+ * The checks a stored project must pass on load. Returns the project, or null when it fails. A saved tracker
+ * repository that fails its check is dropped (the project is kept) and `dropped` is called (D54).
+ */
+function storedProject(value: unknown, dropped: () => void): Project | null {
   if (!isRecord(value)) return null;
   const id = value['id'];
   if (typeof id !== 'string' || !UUID_PATTERN.test(id)) return null;
@@ -266,14 +294,24 @@ function storedProject(value: unknown): Project | null {
   if (typeof root !== 'string' || !rootOk) return null;
   const parsed = parseRules(value['rules']);
   if (!parsed.ok) return null;
-  return { id, name, environment, root, rules: parsed.rules };
+  const project: Project = { id, name, environment, root, rules: parsed.rules };
+  if (value['tracker'] !== undefined) {
+    const tracker = storedTracker(value['tracker']);
+    if (tracker === null) dropped();
+    else project.tracker = tracker;
+  }
+  return project;
 }
 
 /** The stored projects, or null when one fails a check or two share an id or a folder. */
-function storedProjects(values: unknown[], platform: NodeJS.Platform): Project[] | null {
+function storedProjects(
+  values: unknown[],
+  platform: NodeJS.Platform,
+  dropped: () => void,
+): Project[] | null {
   const out: Project[] = [];
   for (const value of values) {
-    const project = storedProject(value);
+    const project = storedProject(value, dropped);
     if (project === null) return null;
     const clash = out.some(
       (other) =>
@@ -366,7 +404,11 @@ export function createProjectStore(options: ProjectStoreOptions): ProjectStore {
       return;
     }
     const list = parsed['projects'];
-    const checked = Array.isArray(list) ? storedProjects(list, platform) : null;
+    const checked = Array.isArray(list)
+      ? storedProjects(list, platform, () =>
+          logger.error('project store: a saved tracker repository was not valid and was dropped'),
+        )
+      : null;
     if (checked === null) {
       await setAside('invalid-project');
       return;
@@ -474,6 +516,27 @@ export function createProjectStore(options: ProjectStoreOptions): ProjectStore {
           const current = projects[index];
           if (current === undefined) return fail(STORE_REASONS.noProject);
           return await replaceAt(index, { ...current, rules: parsed.rules });
+        } catch {
+          return fail(STORE_REASONS.failed);
+        }
+      }),
+
+    setTrackerRepo: (id, repo) =>
+      enqueue(async (): Promise<ProjectResult> => {
+        try {
+          const index = findIndex(id);
+          if (index < 0) return fail(STORE_REASONS.noProject);
+          const current = projects[index];
+          if (current === undefined) return fail(STORE_REASONS.noProject);
+          const updated: Project = { ...current };
+          if (repo === null) {
+            delete updated.tracker;
+          } else {
+            const parsed = typeof repo === 'string' ? parseRepo(repo) : null;
+            if (parsed === null) return fail(TRACKER_TEXTS.badRepoText);
+            updated.tracker = { repo: `${parsed.owner}/${parsed.name}` };
+          }
+          return await replaceAt(index, updated);
         } catch {
           return fail(STORE_REASONS.failed);
         }

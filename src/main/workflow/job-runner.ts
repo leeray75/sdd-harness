@@ -9,6 +9,7 @@ import { runAgentLoop, type CallTool, type LoopUsage } from '../../agent/loop';
 import { ProviderError, type Message, type Provider } from '../../agent/provider/types';
 import { TURN_CAPS } from '../../shared/build-docs';
 import { makeToolRunner } from '../agent/host';
+import type { TicketSource } from '../tools/read-ticket';
 import type { ToolRunner } from '../agent/router';
 import type { Environment } from '../env/types';
 import type { PolicyContext } from '../policy/context';
@@ -96,6 +97,8 @@ export interface JobRunnerOptions {
   contextNow: () => PolicyContext;
   /** Runs an allowed call. Unset means makeToolRunner for the root, with the context's command check. */
   toolRunner?: ToolRunner;
+  /** Where read_ticket reads from (D54). Unset means the default source, which says none is configured. */
+  ticketSource?: TicketSource;
   /** Overrides the turn caps (TURN_CAPS). For tests only. */
   maxTurns?: number;
   /**
@@ -130,6 +133,7 @@ export function createInProcessJobRunner(options: JobRunnerOptions): JobRunner {
     makeToolRunner(options.env, options.root, {
       commandCheck: options.contextNow().commandCheck,
       onRuleEvent: emit,
+      ticketSource: options.ticketSource,
     });
   return async (request) => {
     let streamed = '';

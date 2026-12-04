@@ -1,0 +1,21 @@
+/* The Connect GitHub Issues dialog (p5-tracker-read, D54). Every value is a token from styles/tokens.css. */
+
+.tracker-dialog {
+  width: min(460px, 90vw);
+}
+
+.tracker-dialog__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.tracker-dialog__line {
+  margin: 0;
+  font-size: var(--size-body);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}

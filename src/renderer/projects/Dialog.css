@@ -50,6 +50,14 @@
   color: var(--red-text);
 }
 
+/* A muted line under a field or a section: what the field is for, or where a value comes from (D54). */
+.dialog__hint {
+  margin: 0;
+  font-size: var(--size-meta);
+  line-height: var(--line-height-body);
+  color: var(--text-muted);
+}
+
 .dialog__input--mono {
   font-family: var(--font-mono);
 }

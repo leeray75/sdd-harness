@@ -8,6 +8,7 @@ import { RemoveDialog } from './RemoveDialog';
 import { RenameDialog } from './RenameDialog';
 import { RulesDialog } from './RulesDialog';
 import { StageBar } from './StageBar';
+import { TrackerDialog } from './TrackerDialog';
 import { cardTone, type CardTone } from './view';
 import './ProjectCard.css';
 
@@ -29,7 +30,7 @@ export function ProjectCard({ project, onOpenWorkspace }: ProjectCardProps) {
   const view = cardView(project);
   const tone = cardTone(project, view);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [dialog, setDialog] = useState<'rules' | 'rename' | 'remove' | null>(null);
+  const [dialog, setDialog] = useState<'rules' | 'tracker' | 'rename' | 'remove' | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
@@ -72,6 +73,7 @@ export function ProjectCard({ project, onOpenWorkspace }: ProjectCardProps) {
           onOpenChange={setMenuOpen}
           triggerRef={menuTriggerRef}
           onRules={() => setDialog('rules')}
+          onTracker={() => setDialog('tracker')}
           onRename={() => setDialog('rename')}
           onRemove={() => setDialog('remove')}
         />
@@ -94,6 +96,9 @@ export function ProjectCard({ project, onOpenWorkspace }: ProjectCardProps) {
         </p>
       ) : null}
       {dialog === 'rules' ? <RulesDialog project={project} onDone={dialogDone} /> : null}
+      {dialog === 'tracker' ? (
+        <TrackerDialog project={{ id: project.id, name: project.name }} onDone={dialogDone} />
+      ) : null}
       {dialog === 'rename' ? <RenameDialog project={project} onDone={dialogDone} /> : null}
       {dialog === 'remove' ? <RemoveDialog project={project} onDone={dialogDone} /> : null}
     </article>

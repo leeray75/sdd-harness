@@ -626,6 +626,7 @@ Format: **Decision** · **Outcome** · **Why** · **Date**.
   - the full origin URL in the result for display: a token in an https URL would then reach the screen;
   - storing the last result in the project store: it would go stale with every change in the folder.
 - **Not in this decision:** IPC and the UI (the projects screen and the add wizard), connecting a tracker, sign-in, running the test command, reconnecting an unreachable environment, and any change to the command detector or the spec scanner.
+- **Amended by D54:** the Tracker check passes with "Connected to owner/name" when a GitHub token is stored and a repository is known (no network call). The "always a warning" rule above holds only when that is not so.
 - **Date:** 2026-11-27
 
 ## D46 · Projects screen: the overview model, push not poll, two IPC calls, and gesture-checked project actions
@@ -782,3 +783,29 @@ Format: **Decision** · **Outcome** · **Why** · **Date**.
   - logging the question on a refused `ask_user`: the question is free text from the model, and the rule event does not need it (Design §5);
   - letting the user answer as a human-only action: the answer is a user gesture in the app's window, sent through the store, and it does not give an agent a way to answer its own question (the planner prompt says so).
 - **Not in this decision:** the amber and green receipts (phase 6); the start screen and the ticket picker (`p5-new-feature-flow`); the documents pane and the Next bar (phase 6); asking from the build loop; renaming and deleting sessions (D51).
+
+## D54 · GitHub Issues tracker: read only, one app token, each project's own repository, and a Connect tracker dialog
+
+- **Outcome:** `p5-tracker-read` connects GitHub Issues, and reads it only (D8).
+  - **The token.** One app-wide GitHub token, stored as the secret `github` and checked on save against `GET /user`. A token GitHub does not accept is refused with its fixed text and nothing is stored. Replace and Remove are in the dialog; Remove shows its notice first.
+  - **The repository.** Each project reads its github.com origin by default, or an owner/name the user saves for it. The override is `tracker.repo` in `projects.json` (the file stays version 1). Clearing it returns to the origin. The origin is read through the project's environment, and an unreachable project gets no local fallback.
+  - **The list call.** `tracker.listIssues` (main window only) returns at most 50 open issues assigned to the token's login, newest updated first, with no pull requests and no body. Nothing is cached.
+  - **The ticket source.** The planner's `read_ticket` reads `123` or `#123` from the project's repository only. The result is the untrusted frame with the title, state, labels, URL and body; the body is cut at 20,000 characters with a note. Other id shapes and pull requests are refused with fixed texts.
+  - **The host.** github.com only. `HARNESS_GITHUB_API_URL` moves the API to a test address in an unpackaged run, and a packaged app ignores it.
+  - **The dialog.** Connect GitHub Issues, from the project menu's Tracker… item and from the wizard's Connect tracker button (token only). The Tracker check reads "Connected to owner/name" when a token and a repository are known, and makes no network call.
+  - **The code.** `src/shared/tracker.ts` (limits, parsers, fixed texts, types), `src/main/tracker/github.ts` (the client), `src/main/tracker/service.ts` (token, repository, list and source), `src/main/tracker/calls.ts` (the five `tracker.*` channels), and the dialog in `src/renderer/projects/TrackerDialog.tsx`.
+- **Why:** reading is the planning value (D8): a planner that starts from a ticket needs the ticket's text, and the picker in row 6 needs the list. One token matches one GitHub account, so the list of issues is that account's. The project's own repository keeps a ticket's text from pointing the planner at other repositories. The token is kept in the OS secret store (D25), it crosses the bridge once, and no call returns it.
+- **Date:** 2026-12-04
+- **Alternatives not taken:**
+  - a temporary settings section, or a dev-only `secrets:set` entry, for the token: the user could not connect the tracker from the app;
+  - a token per project: one GitHub account is one token, and per-project tokens add storage and removal with no gain;
+  - the origin only, or a typed field only: an origin-only project could not read another repository, and a typed field alone would ask for what git already knows;
+  - `owner/name#123` ids: the planner writes the number, and the repository is the project's own;
+  - a two-minute cache of the list: the list is short and read on demand, and a cache would show issues that were already closed;
+  - 100 issues, with the body up to the frame cap: 50 is enough for the picker, and a body in a list would fill the planner's context;
+  - saving the token without a check: a bad token would then look connected;
+  - Enterprise hosts: the app reads github.com only, and an Enterprise address would need its own trust decisions;
+  - a main-only list function with no IPC: row 6's picker is a window call, so the list is one main-window call;
+  - leaving the check inferred: the check would keep saying "not connected" after the user connected it.
+- **Not in this decision:** writes to a tracker (child tickets and status moves are v1.1, D8), Jira, GitLab and other trackers, the start screen and the ticket picker UI (`p5-new-feature-flow`), the Models and settings page (phase 8), a token per project, a cache of the list, and filtering out issues that already have a spec.
+- **Amends:** D45. Its Tracker check is no longer always a warning: it passes with "Connected to owner/name" when a token is stored and a repository is known.
