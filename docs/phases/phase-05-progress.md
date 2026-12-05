@@ -1,15 +1,15 @@
 # Phase 5 progress: Workspace part 1: shell, sidebar and chat (F4)
 
-Status: in progress · Started: 2026-12-02
+Status: done · Started: 2026-12-02 · Done: 2026-12-05
 
-| #   | Feature             | Goal                                                                                                                                                                                                       | Status  | Spec                                              | Commit                                                                  |
-| --- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ------------------------------------------------- | ----------------------------------------------------------------------- |
-| 1   | p5-workspace-shell  | Workspace page and icon-rail navigation between the four pages; sidebar with project switcher, New feature, search, In progress and History from the spec folders; read-only mark for unreachable projects | done    | [SUMMARY](../specs/p5-workspace-shell/SUMMARY.md) | `7ce3c6b` (PR #41; work `c0ac4aa`), close `92ee1ca` (PR #42; `702d0fb`) |
-| 2   | p5-chat-sessions    | Session store in app data per project and feature, restored on reopen; user and assistant messages, message box and copy; sessions of an unreachable project open read-only                                | done    | [SUMMARY](../specs/p5-chat-sessions/SUMMARY.md)   | `24999b3` (PR #43; work `39743f8`, close `be10c08`, CI fix `6fead88`)   |
-| 3   | p5-planner-chat     | Each message runs the planner job in main (D39) with the dev spike's model config; streaming replies with the "writing…" pill, cost under the card, Stop; the No providers banner when none is set         | done    | [SUMMARY](../specs/p5-planner-chat/SUMMARY.md)    | `0af5f3e` (PR #44; work `7158b29`, close `e9dd2d9`)                     |
-| 4   | p5-chat-blocks      | Click receipts, event lines, progress steps, question cards with choices (answers go back to the planner and drive planning), pickers                                                                      | done    | [SUMMARY](../specs/p5-chat-blocks/SUMMARY.md)     | `d21efd2` (PR #45; work `81f07b5`, close `8188794`)                     |
-| 5   | p5-tracker-read     | Read-only GitHub Issues tracker: token in the secret store, open issues assigned to the user, read one issue; the real `TicketSource` behind `read_ticket` (D8)                                            | done    | [SUMMARY](../specs/p5-tracker-read/SUMMARY.md)    | `9868ed1` (PR #46; work `3a7fe5d`, close `7b17143`)                     |
-| 6   | p5-new-feature-flow | New feature start screen with three ways in and readiness checks; ticket picker; describe-an-idea and import-a-spec paths into planning                                                                    | pending |                                                   |                                                                         |
+| #   | Feature             | Goal                                                                                                                                                                                                       | Status | Spec                                               | Commit                                                                  |
+| --- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------------------------------- | ----------------------------------------------------------------------- |
+| 1   | p5-workspace-shell  | Workspace page and icon-rail navigation between the four pages; sidebar with project switcher, New feature, search, In progress and History from the spec folders; read-only mark for unreachable projects | done   | [SUMMARY](../specs/p5-workspace-shell/SUMMARY.md)  | `7ce3c6b` (PR #41; work `c0ac4aa`), close `92ee1ca` (PR #42; `702d0fb`) |
+| 2   | p5-chat-sessions    | Session store in app data per project and feature, restored on reopen; user and assistant messages, message box and copy; sessions of an unreachable project open read-only                                | done   | [SUMMARY](../specs/p5-chat-sessions/SUMMARY.md)    | `24999b3` (PR #43; work `39743f8`, close `be10c08`, CI fix `6fead88`)   |
+| 3   | p5-planner-chat     | Each message runs the planner job in main (D39) with the dev spike's model config; streaming replies with the "writing…" pill, cost under the card, Stop; the No providers banner when none is set         | done   | [SUMMARY](../specs/p5-planner-chat/SUMMARY.md)     | `0af5f3e` (PR #44; work `7158b29`, close `e9dd2d9`)                     |
+| 4   | p5-chat-blocks      | Click receipts, event lines, progress steps, question cards with choices (answers go back to the planner and drive planning), pickers                                                                      | done   | [SUMMARY](../specs/p5-chat-blocks/SUMMARY.md)      | `d21efd2` (PR #45; work `81f07b5`, close `8188794`)                     |
+| 5   | p5-tracker-read     | Read-only GitHub Issues tracker: token in the secret store, open issues assigned to the user, read one issue; the real `TicketSource` behind `read_ticket` (D8)                                            | done   | [SUMMARY](../specs/p5-tracker-read/SUMMARY.md)     | `9868ed1` (PR #46; work `3a7fe5d`, close `7b17143`)                     |
+| 6   | p5-new-feature-flow | New feature start screen with three ways in and readiness checks; ticket picker; describe-an-idea and import-a-spec paths into planning                                                                    | done   | [SUMMARY](../specs/p5-new-feature-flow/SUMMARY.md) | `63aa398` (PR #47; work `e769910`, close `7ff6f86`)                     |
 
 ## Decisions added
 
@@ -112,6 +112,22 @@ Still open, for `p5-chat-sessions`: chat state management (main owns the session
     - The e2e's mock keychain and weak-secrets settings stay in the unpackaged test run.
 
 - From `p5-new-feature-flow` (row 6, D55):
+  - **Merged:**
+    - `63aa398` (PR #47), with the work (`e769910`) and the close (`7ff6f86`).
+    - The PR run, `47544319120`, passed on every job. It is the first full e2e run after the R1-1 fix. The push run on `main`, `47544769358`, was queued when this was written.
+  - **The build.** No spec revision.
+    - **Round 1** found one major issue (R1-1): after a token error, a reload following Connect GitHub kept the old alert. The fix clears it, and e2e scenario 8 covers it.
+    - **Round 2** passed.
+    - **Full check before the fix:** unit (129 files, 2733 passed), e2e (58 passed, 2 skipped).
+  - **Readings the reviewer accepted:**
+    - the start call is named `startFrom` in main;
+    - `StartResult` and `SpecFileList` are in `src/shared/start-flow.ts`;
+    - the file list uses `env.git.ignoredEntries`.
+  - **A shared component changed.** `ProjectSwitcher` now also closes on a pointerdown outside, because a disabled start card fires no click.
+  - **Runtime checks:**
+    - **The switcher:** focus after a press outside (the message box or a search field should keep focus), and a press on the trigger itself.
+    - **Disabled start cards** at 1440 by 900.
+  - **Housekeeping:** the implementor left a temporary baseline checkout at `%TEMP%\sdd-base-wt`, no longer a git worktree. Remove it by hand.
   - **Built:** the start screen on the New item (the heading, the readiness chips, the three cards, Or continue); the ticket picker, which lists `tracker.listIssues` without the issues that a SPECS.md names; the file and paste path of "I already have a spec", with a file list from the project through its environment; Describe an idea, which focuses the message box; the start line in the session file (the file version stays 1) and the planner's prompts built from it.
   - **Build notes:** the planner's start call is named `startFrom` in `src/main/chat/runs.ts`, because `start(project, session)` already sends a message's run; the IPC channel is `harness:sessions-start`, as the spec says. The ticket title is cut to the request's 200 characters before it is sent. The chips and cards wait for the tracker status, so a card is never read as "not connected" before main answers.
   - **Carried to phase 6 and phase 8:** the Next bar and the documents pane; the "Workflow rules on" and "N models ready" chips; the amber and green receipts.
@@ -120,4 +136,23 @@ Still open, for `p5-chat-sessions`: chat state management (main owns the session
 
 ## Phase summary
 
-(written when the phase is done)
+Phase 5 is done (2026-12-05): six subtasks, PRs #41 to #47, decisions D50 to D55.
+
+- **Built:**
+  - the Workspace page and its sidebar (D50);
+  - chat sessions kept in app data and restored on reopen, with a read-only history for an unreachable project (D51);
+  - the planner chat in main, with streaming, Stop, token counts and the No providers banner (D52);
+  - the chat blocks: question cards and pickers whose answers drive the planner, progress steps, receipts and event lines (D53);
+  - the read-only GitHub Issues tracker, with the real `read_ticket` source (D54);
+  - the New feature start screen with three ways in, readiness checks, the ticket picker, and the import and idea paths (D55).
+- **Definition of done**, checked item by item:
+  - **Flow0 and Flow1 match their designs, for this phase's parts.** The kept differences are in design-notes §7. The known gap, as settled at the phase start, is the stage stepper, the documents pane and the Next bar (phase 6).
+  - **Planning questions appear as cards, and answers drive the planner:** `tests/e2e/chat-blocks.spec.ts`, scenarios 1–3.
+  - **Reopening the app restores every session:** the restart test in `tests/e2e/chat-sessions.spec.ts`, and chat-blocks scenario 4.
+  - **No step needs a typed command:** every action is a button, card or picker, and the start screen adds the three ways in (`tests/e2e/new-feature-flow.spec.ts`).
+  - **A session of an unreachable project opens read-only:** the unreachable test in `tests/e2e/chat-sessions.spec.ts`, and chat-blocks scenario 6.
+- **Carried to later phases:**
+  - **The cost figure** under each reply needs a price source (phase 9, F7).
+  - **The amber and green receipts,** the Next bar, the documents pane and the stage stepper (phase 6).
+  - **The "N models ready" chip** (phase 8).
+- **Not yet run with a real model or a real GitHub token:** the planner chat, the `ask_user` cards, `read_ticket` and the start paths. Every test uses the fake servers. A run against the dev spike's address and a real repository is still to do.

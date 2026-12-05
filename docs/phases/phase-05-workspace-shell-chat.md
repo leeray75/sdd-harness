@@ -50,11 +50,11 @@ A starting point. Claude adjusts it in step 2 and you confirm.
 
 ## Definition of done
 
-- [ ] Flow0 and Flow1 match their designs
-- [ ] Planning questions appear as cards and answers drive the engine
-- [ ] Reopening the app restores every session
-- [ ] No step in these screens needs a typed command
-- [ ] A session of a project whose environment is unreachable opens read-only (F3, carried from Phase 4: Reconnect already holds, and sessions did not exist yet)
+- [x] Flow0 and Flow1 match their designs
+- [x] Planning questions appear as cards and answers drive the engine
+- [x] Reopening the app restores every session
+- [x] No step in these screens needs a typed command
+- [x] A session of a project whose environment is unreachable opens read-only (F3, carried from Phase 4: Reconnect already holds, and sessions did not exist yet)
 
 ## Instructions for Claude (follow these in order)
 
