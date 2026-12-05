@@ -332,8 +332,51 @@ describe('the tracker check (AC5)', () => {
       status: 'warn',
       title: 'Tracker: Jira',
       detail: 'Not connected. Without it, tickets are typed by hand.',
-      fix: "Connecting a tracker comes later; you can add it from the project's settings",
+      fix: "Connect it from the project's menu",
     });
+  });
+
+  it('passes with the repository when a token is stored and the origin is github.com (D54)', async () => {
+    const { env } = makeEnv();
+    const check = checkOf(
+      await runProjectChecks(env, root, { tokenStored: true, repoOverride: null }),
+      'tracker',
+    );
+    expect(check).toEqual({
+      id: 'tracker',
+      status: 'ok',
+      title: 'Tracker: GitHub Issues',
+      detail: 'Connected to acme/app',
+    });
+  });
+
+  it('uses the saved repository over the origin when a token is stored', async () => {
+    const { env } = makeEnv();
+    const check = checkOf(
+      await runProjectChecks(env, root, { tokenStored: true, repoOverride: 'other/repo' }),
+      'tracker',
+    );
+    expect(check.status).toBe('ok');
+    expect(check.detail).toBe('Connected to other/repo');
+  });
+
+  it('warns with the fix when the token is stored but no repository is known', async () => {
+    const { env } = makeEnv({ git: { originUrl: async () => ({ ok: true, value: null }) } });
+    const check = checkOf(
+      await runProjectChecks(env, root, { tokenStored: true, repoOverride: null }),
+      'tracker',
+    );
+    expect(check.status).toBe('warn');
+    expect(check.fix).toBe("Connect it from the project's menu");
+  });
+
+  it('warns when there is a repository but no stored token', async () => {
+    const { env } = makeEnv();
+    const check = checkOf(
+      await runProjectChecks(env, root, { tokenStored: false, repoOverride: 'acme/app' }),
+      'tracker',
+    );
+    expect(check.status).toBe('warn');
   });
 
   it('infers GitHub Issues from the GitHub host', async () => {

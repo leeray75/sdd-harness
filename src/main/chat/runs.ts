@@ -30,6 +30,7 @@ import {
 } from '../../shared/chat-sessions';
 import { isFeatureSlug } from '../../shared/spec-docs';
 import { createAppJobRunner, type AppJobRunnerOptions } from '../workflow/app-runner';
+import type { TicketSource } from '../tools/read-ticket';
 import { approvalOf } from '../workflow/spec-lock';
 import type { BeforeGate, JobRunResult, ToolCallStep } from '../workflow/job-runner';
 import type { Environment } from '../env/types';
@@ -71,6 +72,8 @@ export interface ChatRunsOptions {
   logRule: RuleLogger;
   /** Receives each run event, for the window (`harness:chat-run`). */
   push(event: ChatRunEvent): void;
+  /** The ticket source of a project for read_ticket (D54). Unset means the default source, which says none is configured. */
+  ticketSourceOf?: (projectId: string) => TicketSource;
   /** Makes a run id, and a card id (D53). */
   ids: () => string;
   /** The clock. */
@@ -343,6 +346,7 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
       live: (): LiveSpec => ({ feature: live.feature, spec: live.spec }),
       log: logRule,
       beforeGate: beforeGateFor(run, env, root, live),
+      ticketSource: options.ticketSourceOf?.(run.project),
     };
     const runner = await createAppJobRunner(runnerOptions);
     const result: JobRunResult = await runner({

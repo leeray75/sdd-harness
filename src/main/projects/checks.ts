@@ -9,6 +9,7 @@
 
 import { detectCommands, rootMarkerFiles } from '../commands/detect';
 import { toolEnvironment, type Environment } from '../env';
+import { repoFromOrigin } from '../../shared/tracker';
 import {
   CHECK_IDS,
   codeHostOf,
@@ -35,7 +36,19 @@ const COULD_NOT_RUN = 'The check could not run';
 
 /** The detail and fix shared by the two tracker results. */
 const TRACKER_DETAIL = 'Not connected. Without it, tickets are typed by hand.';
-const TRACKER_FIX = "Connecting a tracker comes later; you can add it from the project's settings";
+const TRACKER_FIX = "Connect it from the project's menu";
+
+/**
+ * What the tracker check knows without a network call (D54): whether a GitHub token is stored, and the project's
+ * saved repository when it has one. The origin is read through the environment, as the code host check does.
+ */
+export interface TrackerCheckInput {
+  tokenStored: boolean;
+  repoOverride: string | null;
+}
+
+/** The input when none is given: no token, and no saved repository. */
+const NO_TRACKER: TrackerCheckInput = { tokenStored: false, repoOverride: null };
 
 /** The marker file that shows each test program's project type. */
 const MARKER_BY_PROGRAM: ReadonlyMap<string, string> = new Map([
@@ -57,6 +70,8 @@ interface RunContext {
   codeHostName: string | null;
   /** The spec folder scan, started once and shared by the tracker and earlier-specs checks. */
   scan: Promise<SpecFolder[]> | null;
+  /** The tracker input the check reads (D54). */
+  readonly tracker: TrackerCheckInput;
 }
 
 /**
@@ -162,8 +177,37 @@ async function codeHostCheck(ctx: RunContext): Promise<ProjectCheck> {
   };
 }
 
-/** The tracker check: inferred from the spec tickets and the code host, never connected (D8). */
+/**
+ * The repository a GitHub check reads: the project's saved one when it has one, else the github.com origin.
+ * Read through the environment, never a local fallback; null when there is none. No network call (D54).
+ */
+async function trackerRepoOf(ctx: RunContext): Promise<string | null> {
+  if (ctx.tracker.repoOverride !== null) return ctx.tracker.repoOverride;
+  if (ctx.gitFailed) return null;
+  try {
+    const origin = await ctx.env.git.originUrl(ctx.root);
+    if (!origin.ok || origin.value === null) return null;
+    const parsed = repoFromOrigin(origin.value);
+    return parsed === null ? null : `${parsed.owner}/${parsed.name}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The tracker check. Connected (D54) when a GitHub token is stored and a repository is known: pass, with no network
+ * call. Otherwise it is inferred from the spec tickets and the code host, and never connected here (D8).
+ */
 async function trackerCheck(ctx: RunContext): Promise<ProjectCheck> {
+  const repo = ctx.tracker.tokenStored ? await trackerRepoOf(ctx) : null;
+  if (ctx.tracker.tokenStored && repo !== null) {
+    return {
+      id: 'tracker',
+      status: 'ok',
+      title: 'Tracker: GitHub Issues',
+      detail: `Connected to ${repo}`,
+    };
+  }
   const folders = await scanOnce(ctx);
   const ids = folders.map((folder) => folder.parsed.specs.ticket).filter((id) => id !== '');
   const name = inferTracker(ids, ctx.codeHostName);
@@ -234,9 +278,20 @@ async function runOne(ctx: RunContext, id: CheckId): Promise<ProjectCheck> {
  * Before each check the connection state is read again; once it is unreachable, that check and every
  * later one are not checked, and nothing else runs. Never rejects.
  */
-export async function runProjectChecks(env: Environment, root: string): Promise<ProjectChecks> {
+export async function runProjectChecks(
+  env: Environment,
+  root: string,
+  tracker: TrackerCheckInput = NO_TRACKER,
+): Promise<ProjectChecks> {
   try {
-    const ctx: RunContext = { env, root, gitFailed: false, codeHostName: null, scan: null };
+    const ctx: RunContext = {
+      env,
+      root,
+      gitFailed: false,
+      codeHostName: null,
+      scan: null,
+      tracker,
+    };
     const checks: ProjectCheck[] = [];
     let blocked = false;
     for (const id of CHECK_IDS) {

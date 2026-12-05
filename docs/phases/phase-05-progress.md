@@ -29,6 +29,8 @@ Settled with the user at the phase start (2026-12-02):
 
 Still open, for `p5-chat-sessions`: chat state management (main owns the session, the renderer subscribes by push, as D46 does for projects, is the starting proposal) and the message persistence format (append-only JSON lines per feature is the starting proposal).
 
+- D54 (`p5-tracker-read`): GitHub Issues tracker, read only: one app token in the secret store (checked on save against `GET /user`), each project's repository (its github.com origin, or a saved owner/name), a main-window list of the open issues assigned to the login (at most 50), and the planner's `read_ticket` reading `123` or `#123` from the project's repository as untrusted data. Amends D45's tracker check, which now passes when a token and a repository are known.
+
 ## Follow-ups
 
 - Carried from phase 4: "A session of a project whose environment is unreachable opens read-only" (F3), in rows 1 and 2. Row 1 does its part: an unreachable project's Workspace shows the read-only banner, and New feature is disabled there. The session part is row 2's.
@@ -86,6 +88,8 @@ Still open, for `p5-chat-sessions`: chat state management (main owns the session
   - **Compared by eye, not pixel by pixel.** Scenario 1's 1440 by 900 screenshot against `Flow1Start.png`: the blue receipt and the step rows follow the design. The question card has no confirm button (kept, §7). The checked state of an answered card's radio was not checked by eye.
   - **Not run:** a real model. The e2e uses the fake server with the `ask_user` fixtures, so no `ask_user` call from a real model has been seen through the app. A run against the dev spike's address is needed before the row is closed, as for row 3.
   - **Carried to later rows:** the amber and green receipts (phase 6); the start screen and the ticket picker (rows 5 and 6); the planner's cards in the build loop are not built.
+
+- From `p5-tracker-read` (row 5, D54): row 6's ticket picker uses `harness.tracker.listIssues(projectId)` (the list, at most 50 open issues assigned to the token's login, no pull requests) and `harness.tracker.status(projectId)` for the connection. The Tracker check shows only in the add wizard, which is where the five checks are drawn; a checks view on the Projects screen is not in this phase.
 
 ## Phase summary
 

@@ -17,6 +17,7 @@ import { NextBar } from './NextBar';
 import { RulesStep } from './RulesStep';
 import { StepPills } from './StepPills';
 import { WhereStep } from './WhereStep';
+import { TrackerDialog } from '../TrackerDialog';
 import {
   addBlock,
   browseEnvironmentOf,
@@ -68,6 +69,8 @@ export function AddProjectWizard({ onDone }: AddProjectWizardProps) {
   const [checking, setChecking] = useState(false);
   const [checkRefusal, setCheckRefusal] = useState<string | null>(null);
   const [browseRefusal, setBrowseRefusal] = useState<string | null>(null);
+  /** The Connect GitHub Issues dialog, opened from a tracker check (D54). */
+  const [trackerOpen, setTrackerOpen] = useState(false);
   const checkGate = useRef(createLatestGate());
 
   // The rules, beside the checks on the second step.
@@ -312,6 +315,7 @@ export function AddProjectWizard({ onDone }: AddProjectWizardProps) {
           checkRefusal={checkRefusal}
           browseRefusal={browseRefusal}
           onCheckAgain={() => runChecks(environment, folder)}
+          onConnectTracker={() => setTrackerOpen(true)}
           rules={
             <RulesStep
               roundLimit={roundLimit}
@@ -323,6 +327,16 @@ export function AddProjectWizard({ onDone }: AddProjectWizardProps) {
               commitReason={commitReason}
             />
           }
+        />
+      ) : null}
+
+      {trackerOpen ? (
+        <TrackerDialog
+          onDone={() => {
+            // The token may have changed, so the tracker check runs again for the folder shown (D54).
+            setTrackerOpen(false);
+            if (environment !== null) runChecks(environment, folder);
+          }}
         />
       ) : null}
 

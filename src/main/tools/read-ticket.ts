@@ -1,6 +1,6 @@
-// Main-side runner for the read_ticket tool. This is an interface only: a TicketSource is
-// passed in, and until a tracker is configured the default source answers that none is. A
-// ticket's text is untrusted data. The output wraps it in a fixed frame that says so, and the
+// Main-side runner for the read_ticket tool. A TicketSource is passed in: a project's GitHub
+// Issues source in the planner chat (D54), and the default source, which answers that none is
+// configured, for a run with no project. A ticket's text is untrusted data. The output wraps it in a fixed frame that says so, and the
 // frame's delimiters cannot be closed early by the ticket's own text. Runs only in main, only
 // after the gate allows the call.
 
@@ -8,9 +8,20 @@ import type { ReadTicketArgs } from '../../shared/tools';
 import { MAX_TOOL_OUTPUT_LENGTH } from '../../shared/agent-protocol';
 import type { ToolRunResult } from '../agent/router';
 
-/** What a ticket source returns: the ticket's title and body, or the reason it could not read it. */
+/**
+ * What a ticket source returns: the ticket's title and body, or the reason it could not read it. The state,
+ * the labels and the url are optional (D54); a malformed one is ignored, and the title and body still count.
+ */
 export type TicketReadResult =
-  { ok: true; title: string; body: string } | { ok: false; reason: string };
+  | { ok: true; title: string; body: string; state?: string; labels?: string[]; url?: string }
+  | { ok: false; reason: string };
+
+/** The metadata lines a ticket frame may carry, after the title. */
+export interface TicketMeta {
+  state?: string | undefined;
+  labels?: readonly string[] | undefined;
+  url?: string | undefined;
+}
 
 /** Reads one ticket by id. Must not throw; the runner catches it if it does. */
 export interface TicketSource {
@@ -47,10 +58,32 @@ function escapeTicketText(text: string): string {
   return text.split(DELIMITER_WORDS).join(`${DELIMITER_WORDS} (escaped)`);
 }
 
-/** Frames a ticket's title and body as untrusted data. The frame never runs past its end marker. */
-export function frameTicket(title: string, body: string): string {
-  const safeTitle = escapeTicketText(title.replace(/[\r\n]+/g, ' ')).slice(0, TITLE_MAX_CHARS);
-  const head = `${TICKET_FRAME_BEGIN}\n${FRAME_NOTE}\nTitle: ${safeTitle}\nBody:\n`;
+/** The origin a ticket's URL must start with to be kept in the frame (D54). */
+const TICKET_URL_PREFIX = 'https://github.com/';
+
+/** One single-line metadata value: line breaks become spaces, delimiter words are escaped, and it is cut. */
+function singleLine(text: string): string {
+  return escapeTicketText(text.replace(/[\r\n]+/g, ' ')).slice(0, TITLE_MAX_CHARS);
+}
+
+/** The metadata lines of a frame: State, Labels and URL, each only when it is given. */
+function metaLines(meta: TicketMeta): string {
+  let lines = '';
+  if (meta.state !== undefined) lines += `State: ${singleLine(meta.state)}\n`;
+  if (meta.labels !== undefined) {
+    const labels = meta.labels.length === 0 ? '(none)' : meta.labels.map(singleLine).join(', ');
+    lines += `Labels: ${labels}\n`;
+  }
+  if (meta.url !== undefined && meta.url.startsWith(TICKET_URL_PREFIX)) {
+    lines += `URL: ${singleLine(meta.url)}\n`;
+  }
+  return lines;
+}
+
+/** Frames a ticket's title, its metadata and its body as untrusted data. The frame never runs past its end marker. */
+export function frameTicket(title: string, body: string, meta: TicketMeta = {}): string {
+  const safeTitle = singleLine(title);
+  const head = `${TICKET_FRAME_BEGIN}\n${FRAME_NOTE}\nTitle: ${safeTitle}\n${metaLines(meta)}Body:\n`;
   const tail = `\n${TICKET_FRAME_END}`;
   const room = MAX_TOOL_OUTPUT_LENGTH - head.length - tail.length - FRAME_CUT.length - 2;
   let safeBody = escapeTicketText(body);
@@ -80,6 +113,16 @@ export function makeReadTicket(
     if (typeof result.title !== 'string' || typeof result.body !== 'string') {
       return { ok: false, reason: BAD_TICKET };
     }
-    return { ok: true, output: frameTicket(result.title, result.body) };
+    // A malformed metadata field is dropped; it does not fail a ticket whose title and body are read.
+    const labels = Array.isArray(result.labels) ? result.labels : undefined;
+    const meta: TicketMeta = {
+      state: typeof result.state === 'string' ? result.state : undefined,
+      labels:
+        labels !== undefined && labels.every((label) => typeof label === 'string')
+          ? labels
+          : undefined,
+      url: typeof result.url === 'string' ? result.url : undefined,
+    };
+    return { ok: true, output: frameTicket(result.title, result.body, meta) };
   };
 }

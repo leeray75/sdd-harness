@@ -9,6 +9,7 @@ import { commandPolicyFor, contextFor, type LiveSupplier } from '../agent/host';
 import type { Environment } from '../env/types';
 import type { RuleLogger } from '../policy/rule-event';
 import { logRuleEvent } from '../policy/rule-event';
+import type { TicketSource } from '../tools/read-ticket';
 import { createInProcessJobRunner, type BeforeGate, type JobRunner } from './job-runner';
 
 export interface AppJobRunnerOptions {
@@ -26,6 +27,8 @@ export interface AppJobRunnerOptions {
   maxTurns?: number;
   /** Runs before the gate for each tool call: the chat's claim of a new feature folder (D52). */
   beforeGate?: BeforeGate;
+  /** Where read_ticket reads from for this project (D54). Unset means the default source. */
+  ticketSource?: TicketSource;
 }
 
 /**
@@ -44,5 +47,6 @@ export async function createAppJobRunner(options: AppJobRunnerOptions): Promise<
     onRuleEvent: logRuleEvent(options.log),
     maxTurns: options.maxTurns,
     beforeGate: options.beforeGate,
+    ticketSource: options.ticketSource,
   });
 }

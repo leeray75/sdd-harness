@@ -37,6 +37,7 @@ import type {
   TrustRequest,
   TrustResult,
 } from './ssh-server-form';
+import type { IssueListItem, TrackerResult, TrackerStatus } from './tracker';
 
 /** Name of the single global the preload exposes to the renderer. */
 export const BRIDGE_GLOBAL_NAME = 'harness' as const;
@@ -70,6 +71,11 @@ export const IPC_CHANNELS = {
   sessionsAnswer: 'harness:sessions-answer',
   workspaceGetView: 'harness:workspace-get-view',
   workspaceSetView: 'harness:workspace-set-view',
+  trackerStatus: 'harness:tracker-status',
+  trackerSaveToken: 'harness:tracker-save-token',
+  trackerRemoveToken: 'harness:tracker-remove-token',
+  trackerSetRepo: 'harness:tracker-set-repo',
+  trackerListIssues: 'harness:tracker-list-issues',
 } as const;
 
 /** Event channel names. Main sends these to the renderer; each one must also be sent from src/main. */
@@ -187,5 +193,21 @@ export interface HarnessBridge {
       card: string;
       choice: number;
     }): Promise<{ ok: true } | { ok: false; reason: string }>;
+  };
+  /**
+   * The GitHub Issues tracker (p5-tracker-read, D54). Main checks the sender of each call; only the app's window may
+   * call it. The token crosses once, in saveToken; no call returns it, and no event carries it.
+   */
+  tracker: {
+    /** The connection, the login and the project's repository. With no project, only the connection. */
+    status(projectId?: string): Promise<TrackerStatus>;
+    /** Checks the token with GitHub, and stores it only when GitHub accepts it. */
+    saveToken(token: string): Promise<TrackerResult<{ login: string }>>;
+    /** Deletes the stored token for every project. */
+    removeToken(): Promise<TrackerResult<null>>;
+    /** Sets the project's repository (owner/name), or clears it with null. */
+    setRepo(projectId: string, repo: string | null): Promise<TrackerResult<TrackerStatus>>;
+    /** The open issues assigned to the token's login in the project's repository (at most 50). */
+    listIssues(projectId: string): Promise<TrackerResult<IssueListItem[]>>;
   };
 }

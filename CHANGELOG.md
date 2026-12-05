@@ -6,6 +6,11 @@ All notable changes to SDD Harness are recorded here. The format follows [Keep a
 
 ### Added
 
+- **GitHub Issues tracker** (`p5-tracker-read`, D54): the app connects GitHub Issues, read only, and the planner's `read_ticket` reads an issue from the project's repository
+  - A GitHub token is stored in the OS secret store, and it is saved only after GitHub accepts it. Connect tracker is in the project menu (Tracker…) and in the add wizard; Replace and Remove are in the dialog, and Remove shows its notice first.
+  - Each project reads its github.com origin, or an owner/name it saves for itself. The Tracker check reads "Connected to owner/name" when a token and a repository are known, without a network call.
+  - The planner's `read_ticket` reads `123` or `#123` from the project's repository, as untrusted data with the title, state, labels, URL and body (cut at 20,000 characters). A list call returns the open issues assigned to the token's login, at most 50, with no pull requests.
+  - The GitHub API address is `HARNESS_GITHUB_API_URL` in an unpackaged run only, for the tests. No test reaches the real GitHub API.
 - **Chat blocks** (`p5-chat-blocks`, D53): the planner can ask a question through a new `ask_user` tool, and the chat shows it as a card with choices (recommended first, "Question n of m") or a searchable pick list with Confirm.
   - A click on an option answers the card and sends the answer to the planner as the next turn, with a receipt in the chat (`Picked <label>` for a pick). A typed answer to the open card is saved and sent the same way, and shows as "Answered in your own words". An older unanswered card reads "Not answered".
   - The chat shows the planner's steps (done, refused, and the current one while a reply is written, with `+<n> more` after 30), and event lines for a feature started and for a spec locked. Sessions keep all of it across a restart.

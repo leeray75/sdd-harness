@@ -18,6 +18,8 @@ export interface FolderStepProps {
   /** The reason the folder dialog refused, shown beside Browse. */
   browseRefusal: string | null;
   onCheckAgain: () => void;
+  /** Opens the Connect GitHub Issues dialog in token-only mode (D54). */
+  onConnectTracker: () => void;
   /** The rules column, beside the checks (D49). */
   rules: ReactNode;
 }
@@ -57,6 +59,7 @@ export function FolderStep({
   checkRefusal,
   browseRefusal,
   onCheckAgain,
+  onConnectTracker,
   rules,
 }: FolderStepProps) {
   const checkAgainReasonId = useId();
@@ -129,7 +132,9 @@ export function FolderStep({
               ? Array.from({ length: SKELETON_ROWS }, (_, index) => (
                   <li key={index} className="add-check add-check--skeleton" aria-hidden="true" />
                 ))
-              : checks.map((check) => <CheckRow key={check.id} check={check} />)}
+              : checks.map((check) => (
+                  <CheckRow key={check.id} check={check} onConnectTracker={onConnectTracker} />
+                ))}
           </ul>
         </section>
 
@@ -140,7 +145,13 @@ export function FolderStep({
 }
 
 /** One check, as a row with no box: its status icon, a status word for screen readers, the title, detail and fix. */
-function CheckRow({ check }: { check: ProjectCheck }) {
+function CheckRow({
+  check,
+  onConnectTracker,
+}: {
+  check: ProjectCheck;
+  onConnectTracker: () => void;
+}) {
   const status = checkStatusText(check.status);
   return (
     <li className={`add-check add-check--${check.status}`}>
@@ -163,20 +174,9 @@ function CheckRow({ check }: { check: ProjectCheck }) {
         {check.fix === undefined ? null : <span className="add-check__fix">{check.fix}</span>}
       </span>
       {check.id === 'tracker' ? (
-        <Button
-          variant="secondary"
-          size="small"
-          disabled
-          title={check.fix ?? 'Connecting a tracker comes in a later phase'}
-          aria-describedby={`add-tracker-reason-${check.id}`}
-        >
+        <Button variant="secondary" size="small" onClick={onConnectTracker}>
           Connect tracker
         </Button>
-      ) : null}
-      {check.id === 'tracker' ? (
-        <span id={`add-tracker-reason-${check.id}`} className="sr-only">
-          {check.fix ?? 'Connecting a tracker comes in a later phase'}
-        </span>
       ) : null}
     </li>
   );

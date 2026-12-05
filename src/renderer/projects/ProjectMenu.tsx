@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, type RefObject } from 'react';
 import type { ProjectOverview } from '../../shared/project-overview';
-import { menuRules, rulesRule, type MenuItemRule } from './view';
+import { menuRules, rulesRule, trackerRule, type MenuItemRule } from './view';
 import './ProjectMenu.css';
 
 export interface ProjectMenuProps {
@@ -10,6 +10,8 @@ export interface ProjectMenuProps {
   /** The menu button. Focus returns to it on Escape or a click outside. */
   triggerRef: RefObject<HTMLButtonElement | null>;
   onRules: () => void;
+  /** Opens the Connect GitHub Issues dialog for this project (D54). */
+  onTracker: () => void;
   onRename: () => void;
   onRemove: () => void;
 }
@@ -56,6 +58,7 @@ export function ProjectMenu({
   onOpenChange,
   triggerRef,
   onRules,
+  onTracker,
   onRename,
   onRemove,
 }: ProjectMenuProps) {
@@ -109,6 +112,14 @@ export function ProjectMenu({
             onSelect={() => {
               onOpenChange(false);
               onRules();
+            }}
+          />
+          <MenuItem
+            label="Tracker…"
+            rule={trackerRule(project)}
+            onSelect={() => {
+              onOpenChange(false);
+              onTracker();
             }}
           />
           <MenuItem

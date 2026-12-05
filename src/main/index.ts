@@ -42,6 +42,10 @@ import { resolveChatModel } from './chat/model';
 import { createAddProjectCalls, type AddProjectCalls } from './projects/add';
 import { createProjectActions, type ProjectActions } from './projects/actions';
 import { runProjectChecks } from './projects/checks';
+import { REQUEST_TIMEOUT_MS } from '../shared/tracker';
+import { createTrackerCalls, type TrackerCalls } from './tracker/calls';
+import { createGithubClient, resolveGithubBaseUrl } from './tracker/github';
+import { createTrackerService } from './tracker/service';
 import { createProjectsOverview } from './projects/overview';
 import { createProjectRegistry } from './projects/registry';
 import { createProjectStore, type Project } from './projects/store';
@@ -114,6 +118,14 @@ function senderOf(sender: HumanActionSender): boolean {
     frameUrl: sender.frameUrl,
     appUrl,
   });
+}
+
+/** The GitHub Issues tracker's calls (p5-tracker-read, D54). Set up with the projects; a call before that is refused. */
+let trackerCalls: TrackerCalls | null = null;
+
+function trackerCallsOrThrow(): TrackerCalls {
+  if (trackerCalls === null) throw new Error('the tracker is not set up yet');
+  return trackerCalls;
 }
 
 /** The Projects screen's action channel (p4-projects-screen, D46). Set up with the registry; a call before that is refused. */
@@ -405,6 +417,42 @@ function registerIpcHandlers(): void {
     );
   });
 
+  // The GitHub Issues tracker (D54). Each handler checks the sender itself; the token crosses only in saveToken.
+  ipcMain.handle(IPC_CHANNELS.trackerStatus, (event: IpcMainInvokeEvent, raw: unknown) => {
+    return trackerCallsOrThrow().status(
+      { senderId: event.sender.id, frameUrl: event.senderFrame?.url },
+      raw,
+    );
+  });
+
+  ipcMain.handle(IPC_CHANNELS.trackerSaveToken, (event: IpcMainInvokeEvent, raw: unknown) => {
+    return trackerCallsOrThrow().saveToken(
+      { senderId: event.sender.id, frameUrl: event.senderFrame?.url },
+      raw,
+    );
+  });
+
+  ipcMain.handle(IPC_CHANNELS.trackerRemoveToken, (event: IpcMainInvokeEvent) => {
+    return trackerCallsOrThrow().removeToken({
+      senderId: event.sender.id,
+      frameUrl: event.senderFrame?.url,
+    });
+  });
+
+  ipcMain.handle(IPC_CHANNELS.trackerSetRepo, (event: IpcMainInvokeEvent, raw: unknown) => {
+    return trackerCallsOrThrow().setRepo(
+      { senderId: event.sender.id, frameUrl: event.senderFrame?.url },
+      raw,
+    );
+  });
+
+  ipcMain.handle(IPC_CHANNELS.trackerListIssues, (event: IpcMainInvokeEvent, raw: unknown) => {
+    return trackerCallsOrThrow().listIssues(
+      { senderId: event.sender.id, frameUrl: event.senderFrame?.url },
+      raw,
+    );
+  });
+
   // The chat sessions (D51). Each handler checks the sender first, then its parser. A send is not gesture-checked (D3).
   // A request that fails its parser, or names a project that is not known, is refused with its fixed reason.
   ipcMain.handle(IPC_CHANNELS.sessionsList, (event: IpcMainInvokeEvent, raw: unknown) => {
@@ -685,11 +733,38 @@ async function setUpProjects(): Promise<void> {
       return result;
     },
   };
+  // The GitHub Issues tracker (D54): one token for the app, each project's own repository. The dev project is
+  // found through the registry too, so its planner can read tickets; its repository cannot be saved (it is not stored).
+  const trackerService = createTrackerService({
+    secrets,
+    client: createGithubClient({
+      baseUrl: resolveGithubBaseUrl(process.env, app.isPackaged),
+      fetch: globalThis.fetch,
+      timeoutMs: REQUEST_TIMEOUT_MS,
+    }),
+    projects: {
+      get: (id) => createdRegistry.projects().find((project) => project.id === id) ?? null,
+      setTrackerRepo: (id, repo) => store.setTrackerRepo(id, repo),
+    },
+    envFor: (id) => createdRegistry.environmentOf(id),
+    logger: log,
+  });
+  trackerCalls = createTrackerCalls({
+    service: trackerService,
+    isTrustedSender: senderOf,
+    projectsChanged: () => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(EVENT_CHANNELS.projectsChanged);
+      }
+    },
+  });
+
   const chatRuns = createChatRuns({
     model: chatModel.ok ? { provider: chatModel.provider, model: chatModel.model } : null,
     store: runStore,
     environmentOf: (projectId) => createdRegistry.environmentOf(projectId),
     rootOf: (projectId) => createdRegistry.buildOptionsFor(projectId)?.root ?? null,
+    ticketSourceOf: (projectId) => trackerService.ticketSource(projectId),
     logRule: log,
     push: notifyChatRun,
     ids: () => randomUUID(),
@@ -751,7 +826,12 @@ async function setUpProjects(): Promise<void> {
     servers: () => servers.list(),
     environmentFor: (descriptor) =>
       environmentFor(descriptor, { ssh: { servers, secrets, logger: log } }),
-    runChecks: (env, root) => runProjectChecks(env, root),
+    // The wizard checks a folder before it is a project, so no saved repository applies; the origin is read (D54).
+    runChecks: (env, root) =>
+      runProjectChecks(env, root, {
+        tokenStored: trackerService.tokenStored(),
+        repoOverride: null,
+      }),
     chooseFolder,
     registry: createdRegistry,
     overview,

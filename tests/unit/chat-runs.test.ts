@@ -282,6 +282,57 @@ describe('errors end a run with a fixed text, and no key shows anywhere', () => 
   });
 });
 
+describe('read_ticket in the planner chat uses the project source (D54)', () => {
+  it('reads #7 through the project source and frames its metadata for the model', async () => {
+    const asked: string[] = [];
+    const made = await harness(
+      {
+        planner: [
+          { toolCalls: [{ name: 'read_ticket', args: { id: '#7' } }] },
+          { text: 'Summarised.' },
+        ],
+      },
+      {
+        ticketSourceOf: (projectId) => {
+          expect(projectId).toBe(PROJECT);
+          return {
+            read: async (id) => {
+              asked.push(id);
+              return {
+                ok: true,
+                title: 'Fix it',
+                body: 'Details of the fix',
+                state: 'open',
+                labels: ['bug'],
+                url: 'https://github.com/acme/widgets/issues/7',
+              };
+            },
+          };
+        },
+      },
+    );
+    const session = await newChat(made.store);
+    made.runs.start(PROJECT, session);
+    await until(() => !made.runs.isRunning(PROJECT, session));
+    expect(asked).toEqual(['#7']);
+    const sent = JSON.stringify(made.provider.requests);
+    expect(sent).toContain('Title: Fix it');
+    expect(sent).toContain('State: open');
+    expect(sent).toContain('URL: https://github.com/acme/widgets/issues/7');
+    expect(sent).toContain('Details of the fix');
+  });
+
+  it('answers that no tracker is configured when the chat has no source', async () => {
+    const made = await harness({
+      planner: [{ toolCalls: [{ name: 'read_ticket', args: { id: '#7' } }] }, { text: 'Noted.' }],
+    });
+    const session = await newChat(made.store);
+    made.runs.start(PROJECT, session);
+    await until(() => !made.runs.isRunning(PROJECT, session));
+    expect(JSON.stringify(made.provider.requests)).toContain('no tracker is configured');
+  });
+});
+
 describe('the gate on every planner call (AC3)', () => {
   it('refuses a write to src/x.ts with no feature open, logs a rule event, and writes nothing', async () => {
     const made = await harness({
