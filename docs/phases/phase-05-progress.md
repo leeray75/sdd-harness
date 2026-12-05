@@ -8,7 +8,7 @@ Status: in progress · Started: 2026-12-02
 | 2   | p5-chat-sessions    | Session store in app data per project and feature, restored on reopen; user and assistant messages, message box and copy; sessions of an unreachable project open read-only                                | done    | [SUMMARY](../specs/p5-chat-sessions/SUMMARY.md)   | `24999b3` (PR #43; work `39743f8`, close `be10c08`, CI fix `6fead88`)   |
 | 3   | p5-planner-chat     | Each message runs the planner job in main (D39) with the dev spike's model config; streaming replies with the "writing…" pill, cost under the card, Stop; the No providers banner when none is set         | done    | [SUMMARY](../specs/p5-planner-chat/SUMMARY.md)    | `0af5f3e` (PR #44; work `7158b29`, close `e9dd2d9`)                     |
 | 4   | p5-chat-blocks      | Click receipts, event lines, progress steps, question cards with choices (answers go back to the planner and drive planning), pickers                                                                      | done    | [SUMMARY](../specs/p5-chat-blocks/SUMMARY.md)     | `d21efd2` (PR #45; work `81f07b5`, close `8188794`)                     |
-| 5   | p5-tracker-read     | Read-only GitHub Issues tracker: token in the secret store, open issues assigned to the user, read one issue; the real `TicketSource` behind `read_ticket` (D8)                                            | pending |                                                   |                                                                         |
+| 5   | p5-tracker-read     | Read-only GitHub Issues tracker: token in the secret store, open issues assigned to the user, read one issue; the real `TicketSource` behind `read_ticket` (D8)                                            | done    | [SUMMARY](../specs/p5-tracker-read/SUMMARY.md)    | `9868ed1` (PR #46; work `3a7fe5d`, close `7b17143`)                     |
 | 6   | p5-new-feature-flow | New feature start screen with three ways in and readiness checks; ticket picker; describe-an-idea and import-a-spec paths into planning                                                                    | pending |                                                   |                                                                         |
 
 ## Decisions added
@@ -89,7 +89,26 @@ Still open, for `p5-chat-sessions`: chat state management (main owns the session
   - **Not run:** a real model. The e2e uses the fake server with the `ask_user` fixtures, so no `ask_user` call from a real model has been seen through the app. A run against the dev spike's address is needed before the row is closed, as for row 3.
   - **Carried to later rows:** the amber and green receipts (phase 6); the start screen and the ticket picker (rows 5 and 6); the planner's cards in the build loop are not built.
 
-- From `p5-tracker-read` (row 5, D54): row 6's ticket picker uses `harness.tracker.listIssues(projectId)` (the list, at most 50 open issues assigned to the token's login, no pull requests) and `harness.tracker.status(projectId)` for the connection. The Tracker check shows only in the add wizard, which is where the five checks are drawn; a checks view on the Projects screen is not in this phase.
+- From `p5-tracker-read` (row 5, D54):
+  - **Merged:**
+    - `9868ed1` (PR #46), with the work (`3a7fe5d`) and the close (`7b17143`).
+    - The PR run, `47431708652`, passed on every job, and so did the push run on `main`, `47467656387`.
+  - **The build.** One spec revision, before any review:
+    - Scenario 1 no longer asserts a Projects-screen Tracker check, because the checks are drawn only in the add wizard.
+    - Any 429 maps to the rate-limit text.
+    - The code already did both.
+  - **Review.** Round 1 passed with no findings. Full check: unit (124 files, 2688 passed), e2e (51 passed, 2 skipped).
+  - **For row 6:** the ticket picker uses `harness.tracker.listIssues(projectId)` (at most 50 open issues assigned to the token's login, no pull requests) and `harness.tracker.status(projectId)` for the connection.
+  - **Where the Tracker check shows:** only in the add wizard, where the five checks are drawn. A checks view on the Projects screen is not in this phase.
+  - **Readings the reviewer accepted:**
+    - an unknown project id gives the "unexpected answer" text;
+    - Tracker… is enabled for the dev project, where saving a repository gives that text;
+    - Scenario 3 asserts the framed `read_ticket` result reaching the model, not a visible step label.
+  - **Not run:** a real GitHub token, repository and issue list, and a real model calling `read_ticket`. The tests use the local fake server only.
+  - **Not checked by eye:** the dialog at 1440 by 900 (`test-results/tracker/`).
+  - **Runtime notes:**
+    - The frame's State, Labels and URL lines have no count cap on the read path, which GitHub's own label limits make practically unreachable.
+    - The e2e's mock keychain and weak-secrets settings stay in the unpackaged test run.
 
 ## Phase summary
 
