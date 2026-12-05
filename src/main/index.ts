@@ -38,6 +38,9 @@ import { log } from './log';
 import { createSessionStore, type SessionStore } from './sessions/store';
 import { specLockedTrigger } from './sessions/spec-locked';
 import { createChatRuns, type ChatRuns } from './chat/runs';
+import { listSpecFiles } from './chat/spec-files';
+import type { Environment } from './env/types';
+import { parseStartRequest, type SpecFileList, type StartResult } from '../shared/start-flow';
 import { resolveChatModel } from './chat/model';
 import { createAddProjectCalls, type AddProjectCalls } from './projects/add';
 import { createProjectActions, type ProjectActions } from './projects/actions';
@@ -163,6 +166,9 @@ interface ChatCalls {
   runs: ChatRuns;
   /** True when a chat model was resolved at start (D52). */
   modelConfigured: boolean;
+  /** The project's environment and root for the file list and the start (D55); null when unknown or unreachable. */
+  environmentOf: (projectId: string) => Environment | null;
+  rootOf: (projectId: string) => string | null;
 }
 
 let chatCalls: ChatCalls | null = null;
@@ -553,6 +559,44 @@ function registerIpcHandlers(): void {
     },
   );
 
+  // The start of the New feature screen (D55). Checked like a send: the sender, then the request. A bad request, or a
+  // project that is not known, is refused with its fixed reason; the runs check the reachability, the model and the file.
+  ipcMain.handle(
+    IPC_CHANNELS.sessionsStart,
+    async (event: IpcMainInvokeEvent, raw: unknown): Promise<StartResult> => {
+      assertTrustedSender(event);
+      const request = parseStartRequest(raw);
+      if (!request.ok) {
+        log.info('chat start invalid: refused (request)');
+        return { ok: false, reason: request.reason };
+      }
+      const calls = chatCallsOrThrow();
+      const state = calls.stateOf(request.value.project);
+      if (state === null) {
+        log.info(`chat start ${request.value.way}: refused (noProject)`);
+        return { ok: false, reason: CHAT_REASONS.noProject };
+      }
+      const result = await calls.runs.startFrom(request.value, state === 'connected');
+      if (result.ok) notifySessionsChanged();
+      return result;
+    },
+  );
+
+  // The project's Markdown files for "I already have a spec" (D55). Read through the environment, and only when reachable.
+  ipcMain.handle(
+    IPC_CHANNELS.specFiles,
+    async (event: IpcMainInvokeEvent, raw: unknown): Promise<SpecFileList> => {
+      assertTrustedSender(event);
+      const request = parseListRequest(raw);
+      if (!request.ok) return { ok: false, reason: request.reason };
+      const calls = chatCallsOrThrow();
+      const state = calls.stateOf(request.value.project);
+      if (state === null) return { ok: false, reason: CHAT_REASONS.noProject };
+      const env = state === 'connected' ? calls.environmentOf(request.value.project) : null;
+      return listSpecFiles(env, calls.rootOf(request.value.project));
+    },
+  );
+
   ipcMain.handle(IPC_CHANNELS.workspaceGetView, (event: IpcMainInvokeEvent) => {
     assertTrustedSender(event);
     return chatCallsOrThrow().store.getView();
@@ -780,6 +824,8 @@ async function setUpProjects(): Promise<void> {
     stateOf: (projectId) => createdRegistry.stateOf(projectId),
     runs: chatRuns,
     modelConfigured: chatModel.ok,
+    environmentOf: (projectId) => createdRegistry.environmentOf(projectId),
+    rootOf: (projectId) => createdRegistry.buildOptionsFor(projectId)?.root ?? null,
   };
   humanActions.register('approve-spec', createdRegistry.handlerFor('approve-spec'));
   humanActions.register('edit-approved-spec', createdRegistry.handlerFor('edit-approved-spec'));

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '../components/Button';
 import { SPEC_LOCKED_TEXT, featureStartedText, tokensText } from '../../shared/chat-run';
+import { startReceiptText } from '../../shared/start-flow';
 import {
   separatorText,
   timeText,
@@ -311,6 +312,16 @@ export function ChatView({
       rows.push(
         <li key={`answer-${at}`} className="chat-blocks__receipt">
           <Receipt text={text} />
+        </li>,
+      );
+      return;
+    }
+    if (item.kind === 'start') {
+      // A start (D55) shows its receipt, right-aligned, with its time; a paste's bubble follows as a user message.
+      rows.push(
+        <li key={`start-${at}`} className="chat-blocks__receipt">
+          <Receipt text={startReceiptText(item.line)} />
+          <span className="chat-msg__time">· {timeText(item.line.at)}</span>
         </li>,
       );
       return;

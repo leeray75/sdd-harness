@@ -30,6 +30,7 @@ Settled with the user at the phase start (2026-12-02):
 Still open, for `p5-chat-sessions`: chat state management (main owns the session, the renderer subscribes by push, as D46 does for projects, is the starting proposal) and the message persistence format (append-only JSON lines per feature is the starting proposal).
 
 - D54 (`p5-tracker-read`): GitHub Issues tracker, read only: one app token in the secret store (checked on save against `GET /user`), each project's repository (its github.com origin, or a saved owner/name), a main-window list of the open issues assigned to the login (at most 50), and the planner's `read_ticket` reading `123` or `#123` from the project's repository as untrusted data. Amends D45's tracker check, which now passes when a token and a repository are known.
+- D55 (`p5-new-feature-flow`): New feature start: the start screen with three ways in (a ticket picked from the open issues without a spec, a project Markdown file or pasted text, and Describe an idea), readiness checks, the start line in the session file (the file version stays 1), the start call with its checks and log line, the planner prompts built from the start line, and the hidden issues with a spec (amends D54). Amends D51 and D53 with the start line.
 
 ## Follow-ups
 
@@ -109,6 +110,13 @@ Still open, for `p5-chat-sessions`: chat state management (main owns the session
   - **Runtime notes:**
     - The frame's State, Labels and URL lines have no count cap on the read path, which GitHub's own label limits make practically unreachable.
     - The e2e's mock keychain and weak-secrets settings stay in the unpackaged test run.
+
+- From `p5-new-feature-flow` (row 6, D55):
+  - **Built:** the start screen on the New item (the heading, the readiness chips, the three cards, Or continue); the ticket picker, which lists `tracker.listIssues` without the issues that a SPECS.md names; the file and paste path of "I already have a spec", with a file list from the project through its environment; Describe an idea, which focuses the message box; the start line in the session file (the file version stays 1) and the planner's prompts built from it.
+  - **Build notes:** the planner's start call is named `startFrom` in `src/main/chat/runs.ts`, because `start(project, session)` already sends a message's run; the IPC channel is `harness:sessions-start`, as the spec says. The ticket title is cut to the request's 200 characters before it is sent. The chips and cards wait for the tracker status, so a card is never read as "not connected" before main answers.
+  - **Carried to phase 6 and phase 8:** the Next bar and the documents pane; the "Workflow rules on" and "N models ready" chips; the amber and green receipts.
+  - **Not run:** a real GitHub issue list and a real model calling `read_ticket` or `read_file` on a start; the tests use the fake servers only.
+  - **Compared by eye:** the cards view and the chat after a pick at 1440 by 900, against `Flow0Empty.png` and `Flow1Start.png` (`test-results/new-feature-flow/`); the kept differences are in design-notes §7.
 
 ## Phase summary
 

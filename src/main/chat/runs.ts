@@ -28,6 +28,13 @@ import {
   type ChatReplyStatus,
   type ChatStep,
 } from '../../shared/chat-sessions';
+import {
+  START_REASONS,
+  startPromptOf,
+  type StartLine,
+  type StartRequest,
+  type StartResult,
+} from '../../shared/start-flow';
 import { isFeatureSlug } from '../../shared/spec-docs';
 import { createAppJobRunner, type AppJobRunnerOptions } from '../workflow/app-runner';
 import type { TicketSource } from '../tools/read-ticket';
@@ -85,6 +92,13 @@ export type ChatRunStart = { ok: true } | { ok: false; reason: string };
 export interface ChatRuns {
   /** Starts the planner for the session's last message. Returns at once; the run goes on in the background. */
   start(project: string, session: string): ChatRunStart;
+  /**
+   * The start call of the New feature screen (D55). Checks, in order: the project is reachable, a model is set, and for
+   * a file, that it is a regular file of the project. Then it creates a chat-only session with the start line and runs
+   * the planner with the start prompt. A refusal writes nothing. `reachable` is main's own check of the project. Logs one
+   * line with the way and the outcome, and no path, title, number or text.
+   */
+  startFrom(request: StartRequest, reachable: boolean): Promise<StartResult>;
   /**
    * Answers the session's open card (D53) with an option's index, and starts the planner with the answer as its prompt.
    * Refused, with no write, when there is no model, the session has a run, the project is unreachable or unknown, the
@@ -154,9 +168,18 @@ function isMissing(error: unknown): boolean {
 function historyFrom(items: readonly ChatItem[]): Message[] {
   const out: Message[] = [];
   const asks = new Map<string, AskCard>();
+  // A start line becomes its prompt (D55). A pasted spec's bubble follows its start line and holds the text the prompt
+  // already has, so that one user message is not added again.
+  let skipBubble = false;
   for (const item of items) {
-    if (item.kind === 'message') {
+    const skip = skipBubble;
+    skipBubble = false;
+    if (item.kind === 'start') {
+      out.push({ role: 'user', text: startPromptOf(item.line) });
+      skipBubble = item.line.way === 'paste';
+    } else if (item.kind === 'message') {
       const message = item.message;
+      if (skip && message.role === 'user') continue;
       if (message.role === 'user') {
         out.push({ role: 'user', text: message.text });
       } else {
@@ -477,6 +500,42 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
       }
       void execute(run, answerPromptOf(ask, choice), history, view.summary.feature);
       return { ok: true };
+    },
+
+    async startFrom(request, reachable) {
+      const way = request.way;
+      const refused = (code: string, reason: string): StartResult => {
+        logRule.info(`chat start ${way}: refused (${code})`);
+        return { ok: false, reason };
+      };
+      if (!reachable) return refused('unreachable', START_REASONS.unreachable);
+      const env = options.environmentOf(request.project);
+      const root = options.rootOf(request.project);
+      if (env === null || root === null) return refused('unreachable', START_REASONS.unreachable);
+      if (model === null) return refused('noModel', START_REASONS.noModel);
+      const at = options.now();
+      let line: StartLine;
+      if (request.way === 'ticket') {
+        line = { kind: 'start', way: 'ticket', ticket: request.ticket, title: request.title, at };
+      } else if (request.way === 'file') {
+        // The file must be a regular file of the project now; the planner's read_file checks the path again (D55).
+        try {
+          const found = await env.files.stat(env.path.join(root, request.path));
+          if (!found.isFile()) return refused('fileMissing', START_REASONS.fileMissing);
+        } catch {
+          return refused('fileMissing', START_REASONS.fileMissing);
+        }
+        line = { kind: 'start', way: 'file', path: request.path, at };
+      } else {
+        line = { kind: 'start', way: 'paste', text: request.text, at };
+      }
+      const made = await store.createStartedSession(request.project, line);
+      if (!made.ok) return refused('create', made.reason);
+      const run = newRun(request.project, made.session.id);
+      runs.set(made.session.id, run);
+      void execute(run, startPromptOf(line), [], null);
+      logRule.info(`chat start ${way}: accepted`);
+      return { ok: true, session: made.session };
     },
 
     stop(project, session) {

@@ -21,6 +21,7 @@ import type {
   WorkspaceView,
 } from './chat-sessions';
 import type { HumanActionResult, HumanRequest } from './human-actions';
+import type { SpecFileList, StartRequest, StartResult } from './start-flow';
 import type {
   ProjectActionRequest,
   ProjectActionResult,
@@ -69,6 +70,8 @@ export const IPC_CHANNELS = {
   sessionsStop: 'harness:sessions-stop',
   sessionsRunState: 'harness:sessions-run-state',
   sessionsAnswer: 'harness:sessions-answer',
+  sessionsStart: 'harness:sessions-start',
+  specFiles: 'harness:spec-files',
   workspaceGetView: 'harness:workspace-get-view',
   workspaceSetView: 'harness:workspace-set-view',
   trackerStatus: 'harness:tracker-status',
@@ -138,6 +141,8 @@ export interface HarnessBridge {
     action(request: ProjectActionRequest): Promise<ProjectActionResult>;
     /** Calls `cb` (with no argument) when the overview changed. Returns a function that removes this listener. */
     onChanged(cb: () => void): () => void;
+    /** The project's Markdown files for "I already have a spec" (D55). Main checks the sender and the project id. */
+    specFiles(projectId: string): Promise<SpecFileList>;
   };
   /**
    * The saved SSH servers (p4-ssh-server-add, D48). Main checks the sender, the request and the gesture of each call.
@@ -166,6 +171,11 @@ export interface HarnessBridge {
     read(project: string, session: string): Promise<SessionView | { ok: false; reason: string }>;
     /** Appends a user message. A refusal names its fixed reason, and nothing is written. */
     send(request: SendRequest): Promise<SendResult>;
+    /**
+     * Starts a session from the New feature screen (D55): a ticket, a project file or pasted text. Main checks the sender
+     * and the request; a refusal names its fixed reason and writes nothing. Not gesture-checked: it is not a human action.
+     */
+    start(request: StartRequest): Promise<StartResult>;
     /** The saved Workspace view (the project and the selection). */
     getView(): Promise<WorkspaceView>;
     /** Saves the Workspace view. */

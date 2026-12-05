@@ -24,6 +24,7 @@ import type {
   SessionView,
   WorkspaceView,
 } from '../shared/chat-sessions';
+import type { SpecFileList, StartRequest, StartResult } from '../shared/start-flow';
 import type { ChatRunEvent, ModelState, RunState } from '../shared/chat-run';
 import type { HumanActionResult, HumanRequest } from '../shared/human-actions';
 import type {
@@ -93,6 +94,9 @@ const harness: HarnessBridge = {
         ipcRenderer.removeListener(EVENT_CHANNELS.projectsChanged, listener);
       };
     },
+    // The project's Markdown files for "I already have a spec" (D55). Only the project id is passed.
+    specFiles: (projectId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.specFiles, { project: projectId }) as Promise<SpecFileList>,
   },
   // The chat sessions (D51). Each call passes only its own fields; main checks the sender and the request.
   sessions: {
@@ -104,6 +108,9 @@ const harness: HarnessBridge = {
       >,
     send: (request: SendRequest) =>
       ipcRenderer.invoke(IPC_CHANNELS.sessionsSend, request) as Promise<SendResult>,
+    // The start of the New feature screen (D55). The request goes to main as it is; main checks it and the sender.
+    start: (request: StartRequest) =>
+      ipcRenderer.invoke(IPC_CHANNELS.sessionsStart, request) as Promise<StartResult>,
     getView: () => ipcRenderer.invoke(IPC_CHANNELS.workspaceGetView) as Promise<WorkspaceView>,
     setView: (view: WorkspaceView) =>
       ipcRenderer.invoke(IPC_CHANNELS.workspaceSetView, view) as Promise<

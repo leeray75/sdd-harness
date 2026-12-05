@@ -44,14 +44,30 @@ export function ProjectSwitcher({
   // mousedown: the browser moves focus to the clicked element after mousedown, which would take the focus back.
   useEffect(() => {
     if (!open) return;
+    function isOutside(target: EventTarget | null): boolean {
+      return !rootRef.current?.contains(target as Node);
+    }
     function onClick(event: MouseEvent) {
-      if (!rootRef.current?.contains(event.target as Node)) {
+      if (isOutside(event.target)) {
         onOpenChange(false);
         triggerRef.current?.focus();
       }
     }
+    // A press outside also closes it. A disabled control gets no click event (the New feature start cards are disabled
+    // with no model), so the click alone would leave the popover open. The trigger takes focus on the next task, after
+    // the browser has moved focus for the press.
+    function onPointerDown(event: PointerEvent) {
+      if (isOutside(event.target)) {
+        onOpenChange(false);
+        window.setTimeout(() => triggerRef.current?.focus(), 0);
+      }
+    }
     document.addEventListener('click', onClick, true);
-    return () => document.removeEventListener('click', onClick, true);
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => {
+      document.removeEventListener('click', onClick, true);
+      document.removeEventListener('pointerdown', onPointerDown, true);
+    };
   }, [open, onOpenChange]);
 
   /** Closes the popover and gives focus back to the trigger (Esc, and after a pick). */

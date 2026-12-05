@@ -42,6 +42,12 @@ import {
 } from '../../shared/chat-sessions';
 import { CHAT_RUN_REASONS } from '../../shared/chat-run';
 import { isProjectId } from '../../shared/human-actions';
+import {
+  START_REASONS,
+  parseStartLine,
+  startTitleOf,
+  type StartLine,
+} from '../../shared/start-flow';
 import { isFeatureSlug } from '../../shared/spec-docs';
 import { localEnvironment } from '../env';
 import type { Logger } from '../log';
@@ -123,7 +129,17 @@ export interface SessionStore {
    * session of the project holds, a full file or a failed write.
    */
   link(project: string, session: string, feature: string): Promise<StoreResult>;
+  /**
+   * Creates a chat-only session for a start (D55): its header, then its start line, and for pasted text the text as a
+   * user message, in one append. Refuses with `create` when the session cannot be saved, `save` when the append fails,
+   * `full` past the limits, and START_REASONS.request for a bad line. Nothing is written for a refusal.
+   */
+  createStartedSession(project: string, line: StartLine): Promise<StartCreateResult>;
 }
+
+/** The result of a start: the new session's summary, or the fixed reason it was refused. */
+export type StartCreateResult =
+  { ok: true; session: SessionSummary } | { ok: false; reason: string };
 
 /** An answer to an open card (D53): the option's index, or the id of the typed user message. */
 export type CardAnswer = { card: string; choice: number } | { card: string; message: string };
@@ -194,6 +210,20 @@ function answerLine(answer: CardAnswer, at: number): string {
 /** The JSON line of an event (D53), with the newline that ends it. */
 function eventLine(event: EventName, feature: string, at: number): string {
   return `${JSON.stringify({ kind: 'event', event, feature, at })}\n`;
+}
+
+/** The JSON line of a start (D55), with the newline that ends it: the keys of its way, and nothing else. */
+function startLineText(line: StartLine): string {
+  const record: Record<string, unknown> = { kind: 'start', way: line.way, at: line.at };
+  if (line.way === 'ticket') {
+    record['ticket'] = line.ticket;
+    record['title'] = line.title;
+  } else if (line.way === 'file') {
+    record['path'] = line.path;
+  } else {
+    record['text'] = line.text;
+  }
+  return `${JSON.stringify(record)}\n`;
 }
 
 /** The `kind` of a parsed line, or undefined when it has none. */
@@ -334,6 +364,16 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
         continue;
       }
       const kind = kindOfLine(parsed);
+      if (kind === 'start') {
+        // A start line (D55) is only the first item of the file; one anywhere else is skipped and counted.
+        const start = valid ? parseStartLine(parsed) : null;
+        if (start === null || !start.ok || items.length > 0) {
+          skipped++;
+          continue;
+        }
+        items.push({ kind: 'start', line: start.value });
+        continue;
+      }
       if (kind === 'link') {
         // A link (D52) sets the feature when the header has none; the last valid one wins. Otherwise it is skipped.
         const link = valid ? parseLinkLine(parsed) : null;
@@ -605,6 +645,45 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     return entry.messages.some((message) => message.role === 'user' && message.id === id);
   }
 
+  /** Creates a chat-only session for a start (D55), through the send queue. See SessionStore.createStartedSession. */
+  async function createStarted(project: string, line: StartLine): Promise<StartCreateResult> {
+    const checked = parseStartLine(line);
+    if (!checked.ok) return fail(START_REASONS.request);
+    const start = checked.value;
+    const made = await createSession(project, null, startTitleOf(start));
+    if (made === null) return fail(CHAT_REASONS.create);
+    const at = start.at;
+    let text = startLineText(start);
+    let message: ChatMessage | null = null;
+    if (start.way === 'paste') {
+      message = { id: newId(), role: 'user', text: start.text, at };
+      if (!isSessionId(message.id)) {
+        await dropSession(made);
+        return fail(CHAT_REASONS.save);
+      }
+      text += messageLine(message);
+    }
+    const full = checkLimits(made, text);
+    if (full !== null) {
+      await dropSession(made);
+      return fail(full);
+    }
+    const saved = await appendLine(made, text, () => {
+      made.items.push({ kind: 'start', line: start });
+      if (message !== null) {
+        made.messages.push(message);
+        made.items.push({ kind: 'message', message });
+      }
+      made.bytes += Buffer.byteLength(text, 'utf8');
+    });
+    if (!saved) {
+      logger.error(`chat: a start for session ${made.id} could not be saved`);
+      await dropSession(made);
+      return fail(CHAT_REASONS.save);
+    }
+    return { ok: true, session: summaryOf(made) };
+  }
+
   /** The session of a project linked to this feature, the newest when several are. */
   function linkedTo(project: string, feature: string): Entry | undefined {
     let best: Entry | undefined;
@@ -780,6 +859,15 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
         return fail(CHAT_REASONS.save);
       }
     },
+
+    createStartedSession: (project, line) =>
+      enqueue(SENDS_KEY, async (): Promise<StartCreateResult> => {
+        try {
+          return await createStarted(project, line);
+        } catch {
+          return fail(CHAT_REASONS.create);
+        }
+      }),
 
     link: (project, session, feature) =>
       enqueue(SENDS_KEY, async (): Promise<StoreResult> => {

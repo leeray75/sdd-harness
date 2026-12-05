@@ -6,6 +6,11 @@ All notable changes to SDD Harness are recorded here. The format follows [Keep a
 
 ### Added
 
+- **New feature start screen** (`p5-new-feature-flow`, D55): the New feature item shows a start screen in place of an empty chat, with readiness chips (model, GitHub, project), three ways in, and Or continue.
+  - Start from a ticket lists the project's open GitHub issues assigned to you, without the ones that already have a spec in `docs/specs/`. Pick one and the planner reads it with `read_ticket`; the receipt reads `Picked #<n> · <title>`.
+  - I already have a spec imports a Markdown file of the project, or pasted text, and the planner checks it for gaps only. Describe an idea focuses the message box, and a typed send works as before.
+  - A way that is not ready is disabled with its reason: no model connected, or an unreachable project. Without GitHub connected, the ticket card reads Connect GitHub and opens the Connect GitHub Issues dialog.
+  - The session file may open with one start line (the file version stays 1), and the planner's first prompt is built from it. The start call refuses a bad request, a missing file or a missing model before any write, and logs one line with no path, title, number or text.
 - **GitHub Issues tracker** (`p5-tracker-read`, D54): the app connects GitHub Issues, read only, and the planner's `read_ticket` reads an issue from the project's repository
   - A GitHub token is stored in the OS secret store, and it is saved only after GitHub accepts it. Connect tracker is in the project menu (Tracker…) and in the add wizard; Replace and Remove are in the dialog, and Remove shows its notice first.
   - Each project reads its github.com origin, or an owner/name it saves for itself. The Tracker check reads "Connected to owner/name" when a token and a repository are known, without a network call.

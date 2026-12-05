@@ -22,6 +22,8 @@ import {
   type TrackerStatus,
   type TrackerText,
 } from '../../shared/tracker';
+import { scanSpecFolders } from '../workflow/spec-folders';
+import { ticketHasSpec } from '../../shared/start-flow';
 import type { GithubClient } from './github';
 
 /** The secret name the token is stored under (D54). */
@@ -276,8 +278,10 @@ export function createTrackerService(deps: TrackerServiceDeps): TrackerService {
       const who = await loginFor(token);
       if (!who.ok) return fail('list issues', who.reason);
       const listed = await client.listAssigned(token, picked.ref, who.value);
-      logOutcome('list issues', listed.ok ? null : listed.reason);
-      return listed;
+      if (!listed.ok) return fail('list issues', listed.reason);
+      const value = await withoutSpecced(project, picked.ref, listed.value);
+      logOutcome('list issues', null);
+      return { ok: true, value };
     },
 
     ticketSource(projectId) {
@@ -321,6 +325,34 @@ export function createTrackerService(deps: TrackerServiceDeps): TrackerService {
   function fail<T>(call: string, reason: TrackerText): TrackerResult<T> {
     logOutcome(call, reason);
     return { ok: false, reason };
+  }
+
+  /**
+   * The issues the New feature picker lists (D55): every issue except one that a SPECS.md of the project names by its
+   * `ticket:`. The project is read through its environment, and the scan reads the folders only. When the scan fails,
+   * the list is returned as it is, and the failure is logged without a path.
+   */
+  async function withoutSpecced(
+    project: Project,
+    repo: RepoRef,
+    issues: IssueListItem[],
+  ): Promise<IssueListItem[]> {
+    try {
+      const env = envFor(project.id);
+      if (env === null || env.connection.state() === 'unreachable') {
+        throw new Error('the environment is not reachable');
+      }
+      const folders = await scanSpecFolders(env, project.root);
+      const tickets = folders
+        .map((folder) => folder.parsed.specs.ticket)
+        .filter((ticket) => ticket !== '');
+      return issues.filter(
+        (issue) => !tickets.some((ticket) => ticketHasSpec(ticket, issue.number, repo)),
+      );
+    } catch {
+      logger.error('tracker: the spec folders could not be read, so the list is not filtered');
+      return issues;
+    }
   }
 
   function ticketFail(call: string, reason: TrackerText): TrackerTicket {
