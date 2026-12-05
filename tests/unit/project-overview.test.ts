@@ -32,7 +32,7 @@ function feature(
   newestMtime: number,
   round: number | null = null,
 ): OpenFeature {
-  return { feature: slug, node, stage: stageOf(node), round, newestMtime };
+  return { feature: slug, node, stage: stageOf(node), round, newestMtime, ticket: '' };
 }
 
 function project(overrides: Partial<ProjectOverview> = {}): ProjectOverview {
@@ -321,14 +321,14 @@ describe('shippedThisWeek (Design §1)', () => {
         project({
           name: 'Alpha',
           shipped: [
-            { feature: 'a-one', closedAt: NOW - 2 * DAY },
-            { feature: 'a-two', closedAt: NOW - DAY },
+            { feature: 'a-one', closedAt: NOW - 2 * DAY, ticket: '' },
+            { feature: 'a-two', closedAt: NOW - DAY, ticket: '' },
           ],
         }),
         project({
           id: 'b',
           name: 'Beta',
-          shipped: [{ feature: 'b-one', closedAt: NOW - 3 * DAY }],
+          shipped: [{ feature: 'b-one', closedAt: NOW - 3 * DAY, ticket: '' }],
         }),
       ),
     );
@@ -345,7 +345,7 @@ describe('shippedThisWeek (Design §1)', () => {
         project({
           state: 'unreachable',
           name: 'Gone',
-          shipped: [{ feature: 'kept', closedAt: NOW - DAY }],
+          shipped: [{ feature: 'kept', closedAt: NOW - DAY, ticket: '' }],
         }),
       ),
     );
@@ -429,7 +429,7 @@ describe('no node id in any derived text (AC1)', () => {
           feature('feat-g', 'reviewing', 4, 2),
           feature('feat-h', 'implementing', 3, null),
         ],
-        shipped: [{ feature: 'feat-z', closedAt: NOW - DAY }],
+        shipped: [{ feature: 'feat-z', closedAt: NOW - DAY, ticket: '' }],
       }),
     ];
     const model = overview(...projects);

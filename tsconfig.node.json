@@ -24,5 +24,9 @@
     "vitest.live.config.mts",
     "playwright.config.ts"
   ],
-  "exclude": ["node_modules", "tests/unit/chat-blocks-render.test.ts"]
+  "exclude": [
+    "node_modules",
+    "tests/unit/chat-blocks-render.test.ts",
+    "tests/unit/stage-stepper-render.test.ts"
+  ]
 }

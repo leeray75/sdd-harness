@@ -27,7 +27,7 @@ function open(
   round: number | null = null,
   newestMtime = 1,
 ): OpenFeature {
-  return { feature, node, stage: stageOf(node), round, newestMtime };
+  return { feature, node, stage: stageOf(node), round, newestMtime, ticket: '' };
 }
 
 function project(overrides: Partial<ProjectOverview> = {}): ProjectOverview {
@@ -143,8 +143,8 @@ describe('historyItems', () => {
     const items = historyItems(
       project({
         history: [
-          { feature: 'old-one', closedAt: NOW - 30 * DAY },
-          { feature: 'new-one', closedAt: NOW - DAY },
+          { feature: 'old-one', closedAt: NOW - 30 * DAY, ticket: '' },
+          { feature: 'new-one', closedAt: NOW - DAY, ticket: '' },
         ],
       }),
       NOW,
@@ -197,7 +197,7 @@ describe('filterByName', () => {
 
   it('works for both list shapes', () => {
     const history = historyItems(
-      project({ history: [{ feature: 'beta', closedAt: NOW - DAY }] }),
+      project({ history: [{ feature: 'beta', closedAt: NOW - DAY, ticket: '' }] }),
       NOW,
     );
     expect(filterByName(history, 'bet')).toHaveLength(1);
@@ -223,7 +223,7 @@ describe('no node id in any derived text', () => {
       return [item.word, item.nextStep];
     });
     const dates = historyItems(
-      project({ history: [{ feature: 'feat', closedAt: NOW - DAY }] }),
+      project({ history: [{ feature: 'feat', closedAt: NOW - DAY, ticket: '' }] }),
       NOW,
     ).map((item) => item.date);
     for (const text of [...items, ...dates, READ_ONLY_TEXT, NEW_FEATURE_READ_ONLY_REASON]) {

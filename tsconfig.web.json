@@ -13,5 +13,10 @@
     "resolveJsonModule": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["src/renderer/**/*", "src/shared/**/*", "tests/unit/chat-blocks-render.test.ts"]
+  "include": [
+    "src/renderer/**/*",
+    "src/shared/**/*",
+    "tests/unit/chat-blocks-render.test.ts",
+    "tests/unit/stage-stepper-render.test.ts"
+  ]
 }

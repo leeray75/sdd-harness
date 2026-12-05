@@ -136,8 +136,8 @@ describe('parseTicketId', () => {
 });
 
 describe('tracker texts and limits', () => {
-  it('has the fourteen fixed texts, none with a token-like or URL text', () => {
-    expect(Object.keys(TRACKER_TEXTS)).toHaveLength(14);
+  it('has the fifteen fixed texts, none with a token-like or URL text', () => {
+    expect(Object.keys(TRACKER_TEXTS)).toHaveLength(15);
     for (const text of Object.values(TRACKER_TEXTS)) {
       expect(text.length).toBeGreaterThan(0);
       expect(text).not.toMatch(/https?:\/\//);

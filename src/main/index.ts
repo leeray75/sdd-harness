@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -458,6 +458,13 @@ function registerIpcHandlers(): void {
       raw,
     );
   });
+  // The ticket chip opens a feature's GitHub issue (p6-stepper-and-header, D56). Main builds and checks the URL.
+  ipcMain.handle(IPC_CHANNELS.trackerOpenTicket, (event: IpcMainInvokeEvent, raw: unknown) => {
+    return trackerCallsOrThrow().openTicket(
+      { senderId: event.sender.id, frameUrl: event.senderFrame?.url },
+      raw,
+    );
+  });
 
   // The chat sessions (D51). Each handler checks the sender first, then its parser. A send is not gesture-checked (D3).
   // A request that fails its parser, or names a project that is not known, is refused with its fixed reason.
@@ -801,6 +808,17 @@ async function setUpProjects(): Promise<void> {
         mainWindow.webContents.send(EVENT_CHANNELS.projectsChanged);
       }
     },
+    // The ticket comes from the overview (D46), which is created below; the call runs only after startup.
+    ticketOf: async (projectId, feature) => {
+      const listed = await overview.list();
+      const project = listed.projects.find((candidate) => candidate.id === projectId);
+      const found = [...(project?.open ?? []), ...(project?.history ?? [])].find(
+        (item) => item.feature === feature,
+      );
+      return found?.ticket ?? null;
+    },
+    openExternal: (url) => shell.openExternal(url),
+    logger: log,
   });
 
   const chatRuns = createChatRuns({

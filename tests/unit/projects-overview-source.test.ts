@@ -32,7 +32,12 @@ function project(
 function folder(
   feature: string,
   node: PathId,
-  options: { newestMtime?: number; round?: number | null; summaryMtime?: number } = {},
+  options: {
+    newestMtime?: number;
+    round?: number | null;
+    summaryMtime?: number;
+    ticket?: string;
+  } = {},
 ): SpecFolder {
   const files = Object.fromEntries(
     SPEC_FILES.map((name: SpecFileName) => [
@@ -51,7 +56,9 @@ function folder(
   return {
     feature,
     files,
-    parsed: {},
+    parsed: {
+      specs: { present: true, status: 'draft', ticket: options.ticket ?? '', problems: [] },
+    },
     detection: { node, stage: stageOf(node), round: options.round ?? null, source: null },
     newestMtime: options.newestMtime ?? 1,
   } as unknown as SpecFolder;
@@ -311,8 +318,8 @@ describe('shipped window and open facts (AC4)', () => {
     ]);
     const overview = await build(f).list();
     expect(overview.projects[0]?.shipped).toEqual([
-      { feature: 'edge', closedAt: NOW - 7 * DAY },
-      { feature: 'fresh', closedAt: NOW - DAY },
+      { feature: 'edge', closedAt: NOW - 7 * DAY, ticket: '' },
+      { feature: 'fresh', closedAt: NOW - DAY, ticket: '' },
     ]);
   });
 
@@ -332,6 +339,7 @@ describe('shipped window and open facts (AC4)', () => {
         stage: stageOf('implementing'),
         round: 2,
         newestMtime: 4,
+        ticket: '',
       },
     ]);
   });
@@ -373,10 +381,12 @@ describe('history (p5-workspace-shell, Design §4)', () => {
     ]);
     const overview = await build(f).list();
     expect(overview.projects[0]?.history).toEqual([
-      { feature: 'old', closedAt: NOW - 30 * DAY },
-      { feature: 'fresh', closedAt: NOW - DAY },
+      { feature: 'old', closedAt: NOW - 30 * DAY, ticket: '' },
+      { feature: 'fresh', closedAt: NOW - DAY, ticket: '' },
     ]);
-    expect(overview.projects[0]?.shipped).toEqual([{ feature: 'fresh', closedAt: NOW - DAY }]);
+    expect(overview.projects[0]?.shipped).toEqual([
+      { feature: 'fresh', closedAt: NOW - DAY, ticket: '' },
+    ]);
   });
 
   it('an unreachable project keeps its last history', async () => {
@@ -390,7 +400,7 @@ describe('history (p5-workspace-shell, Design §4)', () => {
     const overview = await source.list();
     expect(overview.projects[0]).toMatchObject({
       state: 'unreachable',
-      history: [{ feature: 'old', closedAt: NOW - 30 * DAY }],
+      history: [{ feature: 'old', closedAt: NOW - 30 * DAY, ticket: '' }],
     });
     source.close();
   });
@@ -420,6 +430,28 @@ describe('merged recompute (AC4)', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(f.scan).toHaveBeenCalledTimes(2);
     expect(f.onChanged).toHaveBeenCalledTimes(2);
+    source.close();
+  });
+});
+
+describe('the ticket of an open or shipped feature (p6-stepper-and-header, AC6)', () => {
+  it('carries the cleaned SPECS.md ticket on open and shipped features, and "" when it is absent', async () => {
+    const f = fakes();
+    f.setProjects([project('a', 'Alpha', '/a')]);
+    f.foldersByRoot.set('/a', [
+      folder('open-one', 'spec-drafted', { ticket: '  7\u0007 ' }),
+      folder('open-two', 'planning'),
+      folder('done-one', 'closed', { summaryMtime: NOW - DAY, ticket: '#12' }),
+    ]);
+    const source = build(f);
+    const listed = await source.list();
+    const [alpha] = listed.projects;
+    expect(alpha?.open.map((item) => [item.feature, item.ticket])).toEqual([
+      ['open-one', '7'],
+      ['open-two', ''],
+    ]);
+    expect(alpha?.shipped).toEqual([{ feature: 'done-one', closedAt: NOW - DAY, ticket: '#12' }]);
+    expect(alpha?.history).toEqual([{ feature: 'done-one', closedAt: NOW - DAY, ticket: '#12' }]);
     source.close();
   });
 });

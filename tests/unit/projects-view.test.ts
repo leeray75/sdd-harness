@@ -68,6 +68,7 @@ describe('cardTone', () => {
           stage: stageOf('spec-drafted'),
           round: null,
           newestMtime: 1,
+          ticket: '',
         },
       ],
     });
@@ -80,6 +81,7 @@ describe('cardTone', () => {
           stage: stageOf('implementing'),
           round: 1,
           newestMtime: 1,
+          ticket: '',
         },
       ],
     });

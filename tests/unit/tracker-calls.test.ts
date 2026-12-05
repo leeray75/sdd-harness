@@ -27,6 +27,7 @@ function fakeService(): TrackerService & Record<keyof TrackerService, ReturnType
     removeToken: vi.fn(async () => ({ ok: true as const, value: null })),
     setRepo: vi.fn(async () => ({ ok: true as const, value: STATUS })),
     listIssues: vi.fn(async () => ({ ok: true as const, value: [] })),
+    repoOf: vi.fn(async () => 'acme/widgets'),
     ticketSource: vi.fn(() => ({ read: async () => ({ ok: false as const, reason: '' }) })),
   } as unknown as TrackerService & Record<keyof TrackerService, ReturnType<typeof vi.fn>>;
 }
@@ -36,6 +37,9 @@ function callsWith(service: ReturnType<typeof fakeService>, projectsChanged = vi
     service,
     isTrustedSender: (sender) => sender.senderId === TRUSTED.senderId,
     projectsChanged,
+    ticketOf: async () => null,
+    openExternal: async () => undefined,
+    logger: { info: vi.fn(), error: vi.fn() },
   });
   return { calls, projectsChanged };
 }
@@ -146,5 +150,130 @@ describe('the app window', () => {
     expect(service.listIssues).not.toHaveBeenCalled();
     await calls.listIssues(TRUSTED, { projectId: PROJECT });
     expect(service.listIssues).toHaveBeenCalledWith(PROJECT);
+  });
+});
+
+const FEATURE = 'feat-a';
+const REQUEST = { projectId: PROJECT, feature: FEATURE };
+
+/** The open-ticket call with fakes: a ticket from the overview, a repository from the service, and a recording opener. */
+function openTicketCalls(
+  options: { ticket?: string | null; repo?: string | null; openError?: boolean } = {},
+) {
+  const service = fakeService();
+  (service.repoOf as ReturnType<typeof vi.fn>).mockResolvedValue(
+    options.repo === undefined ? 'acme/widgets' : options.repo,
+  );
+  const ticketOf = vi.fn(async () => (options.ticket === undefined ? '7' : options.ticket));
+  const openExternal = vi.fn(async () => {
+    if (options.openError) throw new Error('no browser');
+  });
+  const logger = { info: vi.fn(), error: vi.fn() };
+  const calls = createTrackerCalls({
+    service,
+    isTrustedSender: (sender) => sender.senderId === TRUSTED.senderId,
+    projectsChanged: vi.fn(),
+    ticketOf,
+    openExternal,
+    logger,
+  });
+  return { calls, service, ticketOf, openExternal, logger };
+}
+
+describe('the open-ticket call (D56, AC8)', () => {
+  it('refuses a sender other than the app window, with no effect', async () => {
+    const { calls, service, ticketOf, openExternal, logger } = openTicketCalls();
+    expect(await calls.openTicket(OTHER, REQUEST)).toEqual({
+      ok: false,
+      reason: TRACKER_TEXTS.unexpected,
+    });
+    expect(ticketOf).not.toHaveBeenCalled();
+    expect(service.repoOf).not.toHaveBeenCalled();
+    expect(openExternal).not.toHaveBeenCalled();
+    expect(logger.error).toHaveBeenCalledWith('tracker openTicket: unexpected');
+  });
+
+  it('refuses a request of the wrong shape, with no effect', async () => {
+    const shapes: unknown[] = [
+      undefined,
+      null,
+      'x',
+      [],
+      { projectId: PROJECT },
+      { feature: FEATURE },
+      { projectId: '../x', feature: FEATURE },
+      { projectId: 7, feature: FEATURE },
+      { projectId: PROJECT, feature: 'Bad Slug' },
+      { projectId: PROJECT, feature: '../up' },
+      { projectId: PROJECT, feature: FEATURE, url: 'https://example.com/' },
+      { projectId: PROJECT, feature: FEATURE, extra: 1 },
+    ];
+    const { calls, ticketOf, openExternal } = openTicketCalls();
+    for (const raw of shapes) {
+      expect(await calls.openTicket(TRUSTED, raw)).toEqual({
+        ok: false,
+        reason: TRACKER_TEXTS.unexpected,
+      });
+    }
+    expect(ticketOf).not.toHaveBeenCalled();
+    expect(openExternal).not.toHaveBeenCalled();
+  });
+
+  it('gives the no-ticket text for an unknown project or feature, and for an empty ticket', async () => {
+    for (const ticket of [null, '']) {
+      const { calls, openExternal } = openTicketCalls({ ticket });
+      expect(await calls.openTicket(TRUSTED, REQUEST)).toEqual({
+        ok: false,
+        reason: TRACKER_TEXTS.noTicket,
+      });
+      expect(openExternal).not.toHaveBeenCalled();
+    }
+  });
+
+  it('gives the no-repository text when the project has no repository', async () => {
+    const { calls, openExternal } = openTicketCalls({ repo: null });
+    expect(await calls.openTicket(TRUSTED, REQUEST)).toEqual({
+      ok: false,
+      reason: TRACKER_TEXTS.noRepo,
+    });
+    expect(openExternal).not.toHaveBeenCalled();
+  });
+
+  it('gives the no-ticket text for a ticket in another repository', async () => {
+    const { calls, openExternal } = openTicketCalls({ ticket: 'other/gadgets#7' });
+    expect(await calls.openTicket(TRUSTED, REQUEST)).toEqual({
+      ok: false,
+      reason: TRACKER_TEXTS.noTicket,
+    });
+    expect(openExternal).not.toHaveBeenCalled();
+  });
+
+  it('opens the exact issue URL once, for each accepted ticket form', async () => {
+    for (const ticket of ['7', '#7', 'acme/widgets#7', 'ACME/Widgets#7']) {
+      const { calls, openExternal } = openTicketCalls({ ticket });
+      expect(await calls.openTicket(TRUSTED, REQUEST)).toEqual({ ok: true, value: null });
+      expect(openExternal).toHaveBeenCalledTimes(1);
+      expect(openExternal).toHaveBeenCalledWith('https://github.com/acme/widgets/issues/7');
+    }
+  });
+
+  it('gives the unexpected text when the opener throws', async () => {
+    const { calls } = openTicketCalls({ openError: true });
+    expect(await calls.openTicket(TRUSTED, REQUEST)).toEqual({
+      ok: false,
+      reason: TRACKER_TEXTS.unexpected,
+    });
+  });
+
+  it('logs the outcome key only: no ticket, URL or feature', async () => {
+    const { calls, logger } = openTicketCalls({ ticket: 'acme/widgets#7' });
+    await calls.openTicket(TRUSTED, REQUEST);
+    await calls.openTicket(TRUSTED, { projectId: PROJECT, feature: 'feat-z' });
+    expect(logger.info).toHaveBeenCalledWith('tracker openTicket: ok');
+    const { calls: refusing, logger: refusingLog } = openTicketCalls({ ticket: null });
+    await refusing.openTicket(TRUSTED, REQUEST);
+    expect(refusingLog.error).toHaveBeenCalledWith('tracker openTicket: noTicket');
+    const lines = [...logger.info.mock.calls, ...logger.error.mock.calls].flat().join('\n');
+    expect(lines).not.toMatch(/widgets|github|feat-|7/);
   });
 });
