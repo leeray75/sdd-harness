@@ -6,6 +6,7 @@
 // No parser echoes a value from its input in its reason. Every reason is one of CHAT_REASONS.
 
 import { isProjectId } from './human-actions';
+import type { StartLine } from './start-flow';
 import type { SidebarItem } from './workspace-sidebar';
 import { isFeatureSlug } from './spec-docs';
 import {
@@ -102,11 +103,15 @@ export interface EventLine {
   at: number;
 }
 
-/** One line of a session in file order, as the view gives it (D53). */
+/**
+ * One line of a session in file order, as the view gives it (D53). A `start` line (D55) is the first item of a
+ * session started from the New feature screen, and only the first.
+ */
 export type ChatItem =
   | { kind: 'message'; message: ChatMessage }
   | ({ kind: 'answer' } & AnswerLine)
-  | ({ kind: 'event' } & EventLine);
+  | ({ kind: 'event' } & EventLine)
+  | { kind: 'start'; line: StartLine };
 
 export interface SessionSummary {
   id: string;

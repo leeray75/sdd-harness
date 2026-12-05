@@ -71,6 +71,16 @@ test('shell boots with the bridge and no Node access in the renderer', async () 
       'window',
     ]);
 
+    // The start of the New feature screen and the Markdown file list are members of sessions and projects (D55).
+    const startMembers = await page.evaluate(() => {
+      const bridge = (globalThis as unknown as RendererGlobal).harness;
+      return {
+        sessions: Object.keys(bridge.sessions).includes('start'),
+        projects: Object.keys(bridge.projects).includes('specFiles'),
+      };
+    });
+    expect(startMembers).toEqual({ sessions: true, projects: true });
+
     // window.harness.window has exactly the caption controls.
     const windowKeys = await page.evaluate(() =>
       Object.keys((globalThis as unknown as RendererGlobal).harness.window).sort(),

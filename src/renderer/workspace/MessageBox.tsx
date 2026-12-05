@@ -24,6 +24,8 @@ export interface MessageBoxProps {
   onStop: () => Promise<SendOutcome>;
   /** The placeholder of the textarea. Unset means `Message Claude`; a card that is open asks for an answer (D53). */
   placeholder?: string;
+  /** Focuses the textarea each time this number changes after mount (Describe an idea, D55). */
+  focusKey?: number;
 }
 
 /** The square of the Stop button. */
@@ -49,11 +51,18 @@ export function MessageBox({
   onSend,
   onStop,
   placeholder,
+  focusKey,
 }: MessageBoxProps) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const focused = useRef(focusKey);
+  useEffect(() => {
+    if (focusKey === undefined || focusKey === focused.current) return;
+    focused.current = focusKey;
+    inputRef.current?.focus();
+  }, [focusKey]);
   const inputId = useId();
   const attachId = useId();
   const reasonId = useId();

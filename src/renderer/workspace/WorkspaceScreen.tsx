@@ -23,6 +23,7 @@ import { CHAT_RUN_REASONS, type ChatRunEvent, type RunState } from '../../shared
 import { ChatView, type LiveReply } from './ChatView';
 import { MessageBox, type SendOutcome } from './MessageBox';
 import { Sidebar, type Selection } from './Sidebar';
+import { StartScreen } from './StartScreen';
 import './Workspace.css';
 
 // The Workspace page (D50, p5-workspace-shell, Design §5; the chat is p5-chat-sessions, D51). The sidebar sits beside a
@@ -192,6 +193,8 @@ export function WorkspaceScreen({
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Counts each Describe an idea press, so the message box takes focus (D55).
+  const [ideaFocus, setIdeaFocus] = useState(0);
   const gate = useRef(createLatestGate());
 
   // The saved view (D51): read once at mount, and applied once when the overview has also arrived.
@@ -429,7 +432,28 @@ export function WorkspaceScreen({
     return { ok: true };
   }
 
-  /** Stops the shown session's reply (D52). A refusal is returned to the box's alert line. */
+  /**
+   * A start from the New feature screen (D55) selects the new session and drops the New item, as a first send does. The
+   * session is added to the list in the same batch, and the list is listed again.
+   */
+  function startedWith(session: SessionSummary) {
+    if (activeId === null) return;
+    setSessionList((prev) =>
+      prev !== null && prev.project === activeId
+        ? {
+            project: activeId,
+            items: [session, ...prev.items.filter((listed) => listed.id !== session.id)],
+          }
+        : prev,
+    );
+    setView({
+      projectId: activeId,
+      selection: { kind: 'session', session: session.id },
+      newItem: false,
+    });
+    setSessionsVersion((n) => n + 1);
+  }
+
   /**
    * Answers the shown session's open card with one option (D53). Main writes the answer and starts the next run; the
    * window follows by the session change and the run events. A refusal leaves the card as it is.
@@ -444,6 +468,7 @@ export function WorkspaceScreen({
     });
   }
 
+  /** Stops the shown session's reply (D52). A refusal is returned to the box's alert line. */
   async function stopReply(): Promise<SendOutcome> {
     if (activeId === null || shownSession === null) {
       return { ok: false, reason: CHAT_RUN_REASONS.notRunning };
@@ -562,7 +587,28 @@ export function WorkspaceScreen({
               <h1 className="workspace__title">{title}</h1>
             </header>
             <section role="region" aria-label="Chat" className="workspace__chat">
-              {selection === null ? null : (
+              {selection === null ? null : selection.kind === 'new' ? (
+                <>
+                  <StartScreen
+                    projectId={project.id}
+                    projectName={project.name}
+                    noModel={noModel}
+                    reachable={!unreachable}
+                    continueItems={openItems.slice(0, 3)}
+                    onSelectFeature={(feature) => select({ kind: 'feature', feature })}
+                    onStarted={startedWith}
+                    onIdea={() => setIdeaFocus((n) => n + 1)}
+                  />
+                  <MessageBox
+                    readOnly={unreachable}
+                    noModel={noModel}
+                    running={false}
+                    onSend={sendMessage}
+                    onStop={stopReply}
+                    focusKey={ideaFocus}
+                  />
+                </>
+              ) : (
                 <>
                   <ChatView
                     items={shownView?.items ?? []}

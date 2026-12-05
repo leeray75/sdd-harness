@@ -230,6 +230,8 @@ Labels above fields (12px, `text/muted`). Inputs 38–40px, `bg/app` fill, `bord
 
 **Built so far (p5-planner-chat, D52).** A reply streams into a live card with the `writing` pill beside the `Claude · <time>` header, outside the announced list, and the text fills in as it arrives. When the reply is saved, the card shows its token count as `<n> tokens` (`1 token`, or `1.2k tokens` from 1,000), with Copy. A reply that was stopped shows `Stopped` in place of the count and keeps its partial text; a failed reply shows a red error card with a fixed sentence and no count. While a reply is written, Send in the message box becomes a square Stop button. Without a connected model, the message box is disabled with its reason, and the No providers banner shows above the pages. Stop sits in the message box for now, and it stays there until the phase 6 Next bar and the documents pane arrive.
 
+**Built so far (p5-new-feature-flow, D55).** Steps 1 and 2 are built. Step 1 is the start screen of Flow0Empty: the heading "What are we building?", the readiness chips, the three cards (Start from a ticket marked Recommended, I already have a spec, and Describe an idea), and Or continue, with the message box below. Step 2 is the ticket picker of Flow1Start, on the start screen and not in a reply: a search field, radio rows with the issue number, title and age, Use this ticket, and the loading, empty and error states. The file and paste path of "I already have a spec" and the focus of the message box for Describe an idea are built as well.
+
 ### Kept differences from the planner chat design (p5-planner-chat, AC5 and AC6)
 
 - **No cost figure.** The design's `$` figure under the card is not built: the chat shows the token count only, because no price table or price source is in the app (D52 leaves a price out, and the spec's alternatives record why).
@@ -324,6 +326,16 @@ The chat was compared with `docs/design/screens/Main.dc.html` and `docs/design/p
 - **Amber and green receipts are not used.** The tone is a prop, with a test, and nothing in this phase uses it; they wait for phase 6.
 - **The spinner is on the current step only,** and only while the reply is written; saved steps show checks and crosses.
 - **Compared by eye at 1440 by 900** with `Flow1Start.png`, from a screenshot of the built app (scenario 1 of `tests/e2e/chat-blocks.spec.ts`): the blue receipt pill and the step rows follow the design. The card, its "Question n of m" line and the placeholder are this phase's own. No design image shows a question card with radio options, so the card was not compared pixel by pixel, and the checked radio of an answered card was not checked by eye.
+
+### Kept differences from the start screen design (p5-new-feature-flow)
+
+- **No Next bar and no documents pane.** Both come in phase 6. The start screen sits in the chat region, and the message box is below it.
+- **Chips for the model, GitHub and the project,** in place of the design's "Workflow rules on" and "N models ready". The texts are "Model ready" or "No model connected", "GitHub connected · owner/name" or "GitHub not connected", and "Project reachable" or the read-only text. The two design chips wait for the Models page (phase 8).
+- **GitHub in place of Jira,** as D54 decided. The copy names GitHub issues, and the picker shows the issue number and title, with no priority.
+- **The picker is on the start screen, not in a reply.** The pick is a start line, and its receipt `Picked #n · title` (blue, right-aligned, with its time) replaces the generated user bubble (D55).
+- **Or continue shows link buttons** with the feature's name and its status word, not the design's cards.
+- **Time texts.** An issue's age reads `2d ago`, `5h ago` or `12m ago`, and a chat message keeps its `9:37 AM` time.
+- **Compared by eye at 1440 by 900** with `Flow0Empty.png` and `Flow1Start.png`, from the built app (scenario 1 of `tests/e2e/new-feature-flow.spec.ts`, saved as `test-results/new-feature-flow/cards.png` and `after-pick.png`): the card and chip rows, the Or continue line and the blue receipt follow the design. The card copy and the chip texts are this phase's own.
 
 ## 8. Rules the app enforces (and the UI must show)
 

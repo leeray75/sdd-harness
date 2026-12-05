@@ -124,6 +124,20 @@ describe('the preload bridge', () => {
     expect(electron.invoke).toHaveBeenLastCalledWith('harness:project-browse', browse);
   });
 
+  it('names the start and spec-file channels, and sends each request through its own channel only (D55)', async () => {
+    expect(IPC_CHANNELS.sessionsStart).toBe('harness:sessions-start');
+    expect(IPC_CHANNELS.specFiles).toBe('harness:spec-files');
+    const harness = electron.exposed.get('harness') as HarnessBridge;
+    expect(Object.keys(harness.sessions)).toContain('start');
+    expect(Object.keys(harness.projects)).toContain('specFiles');
+    const project = '0f8fad5b-d9cb-469f-a165-8c45a0b1c2d3';
+    const request = { project, way: 'paste' as const, text: 'The spec' };
+    await harness.sessions.start(request);
+    expect(electron.invoke).toHaveBeenLastCalledWith('harness:sessions-start', request);
+    await harness.projects.specFiles(project);
+    expect(electron.invoke).toHaveBeenLastCalledWith('harness:spec-files', { project });
+  });
+
   it('sends the project list and action through the project channels, and passes no event to onChanged', async () => {
     const harness = electron.exposed.get('harness') as HarnessBridge;
     await harness.projects.list();
