@@ -175,6 +175,8 @@ Monospace is reserved for file paths, branch names, model ids, URLs, hashes, tas
 
 A row of six numbered dots with labels and a one-line status under each ("waiting on you", "in progress"), joined by short lines that turn green as stages finish. The current dot is blue, or amber when the stage waits on the user. It sits under the feature name; the Build view repeats it, and project cards show a six-segment mini bar.
 
+**Built so far (p6-stepper-and-header, D56).** The stepper is built in the Workspace header (`src/renderer/workspace/StageStepper.tsx`, derived by `src/shared/stage-stepper.ts`): an `ol` named Progress with one item per stage, `aria-current="step"` on the current item (none when the feature is closed), the dots, labels and status lines of the table in §2, and the joining lines, which turn green after a done item. The Build view and the project card's mini bar are unchanged.
+
 ### Documents pane
 
 A "Documents" label with Collapse, a row of tabs, then a preview. Each tab shows the name and a status line with an icon: check (done), amber dot (needs you), spinner (being written or worked on), lock (approved and locked), grey dot (draft), dashed outline (not created yet, with what it will be). The preview has a header (title, path, Open full, context actions like Compare with plan or View diff), a scrolling body around 210px tall, and a side column of facts (status, version, progress). The pane switches to the document that matters at each stage: Story while reading, Spec at approval, Tasks during the build, Report at the end. New or changed lines are highlighted.
@@ -231,6 +233,8 @@ Labels above fields (12px, `text/muted`). Inputs 38–40px, `bg/app` fill, `bord
 **Built so far (p5-planner-chat, D52).** A reply streams into a live card with the `writing` pill beside the `Claude · <time>` header, outside the announced list, and the text fills in as it arrives. When the reply is saved, the card shows its token count as `<n> tokens` (`1 token`, or `1.2k tokens` from 1,000), with Copy. A reply that was stopped shows `Stopped` in place of the count and keeps its partial text; a failed reply shows a red error card with a fixed sentence and no count. While a reply is written, Send in the message box becomes a square Stop button. Without a connected model, the message box is disabled with its reason, and the No providers banner shows above the pages. Stop sits in the message box for now, and it stays there until the phase 6 Next bar and the documents pane arrive.
 
 **Built so far (p5-new-feature-flow, D55).** Steps 1 and 2 are built. Step 1 is the start screen of Flow0Empty: the heading "What are we building?", the readiness chips, the three cards (Start from a ticket marked Recommended, I already have a spec, and Describe an idea), and Or continue, with the message box below. Step 2 is the ticket picker of Flow1Start, on the start screen and not in a reply: a search field, radio rows with the issue number, title and age, Use this ticket, and the loading, empty and error states. The file and paste path of "I already have a spec" and the focus of the message box for Describe an idea are built as well.
+
+**Built so far (p6-stepper-and-header, D56).** The header of `Main.dc.html` and Flow3Approved to Flow6Closed is built: the title row with the name, the ticket chip when the SPECS.md has a ticket, and the lock chip ("Code changes allowed" or "Code locked until a spec is approved"); under it the stage stepper of §6. The ticket chip opens its GitHub issue only when the ticket names an issue of the project's repository (D56); otherwise it is plain text. A refusal of the chip is one line under the title row, `role="status"`, which clears on the next selection.
 
 ### Kept differences from the planner chat design (p5-planner-chat, AC5 and AC6)
 
@@ -300,7 +304,7 @@ The capture at 1440 by 900 was compared with `docs/design/png/Projects.png`, `Pr
 The sidebar was compared with `docs/design/screens/Flow0Empty.dc.html` and `docs/design/png/Flow0Empty.png` at 1440 by 900. The differences that are kept, and why:
 
 - **The switcher's initial tile** uses `accent/selected` (`#22324D`) with `accent/soft-text`, not the design's `#1F3150`. The design's value is not a token, and a new token is not allowed in this subtask.
-- **The header has the feature's name only,** with no chips, stage stepper or Models button. They come in phase 6, with the documents pane and the Next bar.
+- **The header had the feature's name only at p5.** Its chips and stage stepper came in p6-stepper-and-header (D56); the documents pane and the Next bar still come in phase 6, and the Models button in phase 8.
 - **The main column's chat region is filled by `p5-chat-sessions`** (see below), and there is no documents pane yet. It comes in phase 6.
 - **No Chat-only History items and no Ctrl/Cmd+K action menu.** Both are later work (D50).
 - **The Workspace is not the page the app opens on.** Projects stays first, as the phase plan has it (D50).
@@ -336,6 +340,18 @@ The chat was compared with `docs/design/screens/Main.dc.html` and `docs/design/p
 - **Or continue shows link buttons** with the feature's name and its status word, not the design's cards.
 - **Time texts.** An issue's age reads `2d ago`, `5h ago` or `12m ago`, and a chat message keeps its `9:37 AM` time.
 - **Compared by eye at 1440 by 900** with `Flow0Empty.png` and `Flow1Start.png`, from the built app (scenario 1 of `tests/e2e/new-feature-flow.spec.ts`, saved as `test-results/new-feature-flow/cards.png` and `after-pick.png`): the card and chip rows, the Or continue line and the blue receipt follow the design. The card copy and the chip texts are this phase's own.
+
+### Kept differences from the header design (p6-stepper-and-header, AC3)
+
+The header was compared with `docs/design/screens/Main.dc.html` and `docs/design/png/Main.png` at 1440 by 900 (the saved capture of its waiting state is `test-results/stage-stepper/spec-waiting-1440x900.png`, from the e2e run). The differences that are kept, and why:
+
+- **No Models button, no More button, and no "Workflow rules on" or "N models ready" chip.** They come in phase 8. The title row leaves the end of its line free for them.
+- **The header sits inside the main column's padding,** so its border and content are inset from the rail's edge. The design's header runs the full width of its column. The column's own padding is unchanged, so the chat and the banners keep their positions.
+- **Two values use the nearest token,** because no token has the design's value. The future dot's outline is `border/strong` (`#2F3540`) for `#3A404A`, and the allowed lock chip's background is `green/chip` (`#16291F`) for `#14261D`. Every other value is a token of §2.
+- **The current label is `text/primary` (`#E8EAED`),** not the design's `#FFFFFF`, because §2 has no `text/strong`.
+- **The ticket chip is plain text** when its ticket is not an issue of the project's repository. The design draws no such state. The chip is absent when the ticket is empty.
+- **A refused ticket chip** shows its text in a line under the title row, which the design does not draw.
+- **The No providers banner** sits above the header, as the planner chat's kept differences say.
 
 ## 8. Rules the app enforces (and the UI must show)
 

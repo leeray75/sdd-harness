@@ -13,7 +13,7 @@ Status: in progress · Started: 2026-12-05
 
 ## Decisions added
 
-- (none yet)
+- D56 (row 1, `p6-stepper-and-header`): the ticket chip opens only a GitHub issue of the project's repository, and main builds and checks the URL.
 
 ## Decide during planning
 
@@ -30,6 +30,7 @@ Still open, each for the row that needs it:
 ## Follow-ups
 
 - Carried from phase 5: Stop moves from the message box to the Next bar (row 3); the amber and green receipts (row 3); the "Workflow rules on" chip (row 1 or 3); a real-model run of the planner chat and the start paths is still to do.
+- From row 1 (`p6-stepper-and-header`): the Models button and the More button of the header, and the "N models ready" chip, come in phase 8 (row 1 keeps the title row's space for them). The future dot outline and the allowed lock chip use the nearest tokens (`border/strong`, `green/chip`), not the design's values; design-notes §7 lists them. The repository of the ticket chip is read once per project selection, so a repository set on the Projects screen shows on the next selection. A session linked to a feature that the overview does not list yet is shown as a chat-only session; check it against the real flow in row 6.
 
 ## Phase summary
 

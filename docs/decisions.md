@@ -839,3 +839,20 @@ Format: **Decision** · **Outcome** · **Why** · **Date**.
   - the start screen only for a project with no features;
   - a gesture check on the start call.
 - **Leaves out:** the documents pane, the Next bar and the stage stepper (phase 6); any tracker write (v1.1, D8), Jira and other trackers; the Models page (phase 8), with its "N models ready" and "Workflow rules on" chips; import from a file outside the project, from the OS file dialog or from an online document; renaming the New item before the planner claims a folder; a cache of the issue list.
+
+## D56 · Ticket chip: opens only a GitHub issue of the project's repository, built and checked in main
+
+- **Outcome:** `p6-stepper-and-header` puts a ticket chip beside the feature name, which shows the selected feature's SPECS.md `ticket:`. The chip is a button only when the ticket names an issue of the project's repository; it then opens that issue in the browser. Any other ticket is plain text, and an empty ticket shows no chip.
+  - **The request.** The renderer sends `{ projectId, feature }` on `harness:open-ticket` and nothing else: no URL, no ticket text. Main checks the sender, then the request's shape (exactly those two keys, a project id and a feature slug). It takes the ticket from its own overview (D46), the repository from the tracker service (the project's override, else its origin), and accepts only `<n>`, `#<n>` or `<owner>/<name>#<n>` for that repository, case-insensitively (`issueNumberFor` in `src/shared/tracker.ts`).
+  - **The URL.** Main builds `https://github.com/<owner>/<name>/issues/<n>` and checks it once more against `^https://github\.com/[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}/issues/[1-9][0-9]{0,9}$` before it calls `shell.openExternal` through an injected opener. A refusal is one fixed text from `TRACKER_TEXTS`, and each call logs its outcome key only: no ticket, URL or feature.
+  - **The window.** `setWindowOpenHandler` and the navigation guard (`src/main/security.ts`) are unchanged.
+- **Why:**
+  - A ticket is untrusted data (CLAUDE.md). The renderer must not decide where a click goes, so the URL is built and checked where the repository and the ticket are known.
+  - Restricting the chip to the project's own repository means the button never opens an arbitrary page, and a SPECS.md written by an agent cannot send the user to another site.
+- **Date:** 2026-12-05
+- **Alternatives not taken:**
+  - the renderer builds the URL from the ticket and the repository it has;
+  - any `https` URL in the ticket opens;
+  - the chip opens tickets of other trackers (Jira, GitLab) as well;
+  - the chip is a link and not a button, so a click needs no gesture check.
+- **Leaves out:** tickets of any tracker other than GitHub Issues, any URL other than a GitHub issue of the project's repository, and the writes to a tracker (v1.1, D8).

@@ -6,6 +6,10 @@ All notable changes to SDD Harness are recorded here. The format follows [Keep a
 
 ### Added
 
+- **Stage stepper and header chips** (`p6-stepper-and-header`, D56): the Workspace header shows the six stages (Start, Plan, Spec, Build, Review, Done) under the feature name, with the current one blue while the agents work and amber while it waits on you.
+  - A lock chip reads "Code changes allowed" once the spec is approved, and "Code locked until a spec is approved" before. Both the stepper and the chip follow a change on disk through the existing projects push, with no polling.
+  - The ticket chip shows the SPECS.md `ticket:`. When it names an issue of the project's repository, the chip is a button that opens that issue in the browser; main builds and checks the URL, and no other address opens.
+
 - **New feature start screen** (`p5-new-feature-flow`, D55): the New feature item shows a start screen in place of an empty chat, with readiness chips (model, GitHub, project), three ways in, and Or continue.
   - Start from a ticket lists the project's open GitHub issues assigned to you, without the ones that already have a spec in `docs/specs/`. Pick one and the planner reads it with `read_ticket`; the receipt reads `Picked #<n> · <title>`.
   - I already have a spec imports a Markdown file of the project, or pasted text, and the planner checks it for gaps only. Describe an idea focuses the message box, and a typed send works as before.

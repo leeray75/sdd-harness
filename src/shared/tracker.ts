@@ -78,6 +78,34 @@ export function parseTicketId(text: string): number | null {
   return Number.isSafeInteger(value) && value < ID_LIMIT ? value : null;
 }
 
+/** An issue number as the D56 pattern reads it: 1 to 10 digits, no leading zero. */
+const ISSUE_NUMBER_PATTERN = /^[1-9][0-9]{0,9}$/;
+/** A ticket written as `<owner>/<name>#<ref>`, with no whitespace and one `#` before the reference. */
+const QUALIFIED_TICKET_PATTERN = /^([^/#\s]+)\/([^#\s]+)#(\S+)$/;
+
+/**
+ * The issue number a SPECS.md `ticket` names in the given repository (p6-stepper-and-header, D56). It accepts `<n>`,
+ * `#<n>` and `<owner>/<name>#<n>`, where the owner and the name equal `repo` (case-insensitive). The ticket is trimmed
+ * first. Any other text, another repository, a null repo or a number that does not fit the rule gives null.
+ */
+export function issueNumberFor(ticket: string, repo: string | null): number | null {
+  if (typeof ticket !== 'string' || typeof repo !== 'string') return null;
+  const named = parseRepo(repo);
+  if (named === null) return null;
+  const value = ticket.trim();
+  const qualified = QUALIFIED_TICKET_PATTERN.exec(value);
+  if (qualified) {
+    const [, owner = '', name = '', ref = ''] = qualified;
+    const same =
+      owner.toLowerCase() === named.owner.toLowerCase() &&
+      name.toLowerCase() === named.name.toLowerCase();
+    if (!same || !ISSUE_NUMBER_PATTERN.test(ref)) return null;
+    return Number(ref);
+  }
+  const bare = value.startsWith('#') ? value.slice(1) : value;
+  return ISSUE_NUMBER_PATTERN.test(bare) ? Number(bare) : null;
+}
+
 /** The fixed texts of every tracker failure. None holds a token, a header, a URL or a body. */
 export const TRACKER_TEXTS = {
   noToken: "GitHub is not connected. Add a token from the project's menu.",
@@ -94,6 +122,7 @@ export const TRACKER_TEXTS = {
   badTokenText: 'The token must be 1 to 255 characters with no spaces or line breaks.',
   unreachable: "The project's environment can't be reached.",
   removeNotice: 'Removing the token disconnects GitHub for every project.',
+  noTicket: 'This feature has no GitHub issue to open.',
 } as const;
 
 /** One of the fixed tracker texts. A failed TrackerResult always carries one of these. */

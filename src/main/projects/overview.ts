@@ -13,6 +13,7 @@ import {
   type ProjectOverview,
   type ProjectsOverview,
   type ShippedFeature,
+  ticketTextOf,
 } from '../../shared/project-overview';
 import type { Environment } from '../env/types';
 import type { ProjectRegistry } from './registry';
@@ -69,6 +70,7 @@ function factsOf(folders: readonly SpecFolder[], now: number): Facts {
   const history: ShippedFeature[] = [];
   for (const folder of folders) {
     const node = folder.detection.node;
+    const ticket = ticketTextOf(folder.parsed.specs.ticket);
     if (node !== 'idle' && node !== 'closed') {
       open.push({
         feature: folder.feature,
@@ -76,12 +78,13 @@ function factsOf(folders: readonly SpecFolder[], now: number): Facts {
         stage: folder.detection.stage,
         round: folder.detection.round,
         newestMtime: folder.newestMtime,
+        ticket,
       });
     }
     if (node === 'closed') {
       const summary = folder.files['SUMMARY.md'];
       if (summary.state === 'present') {
-        const item: ShippedFeature = { feature: folder.feature, closedAt: summary.mtimeMs };
+        const item: ShippedFeature = { feature: folder.feature, closedAt: summary.mtimeMs, ticket };
         history.push(item);
         const age = now - summary.mtimeMs;
         if (age >= 0 && age <= SHIPPED_WINDOW_MS) shipped.push(item);

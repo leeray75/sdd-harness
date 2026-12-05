@@ -4,11 +4,15 @@
 // carries it. A repository change tells the Projects screen through projectsChanged (D46). Main only.
 
 import type { HumanActionSender } from '../human/channel';
+import type { Logger } from '../log';
+import { isFeatureSlug } from '../../shared/spec-docs';
 import {
   TRACKER_TEXTS,
+  issueNumberFor,
   type IssueListItem,
   type TrackerResult,
   type TrackerStatus,
+  type TrackerText,
 } from '../../shared/tracker';
 import type { TrackerService } from './service';
 
@@ -18,6 +22,14 @@ export interface TrackerCallsDeps {
   isTrustedSender: (sender: HumanActionSender) => boolean;
   /** Called after a project's repository changed, so the Projects screen reloads. */
   projectsChanged: () => void;
+  /**
+   * The SPECS.md ticket of a feature of a project, read from the overview (D56). Null when the project or the feature
+   * is unknown. Never rejects in practice; a rejection is refused like any other failure.
+   */
+  ticketOf: (projectId: string, feature: string) => Promise<string | null>;
+  /** Opens a URL in the user's browser. The app passes shell.openExternal (D56). */
+  openExternal: (url: string) => Promise<void>;
+  logger: Pick<Logger, 'info' | 'error'>;
 }
 
 export interface TrackerCalls {
@@ -26,6 +38,29 @@ export interface TrackerCalls {
   removeToken(sender: HumanActionSender): Promise<TrackerResult<null>>;
   setRepo(sender: HumanActionSender, raw: unknown): Promise<TrackerResult<TrackerStatus>>;
   listIssues(sender: HumanActionSender, raw: unknown): Promise<TrackerResult<IssueListItem[]>>;
+  openTicket(sender: HumanActionSender, raw: unknown): Promise<TrackerResult<null>>;
+}
+
+/** The URL a GitHub issue opens at, checked once more before it is opened (D56, step 7). */
+const ISSUE_URL_PATTERN =
+  /^https:\/\/github\.com\/[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}\/issues\/[1-9][0-9]{0,9}$/;
+
+/** The outcome key of a fixed text, for a log line: the TRACKER_TEXTS key, never the text. */
+function outcomeKeyOf(reason: TrackerText): string {
+  const entry = Object.entries(TRACKER_TEXTS).find(([, text]) => text === reason);
+  return entry === undefined ? 'unknown' : entry[0];
+}
+
+/** The project and the feature of an open-ticket request, or null when its shape is wrong (no extra keys). */
+function openTicketRequest(raw: unknown): { projectId: string; feature: string } | null {
+  if (!isRecord(raw)) return null;
+  const keys = Object.keys(raw).sort();
+  if (keys.length !== 2 || keys[0] !== 'feature' || keys[1] !== 'projectId') return null;
+  const projectId = raw['projectId'];
+  const feature = raw['feature'];
+  if (typeof projectId !== 'string' || !PROJECT_ID_PATTERN.test(projectId)) return null;
+  if (!isFeatureSlug(feature)) return null;
+  return { projectId, feature };
 }
 
 /** The status a refused or malformed status request gets: nothing is known, nothing is read. */
@@ -96,5 +131,41 @@ export function createTrackerCalls(deps: TrackerCallsDeps): TrackerCalls {
       if (projectId === null) return refused();
       return service.listIssues(projectId);
     },
+
+    async openTicket(sender, raw) {
+      const result = await openTicketCall(sender, raw);
+      const key = result.ok ? 'ok' : outcomeKeyOf(result.reason);
+      if (result.ok) deps.logger.info(`tracker openTicket: ${key}`);
+      else deps.logger.error(`tracker openTicket: ${key}`);
+      return result;
+    },
   };
+
+  /**
+   * Opens a feature's GitHub issue (D56), in the steps of p6-stepper-and-header: the sender, the request's shape, the
+   * ticket from the overview, the project's repository, the issue number for that repository, the URL and its pattern,
+   * then the opener. The renderer sends only the project and the feature; no URL or ticket text comes from it.
+   */
+  async function openTicketCall(
+    sender: HumanActionSender,
+    raw: unknown,
+  ): Promise<TrackerResult<null>> {
+    if (!deps.isTrustedSender(sender)) return refused();
+    const request = openTicketRequest(raw);
+    if (request === null) return refused();
+    try {
+      const ticket = await deps.ticketOf(request.projectId, request.feature);
+      if (ticket === null || ticket === '') return { ok: false, reason: TRACKER_TEXTS.noTicket };
+      const repo = await service.repoOf(request.projectId);
+      if (repo === null) return { ok: false, reason: TRACKER_TEXTS.noRepo };
+      const number = issueNumberFor(ticket, repo);
+      if (number === null) return { ok: false, reason: TRACKER_TEXTS.noTicket };
+      const url = `https://github.com/${repo}/issues/${number}`;
+      if (!ISSUE_URL_PATTERN.test(url)) return refused();
+      await deps.openExternal(url);
+      return { ok: true, value: null };
+    } catch {
+      return refused();
+    }
+  }
 }

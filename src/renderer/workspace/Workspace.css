@@ -381,10 +381,20 @@
   color: var(--red-text);
 }
 
+/* The header: the title row (the name, the ticket chip, the lock chip) over the stage stepper (p6-stepper-and-header). */
 .workspace__header {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-12);
+  padding: var(--space-14) var(--space-24);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.workspace__title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-10);
 }
 
 .workspace__title {
@@ -393,6 +403,161 @@
   font-size: var(--size-feature-title);
   font-weight: var(--weight-semibold);
   color: var(--text-primary);
+}
+
+.workspace__ticket-status {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: var(--size-meta);
+  color: var(--red-text);
+}
+
+/* The chips beside the name (Design §2): 12 px, the lock as a pill, the ticket with a border. */
+.header-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  font-family: var(--font-ui);
+  font-size: var(--size-meta);
+  line-height: 1.2;
+  color: var(--text-secondary);
+}
+
+.header-chip svg {
+  flex: 0 0 auto;
+}
+
+.header-chip--lock {
+  padding: var(--space-4) var(--space-10);
+  border-radius: var(--radius-pill);
+  background: var(--bg-chip);
+  color: var(--text-secondary);
+}
+
+.header-chip--lock svg {
+  color: var(--text-muted);
+}
+
+.header-chip--allowed {
+  background: var(--green-chip);
+  color: var(--green-text);
+}
+
+.header-chip--allowed svg {
+  color: var(--green-strong);
+}
+
+.header-chip--ticket {
+  padding: 3px var(--space-8);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-chip);
+  background: transparent;
+}
+
+.header-chip--button {
+  cursor: pointer;
+}
+
+.header-chip--button:hover {
+  background: var(--bg-chip);
+}
+
+/* The stage stepper (Design §6): six items, a dot, a label and a status line each, joined by short lines. */
+.stage-stepper {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-ui);
+}
+
+.stage-stepper__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.stage-stepper__dot {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--size-label);
+  font-weight: var(--weight-bold);
+}
+
+.stage-stepper__dot--green {
+  background: var(--green-chip);
+  color: var(--green-strong);
+}
+
+.stage-stepper__dot--amber {
+  background: var(--amber-strong);
+  color: var(--accent-on);
+}
+
+.stage-stepper__dot--blue {
+  background: var(--accent);
+  color: var(--accent-on);
+}
+
+.stage-stepper__dot--grey {
+  border: 2px solid var(--border-strong);
+  color: var(--text-faint);
+  font-weight: var(--weight-regular);
+}
+
+.stage-stepper__text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.stage-stepper__label {
+  font-size: 12.5px;
+  font-weight: var(--weight-medium);
+  color: var(--text-muted);
+}
+
+.stage-stepper__item--done .stage-stepper__label {
+  color: var(--text-secondary);
+}
+
+.stage-stepper__item--current .stage-stepper__label {
+  color: var(--text-primary);
+  font-weight: var(--weight-semibold);
+}
+
+.stage-stepper__status {
+  font-size: 10.5px;
+  color: var(--text-faint);
+}
+
+.stage-stepper__status--amber {
+  color: var(--amber-text);
+}
+
+.stage-stepper__status--blue {
+  color: var(--accent-soft-text);
+}
+
+.stage-stepper__line {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 2px;
+  margin-left: var(--space-4);
+  background: var(--border-control);
+}
+
+.stage-stepper__line--done {
+  background: var(--green-panel-border);
 }
 
 .workspace__chat {

@@ -65,6 +65,8 @@ export interface TrackerService {
   setRepo(projectId: string, repo: string | null): Promise<TrackerResult<TrackerStatus>>;
   /** The open issues assigned to the token's login in the project's repository. */
   listIssues(projectId: string): Promise<TrackerResult<IssueListItem[]>>;
+  /** The project's repository as `owner/name` (the override, else the origin), or null when there is none (D56). */
+  repoOf(projectId: string): Promise<string | null>;
   /** The ticket source of one project, for read_ticket (D54). */
   ticketSource(projectId: string): { read(id: string): Promise<TrackerTicket> };
 }
@@ -282,6 +284,13 @@ export function createTrackerService(deps: TrackerServiceDeps): TrackerService {
       const value = await withoutSpecced(project, picked.ref, listed.value);
       logOutcome('list issues', null);
       return { ok: true, value };
+    },
+
+    async repoOf(projectId) {
+      const project = projectOf(projectId);
+      if (project === null) return null;
+      const picked = pick(await repoStateOf(project));
+      return picked.ok ? repoText(picked.ref) : null;
     },
 
     ticketSource(projectId) {

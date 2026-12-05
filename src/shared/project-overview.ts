@@ -48,6 +48,8 @@ export interface OpenFeature {
   round: number | null;
   /** The newest modification time of the folder's known files, in ms. */
   newestMtime: number;
+  /** The SPECS.md `ticket`, cleaned by ticketTextOf (p6-stepper-and-header, D56); '' when absent. */
+  ticket: string;
 }
 
 /** A shipped feature: a closed folder whose SUMMARY.md is present. */
@@ -55,6 +57,21 @@ export interface ShippedFeature {
   feature: string;
   /** The SUMMARY.md modification time, in ms. */
   closedAt: number;
+  /** The SPECS.md `ticket`, cleaned by ticketTextOf (p6-stepper-and-header, D56); '' when absent. */
+  ticket: string;
+}
+
+/** The most characters of a ticket the overview keeps (p6-stepper-and-header). */
+export const MAX_TICKET_CHARS = 64;
+
+/**
+ * The ticket an overview keeps: the SPECS.md `ticket` with its control characters removed, trimmed and cut to 64
+ * characters (then trimmed again, so a cut never leaves a space at the end). '' for an absent value.
+ */
+export function ticketTextOf(value: string): string {
+  // eslint-disable-next-line no-control-regex -- the control characters are what this removes
+  const plain = value.replace(/[\u0000-\u001f\u007f]/g, '').trim();
+  return Array.from(plain).slice(0, MAX_TICKET_CHARS).join('').trimEnd();
 }
 
 export interface ProjectOverview {

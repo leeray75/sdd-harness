@@ -6,12 +6,16 @@ import type { ProjectOverview, ProjectsOverview } from '../../shared/project-ove
 import {
   CHAT_REASONS,
   linkedSessionItem,
+  openCardOf,
   sessionItem,
   type SendTarget,
   type SessionSummary,
   type SessionView,
   type WorkspaceView,
 } from '../../shared/chat-sessions';
+import { lockOf, type StepperInput, stepperOf } from '../../shared/stage-stepper';
+import { issueNumberFor } from '../../shared/tracker';
+import type { PathId } from '../../shared/workflow';
 import {
   historyItems,
   inProgressItems,
@@ -21,7 +25,9 @@ import {
 } from '../../shared/workspace-sidebar';
 import { CHAT_RUN_REASONS, type ChatRunEvent, type RunState } from '../../shared/chat-run';
 import { ChatView, type LiveReply } from './ChatView';
+import { LockChip, TicketChip } from './HeaderChips';
 import { MessageBox, type SendOutcome } from './MessageBox';
+import { StageStepper } from './StageStepper';
 import { Sidebar, type Selection } from './Sidebar';
 import { StartScreen } from './StartScreen';
 import './Workspace.css';
@@ -213,6 +219,11 @@ export function WorkspaceScreen({
   const [shown, setShown] = useState<{ session: string; view: SessionView | null } | null>(null);
   const viewGate = useRef(createLatestGate());
 
+  // The repository of the selected project, read once per project selection (p6-stepper-and-header, D56), and the
+  // refusal of the ticket chip, kept with the selection it was made on so the next selection clears it.
+  const [repoRead, setRepoRead] = useState<{ project: string; repo: string | null } | null>(null);
+  const [ticketRefusal, setTicketRefusal] = useState<{ key: string; text: string } | null>(null);
+
   /** Asks for the overview. Only the newest request may write the screen, so an older answer never wins. */
   const load = useCallback(() => {
     const request = gate.current.next();
@@ -308,6 +319,23 @@ export function WorkspaceScreen({
   const shownSession = shownSessionOf(selection, projectSessions);
   const shownView = shown !== null && shown.session === shownSession ? shown.view : null;
   const liveReply = shownSession === null ? null : (runs[shownSession] ?? null);
+
+  // The project's repository is read once per project selection (D56): the ticket chip opens an issue of it only.
+  useEffect(() => {
+    if (activeId === null) return;
+    let live = true;
+    window.harness.tracker.status(activeId).then(
+      (status) => {
+        if (live) setRepoRead({ project: activeId, repo: status.repo });
+      },
+      () => {
+        if (live) setRepoRead({ project: activeId, repo: null });
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [activeId]);
 
   // The title bar follows the project (Design §2).
   const locationKey = project === null ? '' : `${project.name}\n${project.location}`;
@@ -523,6 +551,49 @@ export function WorkspaceScreen({
     if (command !== null) applyCommand(command);
   }
 
+  // The header (p6-stepper-and-header, Design §2): the stepper's input from the selection, the overview and the shown chat.
+  // A feature's node is the overview's open node, else `closed` for a shipped one. A chat-only session has no feature.
+  const sessionId = selection?.kind === 'session' ? selection.session : null;
+  const linkedFeature =
+    sessionId === null
+      ? null
+      : (projectSessions.find((session) => session.id === sessionId)?.feature ?? null);
+  const featureName = selection?.kind === 'feature' ? selection.feature : linkedFeature;
+  const openEntry =
+    featureName === null || project === null
+      ? null
+      : (project.open.find((item) => item.feature === featureName) ?? null);
+  const closedEntry =
+    featureName === null || project === null
+      ? null
+      : (project.history.find((item) => item.feature === featureName) ?? null);
+  const featureNode: PathId | null =
+    openEntry !== null ? openEntry.node : closedEntry !== null ? 'closed' : null;
+  const ticket = openEntry?.ticket ?? closedEntry?.ticket ?? '';
+  const chatStarted =
+    shownView !== null &&
+    shownView.items.some((item) => item.kind === 'start' || item.kind === 'message');
+  const chatQuestion = shownView !== null && openCardOf(shownView.items) !== null;
+  let stepperInput: StepperInput | null = null;
+  if (selection?.kind === 'new') stepperInput = { kind: 'new' };
+  else if (featureNode !== null) {
+    stepperInput = { kind: 'feature', node: featureNode, questionOpen: chatQuestion };
+  } else if (selection?.kind === 'session') {
+    stepperInput = { kind: 'session', started: chatStarted, questionOpen: chatQuestion };
+  }
+  const lockState = lockOf(stepperInput?.kind === 'feature' ? stepperInput.node : null);
+  const repo = repoRead !== null && repoRead.project === activeId ? repoRead.repo : null;
+  const opensIssue = ticket !== '' && issueNumberFor(ticket, repo) !== null;
+  const refusalText =
+    ticketRefusal !== null && ticketRefusal.key === persistedKey ? ticketRefusal.text : null;
+
+  /** Opens the selected feature's GitHub issue (D56). Main reads the ticket and the repository; a refusal is kept here. */
+  async function openTicket() {
+    if (activeId === null || featureName === null) return;
+    const result = await window.harness.tracker.openTicket(activeId, featureName);
+    if (!result.ok) setTicketRefusal({ key: persistedKey, text: result.reason });
+  }
+
   const title =
     selection === null
       ? 'Pick a feature or start a new one'
@@ -584,7 +655,23 @@ export function WorkspaceScreen({
               </div>
             ) : null}
             <header className="workspace__header">
-              <h1 className="workspace__title">{title}</h1>
+              <div className="workspace__title-row">
+                <h1 className="workspace__title">{title}</h1>
+                {selection !== null && ticket !== '' ? (
+                  <TicketChip
+                    ticket={ticket}
+                    opensIssue={opensIssue}
+                    onOpen={() => void openTicket()}
+                  />
+                ) : null}
+                {stepperInput === null ? null : <LockChip state={lockState} />}
+              </div>
+              {refusalText === null ? null : (
+                <p role="status" className="workspace__ticket-status">
+                  {refusalText}
+                </p>
+              )}
+              {stepperInput === null ? null : <StageStepper items={stepperOf(stepperInput)} />}
             </header>
             <section role="region" aria-label="Chat" className="workspace__chat">
               {selection === null ? null : selection.kind === 'new' ? (

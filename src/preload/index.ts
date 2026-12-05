@@ -175,6 +175,10 @@ const harness: HarnessBridge = {
       ipcRenderer.invoke(IPC_CHANNELS.trackerListIssues, { projectId }) as Promise<
         TrackerResult<IssueListItem[]>
       >,
+    openTicket: (projectId: string, feature: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.trackerOpenTicket, { projectId, feature }) as Promise<
+        TrackerResult<null>
+      >,
   },
   window: {
     minimize: () => ipcRenderer.invoke(IPC_CHANNELS.windowMinimize) as Promise<void>,

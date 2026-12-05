@@ -79,6 +79,7 @@ export const IPC_CHANNELS = {
   trackerRemoveToken: 'harness:tracker-remove-token',
   trackerSetRepo: 'harness:tracker-set-repo',
   trackerListIssues: 'harness:tracker-list-issues',
+  trackerOpenTicket: 'harness:open-ticket',
 } as const;
 
 /** Event channel names. Main sends these to the renderer; each one must also be sent from src/main. */
@@ -219,5 +220,10 @@ export interface HarnessBridge {
     setRepo(projectId: string, repo: string | null): Promise<TrackerResult<TrackerStatus>>;
     /** The open issues assigned to the token's login in the project's repository (at most 50). */
     listIssues(projectId: string): Promise<TrackerResult<IssueListItem[]>>;
+    /**
+     * Opens a feature's GitHub issue in the browser (D56). Only the project and the feature cross; main reads the ticket
+     * from its overview and builds the URL, and refuses any ticket that is not an issue of the project's repository.
+     */
+    openTicket(projectId: string, feature: string): Promise<TrackerResult<null>>;
   };
 }

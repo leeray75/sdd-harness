@@ -348,6 +348,8 @@ A project is a repo folder with its own rules (D40). Its folder is never changed
 
 The bridge exposes `projects.list`, `projects.action`, `projects.onChanged` and `servers` (`add`, `probe`, `trust`, `remove` and `browseKey`). `onChanged` passes no argument to its callback. The bridge's `addProject` member carries the five wizard calls, and `humanAction` takes a `HumanRequest`. `HARNESS_USER_DATA` (an absolute path, unpackaged only) sets the app-data folder before the stores load; the e2e suite uses it to seed the store.
 
+**The stage stepper and the lock (D56, `p6-stepper-and-header`).** `stepperOf` in `src/shared/stage-stepper.ts` derives the six items of the Workspace header from one input: `new` (the New feature item), `session` (a chat-only session, with `started` and `questionOpen`), or `feature` (a node and `questionOpen`). The current stage and its tone follow the table in design-notes §2; a closed feature has six done green items and no current one. A feature's node is the overview's open node, else `closed` for a shipped one, and a session linked to a feature that the overview does not list yet is read as a session. `lockOf(node)` gives `allowed` for spec-approved, implementing, reviewing, paused and build-done, and `locked` for every other node and for no node. The renderer (`StageStepper.tsx`, `HeaderChips.tsx`, `WorkspaceScreen.tsx`) re-derives both on each `projectsChanged` and `sessionsChanged` push, and reads the repository once per project selection. No text names a node or an event id.
+
 ## Chat sessions
 
 **Main owns the sessions (D51).** `src/main/sessions/store.ts` (main only, no Electron import) keeps the chat sessions and the Workspace's saved view in the app-data folder: `app.getPath('userData')`, or `HARNESS_USER_DATA` in an unpackaged run. `createSessionStore` takes the folder, the id maker, the clock, the logger and two optional file seams for tests. `load()` runs once at start, before the window opens. The shared contract is `src/shared/chat-sessions.ts` (pure, no Node, Electron or DOM import): the types, the limits, the fixed refusal reasons, the parsers, `titleOf`, the date texts and `sessionItem`.
@@ -389,11 +391,13 @@ The bridge exposes `projects.list`, `projects.action`, `projects.onChanged` and 
 
 **The calls and the source.** `listIssues` returns the open issues assigned to the login, newest first, without pull requests and without a body; nothing is cached. `ticketSource(projectId)` is the source of `read_ticket` in the planner chat (`src/main/chat/runs.ts` passes it to the app runner). It reads the issue, refuses a pull request, and cuts a body past 20,000 characters, adding `[issue body cut at 20,000 characters]`. `frameTicket` adds the lines `State`, `Labels` and `URL` after the title, each escaped and cut to 512 characters, and keeps a URL only when it starts with `https://github.com/`. A run with no project gets the default source, which says none is configured.
 
-**The IPC.** Five channels, `harness:tracker-status`, `-save-token`, `-remove-token`, `-set-repo` and `-list-issues`, bridged as `harness.tracker`. `src/main/tracker/calls.ts` checks the sender of each one first: only the app's own window may call it, and any other sender gets the fixed text `unexpected` with no effect. `setRepo` pushes `harness:projects-changed` on success. The token crosses the bridge once, in `saveToken`; no call returns it and no push carries it. Each log line names the call and the outcome key only.
+**The IPC.** Six channels, `harness:tracker-status`, `-save-token`, `-remove-token`, `-set-repo` and `-list-issues` and `harness:open-ticket` (D56), bridged as `harness.tracker`. `src/main/tracker/calls.ts` checks the sender of each one first: only the app's own window may call it, and any other sender gets the fixed text `unexpected` with no effect. `setRepo` pushes `harness:projects-changed` on success. The token crosses the bridge once, in `saveToken`; no call returns it and no push carries it. Each log line names the call and the outcome key only.
 
 **The specced-issue filter (D55, amends D54).** After a successful list, `listIssues` reads the project's spec folders through its environment (`scanSpecFolders` in `src/main/workflow/spec-folders.ts`) and drops each issue for which `ticketHasSpec` (`src/shared/start-flow.ts`) holds for a SPECS.md's `ticket:`: the number, `#<n>`, or `<owner>/<name>#<n>` for the project's repository, without case. The cap of 50 applies before the filter. If the scan cannot run, the list is returned unfiltered and the failure is logged without a path.
 
 **The check.** The Tracker check passes with "Connected to owner/name", without a network call, when a token is stored and a repository is known. Otherwise it warns with "Connect it from the project's menu". The wizard runs its checks before the folder is a project, so it reads the origin and the token's presence only.
+
+**The open-ticket call and `issueNumberFor` (D56, `p6-stepper-and-header`).** `issueNumberFor(ticket, repo)` in `src/shared/tracker.ts` gives the issue number a SPECS.md ticket names in the project's repository: `<n>`, `#<n>` or `<owner>/<name>#<n>` (1 to 10 digits, no leading zero, case-insensitive), and null for anything else. `harness:open-ticket` (`harness.tracker.openTicket(projectId, feature)`) takes exactly those two keys. `openTicket` in `src/main/tracker/calls.ts` checks the sender and the shape, reads the ticket from the overview, the repository from `repoOf` in the service, and the number from `issueNumberFor`, builds the URL, checks it against the D56 pattern, and calls the injected opener (`shell.openExternal` in `src/main/index.ts`). A refusal is one fixed text from `TRACKER_TEXTS` (`noTicket` is new), and each call logs its outcome key only.
 
 ## Where the code is
 
@@ -437,6 +441,11 @@ The bridge exposes `projects.list`, `projects.action`, `projects.onChanged` and 
 - `tests/unit/app-runner.test.ts`: every gate decision reaches the logger as its formatted line, and a change in the live supplier is seen by the next call.
 - `tests/unit/headless-e2e.test.ts`: the headless walk, from planning to closed (see Headless run).
 - `tests/unit/plugin-folder-states.test.ts`: the `p3-ship` plugin files (checked against recorded SHA-256 values) opened in each state the detector knows.
+- `src/shared/stage-stepper.ts`: `stepperOf`, `STAGE_LINES`, `lockOf` and `LOCK_TEXTS` (D56, the header's stepper and lock).
+- `src/renderer/workspace/StageStepper.tsx` and `HeaderChips.tsx`: the stepper's `ol` and the lock and ticket chips.
+- `src/shared/project-overview.ts` (`ticketTextOf`): the ticket an overview keeps. `src/main/projects/overview.ts` (`factsOf`) fills it.
+- `tests/unit/stage-stepper.test.ts`, `stage-stepper-render.test.ts`: the derivation for every row and the rendered markup. `overview-ticket.test.ts` and `tracker-issue-number.test.ts`: the ticket cleaning and `issueNumberFor`. `tests/unit/tracker-calls.test.ts`: the open-ticket call.
+- `tests/e2e/stage-stepper.spec.ts`: the header on seeded spec folders, with the live updates and the screenshot.
 
 ## Extending this page
 
