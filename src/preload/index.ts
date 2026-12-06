@@ -4,7 +4,10 @@ import {
   EVENT_CHANNELS,
   IPC_CHANNELS,
   toHarnessPlatform,
+  type FeatureDocsChanged,
+  type FeatureDocsResult,
   type HarnessBridge,
+  type StorySourceResult,
 } from '../shared/bridge';
 import type {
   AddProjectRequest,
@@ -156,6 +159,34 @@ const harness: HarnessBridge = {
         ipcRenderer.removeListener(EVENT_CHANNELS.chatRun, wrapped);
       };
     },
+  },
+  // The documents pane (D57). Each call passes only its own fields; main checks the sender and the request of each one.
+  featureDocs: {
+    read: (projectId: string, feature: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.featureDocs, {
+        projectId,
+        feature,
+      }) as Promise<FeatureDocsResult>,
+    watch: (projectId: string | null, feature: string | null) =>
+      ipcRenderer.invoke(
+        IPC_CHANNELS.featureDocsWatch,
+        projectId === null || feature === null ? null : { projectId, feature },
+      ) as Promise<{ ok: true } | { ok: false; reason: string }>,
+    onChanged: (cb: (event: FeatureDocsChanged) => void) => {
+      // The callback gets only the payload, so the IPC event object never reaches the renderer.
+      const listener = (_event: IpcRendererEvent, payload: FeatureDocsChanged) => {
+        cb(payload);
+      };
+      ipcRenderer.on(EVENT_CHANNELS.featureDocsChanged, listener);
+      return () => {
+        ipcRenderer.removeListener(EVENT_CHANNELS.featureDocsChanged, listener);
+      };
+    },
+    storySource: (projectId: string, sessionId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.storySource, {
+        projectId,
+        sessionId,
+      }) as Promise<StorySourceResult>,
   },
   // The GitHub Issues tracker (D54). Each call passes only its request; main checks the sender of each one.
   tracker: {

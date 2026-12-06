@@ -39,6 +39,58 @@ import type {
   TrustResult,
 } from './ssh-server-form';
 import type { IssueListItem, TrackerResult, TrackerStatus } from './tracker';
+import type { StorySource } from './documents-pane';
+import type { PathId } from './workflow';
+
+/** The five documents the pane reads, by file name (D57). */
+export type FeatureDocName = 'PLAN.md' | 'SPECS.md' | 'tasks.md' | 'SUBTASK.md' | 'SUMMARY.md';
+
+/** One document as main read it: its state, its modification time, whether it was cut, and its text (null unless present). */
+export interface FeatureDocFile {
+  state: 'present' | 'absent' | 'unreadable';
+  mtimeMs: number;
+  truncated: boolean;
+  text: string | null;
+}
+
+/** One feature's documents and the facts its tabs derive from (D57). */
+export interface FeatureDocs {
+  feature: string;
+  /** The engine's node of the feature, detected from its files and approval. */
+  node: PathId;
+  /** The build ledger's state is running. */
+  ledgerRunning: boolean;
+  /** PLAN.md's Status is approved. */
+  planApproved: boolean;
+  /** The checked and open boxes of tasks.md. */
+  tasks: { checked: number; open: number };
+  files: Record<FeatureDocName, FeatureDocFile>;
+}
+
+/** The Story of a session as main read it: its source, title, text and read time; `none` when there is no start or message. */
+export type FeatureStory =
+  | { kind: 'none' }
+  | {
+      kind: Exclude<StorySource, 'none'>;
+      title: string;
+      text: string;
+      at: number;
+      /** A fixed text when the source could not be read. */
+      note?: string;
+    };
+
+/** The result of a documents read: the documents (null for a folder that is not there), or a fixed refusal. */
+export type FeatureDocsResult =
+  { ok: true; docs: FeatureDocs | null } | { ok: false; reason: string };
+
+/** The result of a Story read. */
+export type StorySourceResult = { ok: true; story: FeatureStory } | { ok: false; reason: string };
+
+/** The push that tells the pane a watched feature's folder changed. */
+export interface FeatureDocsChanged {
+  projectId: string;
+  feature: string;
+}
 
 /** Name of the single global the preload exposes to the renderer. */
 export const BRIDGE_GLOBAL_NAME = 'harness' as const;
@@ -80,6 +132,9 @@ export const IPC_CHANNELS = {
   trackerSetRepo: 'harness:tracker-set-repo',
   trackerListIssues: 'harness:tracker-list-issues',
   trackerOpenTicket: 'harness:open-ticket',
+  featureDocs: 'harness:feature-docs',
+  featureDocsWatch: 'harness:feature-docs-watch',
+  storySource: 'harness:story-source',
 } as const;
 
 /** Event channel names. Main sends these to the renderer; each one must also be sent from src/main. */
@@ -88,6 +143,7 @@ export const EVENT_CHANNELS = {
   projectsChanged: 'harness:projects-changed',
   sessionsChanged: 'harness:sessions-changed',
   chatRun: 'harness:chat-run',
+  featureDocsChanged: 'harness:feature-docs-changed',
 } as const;
 
 /** The operating system the renderer runs on. Anything else is reported as 'win32'. */
@@ -204,6 +260,23 @@ export interface HarnessBridge {
       card: string;
       choice: number;
     }): Promise<{ ok: true } | { ok: false; reason: string }>;
+  };
+  /**
+   * The documents pane (p6-documents-pane, D57). Main checks the sender and the request of each call; a refusal names
+   * its fixed text. The change push tells the window the watched feature's folder changed; nothing polls.
+   */
+  featureDocs: {
+    /** One feature's documents, read through the project's environment. */
+    read(projectId: string, feature: string): Promise<FeatureDocsResult>;
+    /** Watches one feature's folder (`projectId` and `feature`), or stops the watch with null. */
+    watch(
+      projectId: string | null,
+      feature: string | null,
+    ): Promise<{ ok: true } | { ok: false; reason: string }>;
+    /** Calls `cb` when the watched feature's folder changed. Returns a function that removes this listener. */
+    onChanged(cb: (event: FeatureDocsChanged) => void): () => void;
+    /** The Story of a session: its start line's source, or its first message. */
+    storySource(projectId: string, sessionId: string): Promise<StorySourceResult>;
   };
   /**
    * The GitHub Issues tracker (p5-tracker-read, D54). Main checks the sender of each call; only the app's window may

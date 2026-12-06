@@ -856,3 +856,21 @@ Format: **Decision** · **Outcome** · **Why** · **Date**.
   - the chip opens tickets of other trackers (Jira, GitLab) as well;
   - the chip is a link and not a button, so a click needs no gesture check.
 - **Leaves out:** tickets of any tracker other than GitHub Issues, any URL other than a GitHub issue of the project's repository, and the writes to a tracker (v1.1, D8).
+
+## D57 · Documents pane: Markdown rendered as plain elements, documents read through the environment, and a highlight kept in the renderer
+
+- **Outcome:** `p6-documents-pane` puts a documents pane under the stepper: six tabs (Story, Plan, Spec, Tasks, Ticket and Report), each with a status derived from the engine's node and the feature's files (`src/shared/documents-pane.ts`). Three choices hold it together.
+  - **Markdown is drawn as React elements, never as HTML.** `src/shared/markdown-lite.ts` parses a subset (headings, paragraphs, lists with task boxes, fenced code, tables, rules, quotes, YAML front matter, and the inline emphasis, code, links and images). Raw HTML, scripts, links, autolinks and images are text. The pane has no `dangerouslySetInnerHTML`, `innerHTML` or `<a>`, so it has no scripts, remote loads or navigation by construction (`src/renderer/workspace/MarkdownView.tsx`).
+  - **Main reads a feature's documents only through the project's environment (D41),** each file capped at `MAX_SPEC_FILE_BYTES` (256 KiB) with fixed refusal texts (`DOC_TEXTS`). It watches only the selected feature's folder and `docs/specs/` through `env.watch.watchDir`, with no polling; a change is pushed to the window after a debounce. The Story is read from the session's start line: a ticket through the tracker service, a file through the environment inside the project root only, pasted text as it is, or the session's first message.
+  - **The highlight baseline is the text the pane last showed for each document, in this run of the app,** held in the renderer's memory. The pane's height and collapsed state are kept in the renderer's `localStorage` (`harness.docsPane.height` and `harness.docsPane.collapsed`).
+- **Why:**
+  - A document is untrusted data (CLAUDE.md), and the pane must not become a way to run script or to load a remote page. Drawing the parsed blocks as elements makes that true by construction, and a test checks that no `a`, `img`, `script` or `iframe` element is drawn for a hostile document.
+  - The files live in the project's environment, which may be a WSL, SSH or container folder (D41). Reading and watching through the environment is the only path that works for each of them, and the cap keeps a large file from reaching the window whole.
+  - The highlight is a view of the pane, not of the disk, so it needs no state in main and no new file. A document the user has not seen yet has no baseline and so no highlight.
+- **Date:** 2026-12-05
+- **Alternatives not taken:**
+  - a Markdown library that sanitizes its output (a dependency, and a sanitizer that must be kept right for every release);
+  - opening a document in a new window for the full view;
+  - a poll of the feature's folder, instead of the watch;
+  - the highlight kept in main, or in the file's own history.
+- **Leaves out:** Compare with plan, Comment on a line and View diff (design-notes §7 records them as kept differences); the Tasks rows' build states and the reviewer's ticking (phase 7); the All / Open switch of the Build view; creating the child ticket in a tracker (v1.1, D8); and any edit of a document from the pane.

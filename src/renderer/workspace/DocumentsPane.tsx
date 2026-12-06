@@ -1,0 +1,797 @@
+import {
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
+import {
+  type DocFiles,
+  type DocId,
+  type DocTab,
+  DOC_TEXTS,
+  STORY_NOTE,
+  type StorySource,
+  changedLinesOf,
+  docTabsOf,
+  specChecksOf,
+  stageDocOf,
+  taskRowsOf,
+} from '../../shared/documents-pane';
+import type { FeatureDocName, FeatureDocs, FeatureStory } from '../../shared/bridge';
+import type { PathId } from '../../shared/workflow';
+import { DocReader } from './DocReader';
+import { MarkdownView } from './MarkdownView';
+import { TasksRows } from './TasksRows';
+import './DocumentsPane.css';
+
+// The documents pane (p6-documents-pane, D57, Design §5; docs/design-notes.md §6). It sits under the stepper and above the
+// chat. It shows the six tabs with their statuses (docTabsOf), the stage's document (stageDocOf) or the one the user picked,
+// a preview of it, and a facts column. It reads the feature's documents and the Story through main, and re-reads them when
+// main's watch pushes a change (D57). The highlight is the text this run last showed for each document. The height and the
+// collapsed state are kept in localStorage.
+
+/** What the pane shows: the New item, a chat-only session, a feature (with its node and linked session), or nothing. */
+export type DocsSelection =
+  | { kind: 'none' }
+  | { kind: 'new' }
+  | { kind: 'session'; projectId: string; session: string }
+  | {
+      kind: 'feature';
+      projectId: string;
+      feature: string;
+      node: PathId;
+      session: string | null;
+    };
+
+export interface DocumentsPaneProps {
+  selection: DocsSelection;
+  /** Moves when the sessions change, so the Story is read again. */
+  sessionsVersion: number;
+}
+
+const STORAGE_HEIGHT = 'harness.docsPane.height';
+const STORAGE_COLLAPSED = 'harness.docsPane.collapsed';
+const MIN_HEIGHT = 120;
+const DEFAULT_HEIGHT = 210;
+const KEY_STEP = 16;
+/** Below this window height the pane starts collapsed (Design §11). */
+const COLLAPSE_BELOW = 800;
+const PULSE_MS = 1200;
+const COPIED_MS = 2000;
+
+/** The file each file tab previews. The Story and the New item have none. */
+const FILE_OF: Partial<Record<DocId, FeatureDocName>> = {
+  plan: 'PLAN.md',
+  spec: 'SPECS.md',
+  tasks: 'tasks.md',
+  ticket: 'SUBTASK.md',
+  report: 'SUMMARY.md',
+};
+
+/** A document's last text and the lines that became new or changed with it. */
+interface Mark {
+  text: string;
+  changed: Set<number>;
+}
+
+/** The marks by document key (`projectId/feature/file` or `story:project/session`). */
+type Marks = Partial<Record<string, Mark>>;
+
+const NO_LINES: ReadonlySet<number> = new Set<number>();
+
+/** The text of the lines, split as parseMarkdown splits them. */
+function linesOf(text: string): string[] {
+  return text.split(/\r?\n/);
+}
+
+/**
+ * Records each document's new text (D57). The first text of a document has no highlight; a text that is the same as the
+ * last one changes nothing; a new text marks its new or changed lines until its next change.
+ */
+function recordTexts(prev: Marks, entries: readonly (readonly [string, string])[]): Marks {
+  let next = prev;
+  for (const [key, text] of entries) {
+    const last = next[key];
+    if (last !== undefined && last.text === text) continue;
+    const changed =
+      last === undefined ? new Set<number>() : changedLinesOf(linesOf(last.text), linesOf(text));
+    if (next === prev) next = { ...prev };
+    next[key] = { text, changed };
+  }
+  return next;
+}
+
+/** The highest height the pane may take, in pixels: half the window, and never under the minimum. */
+function maxHeight(): number {
+  return Math.max(MIN_HEIGHT, Math.floor(window.innerHeight / 2));
+}
+
+/** A height kept inside the range. */
+function clampHeight(value: number): number {
+  return Math.min(maxHeight(), Math.max(MIN_HEIGHT, Math.round(value)));
+}
+
+/** The saved height, or the default. A bad value is ignored. */
+function readHeight(): number {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_HEIGHT);
+    // A blank string is not a height: Number('') is 0, so it is ignored before the conversion.
+    const value = raw === null || raw.trim() === '' ? Number.NaN : Number(raw);
+    if (Number.isFinite(value)) return clampHeight(value);
+  } catch {
+    // Storage is not available: the default applies.
+  }
+  return DEFAULT_HEIGHT;
+}
+
+/** The saved collapsed state, or collapsed under the small window height. A bad value is ignored. */
+function readCollapsed(): boolean {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_COLLAPSED);
+    if (raw === '1') return true;
+    if (raw === '0') return false;
+  } catch {
+    // Storage is not available: the default applies.
+  }
+  return window.innerHeight < COLLAPSE_BELOW;
+}
+
+/** Saves one value; a failing store is ignored. */
+function saveItem(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Storage is not available: the value lasts for this run only.
+  }
+}
+
+/** A local time as h:mm AM/PM, with the date when it is not today. A missing time is a dash. */
+function timeText(ms: number, now: Date = new Date()): string {
+  if (!(ms > 0)) return '—';
+  const when = new Date(ms);
+  const time = when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  const sameDay =
+    when.getFullYear() === now.getFullYear() &&
+    when.getMonth() === now.getMonth() &&
+    when.getDate() === now.getDate();
+  if (sameDay) return time;
+  return `${when.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${time}`;
+}
+
+/** The Story's source label, as the preview's title and the facts show it. */
+function storyLabelOf(story: FeatureStory): string {
+  switch (story.kind) {
+    case 'ticket':
+      return `GitHub · ${story.title.split(' ')[0] ?? ''}`;
+    case 'file':
+      return 'File';
+    case 'paste':
+      return 'Pasted';
+    case 'message':
+      return 'Your message';
+    case 'none':
+      return 'Nothing yet';
+  }
+}
+
+/** The files of one feature: present or absent, from its read. */
+function filesOf(docs: FeatureDocs | null): DocFiles {
+  const present = (name: FeatureDocName): boolean => docs?.files[name].state === 'present';
+  return {
+    plan: present('PLAN.md'),
+    specs: present('SPECS.md'),
+    tasks: present('tasks.md'),
+    subtask: present('SUBTASK.md'),
+    summary: present('SUMMARY.md'),
+  };
+}
+
+/** The same ids in the same order. */
+function sameIds(a: readonly DocId[], b: readonly DocId[]): boolean {
+  return a.length === b.length && a.every((id, index) => id === b[index]);
+}
+
+/** The status icon: decorative, the status text carries the meaning. */
+function StatusIcon({ status }: { status: DocTab['status'] }): ReactNode {
+  switch (status) {
+    case 'check':
+      return (
+        <svg
+          width="12"
+          height="12"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.5"
+          aria-hidden="true"
+          focusable="false"
+          className="docs-status-icon docs-status-icon--check"
+        >
+          <path d="M5 12l5 5 9-10" />
+        </svg>
+      );
+    case 'lock':
+      return (
+        <svg
+          width="12"
+          height="12"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          aria-hidden="true"
+          focusable="false"
+          className="docs-status-icon docs-status-icon--lock"
+        >
+          <rect x="4" y="10" width="16" height="11" rx="2" />
+          <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+        </svg>
+      );
+    case 'spinner':
+      return <span className="docs-spinner" aria-hidden="true" />;
+    case 'amber':
+      return <span className="docs-dot docs-dot--amber" aria-hidden="true" />;
+    case 'grey':
+      return <span className="docs-dot docs-dot--grey" aria-hidden="true" />;
+    case 'dashed':
+      return <span className="docs-dot docs-dot--dashed" aria-hidden="true" />;
+  }
+}
+
+/** The status words of the Spec facts (Design §5). */
+function specStatusOf(tab: DocTab): string {
+  switch (tab.status) {
+    case 'amber':
+      return 'Waiting for your approval';
+    case 'lock':
+      return 'Approved and locked';
+    case 'check':
+      return 'Closed';
+    case 'grey':
+      return 'Draft';
+    default:
+      return 'Not written yet';
+  }
+}
+
+interface Fact {
+  label: string;
+  value: string;
+}
+
+export function DocumentsPane({ selection, sessionsVersion }: DocumentsPaneProps): ReactNode {
+  const panelId = useId();
+  const baseId = useId();
+
+  // The feature and the project the documents are read for, and the Story's session.
+  const featureProject = selection.kind === 'feature' ? selection.projectId : null;
+  const featureName = selection.kind === 'feature' ? selection.feature : null;
+  const storyProject =
+    selection.kind === 'feature' || selection.kind === 'session' ? selection.projectId : null;
+  const storySession =
+    selection.kind === 'feature' || selection.kind === 'session' ? selection.session : null;
+  const node: PathId | null = selection.kind === 'feature' ? selection.node : null;
+  const pairKey =
+    featureProject !== null && featureName !== null ? `${featureProject}/${featureName}` : '';
+  const storyKey =
+    storyProject !== null && storySession !== null ? `${storyProject}/${storySession}` : '';
+  const selectionKey =
+    selection.kind === 'feature'
+      ? `feature:${pairKey}:${storySession ?? ''}`
+      : selection.kind === 'session'
+        ? `session:${storyKey}`
+        : selection.kind;
+
+  const [docsVersion, setDocsVersion] = useState(0);
+  const [docsState, setDocsState] = useState<{
+    key: string;
+    docs: FeatureDocs | null;
+    error: string | null;
+  } | null>(null);
+  const [storyState, setStoryState] = useState<{
+    key: string;
+    story: FeatureStory;
+    error: string | null;
+  } | null>(null);
+  const [marks, setMarks] = useState<Marks>({});
+  const [picked, setPicked] = useState<{ key: string; tab: DocId; stage: DocId } | null>(null);
+  const [pulse, setPulse] = useState<{ token: number; ids: DocId[] } | null>(null);
+  const [seenAmber, setSeenAmber] = useState<{ key: string; ids: DocId[] } | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [height, setHeight] = useState<number>(readHeight);
+  const [collapsed, setCollapsed] = useState<boolean>(readCollapsed);
+  const dragStart = useRef<{ y: number; height: number } | null>(null);
+  const tabRefs = useRef<Partial<Record<DocId, HTMLButtonElement | null>>>({});
+  const openRef = useRef<HTMLButtonElement | null>(null);
+  const currentPair = useRef<{ projectId: string; feature: string } | null>(null);
+
+  // The watch of the selected feature's folder (D57): the pair when there is one, else none.
+  useEffect(() => {
+    if (featureProject === null || featureName === null) {
+      void window.harness.featureDocs.watch(null, null).catch(() => undefined);
+      return;
+    }
+    void window.harness.featureDocs.watch(featureProject, featureName).catch(() => undefined);
+  }, [featureProject, featureName]);
+
+  // The watch stops when the pane leaves the page.
+  useEffect(
+    () => () => {
+      void window.harness.featureDocs.watch(null, null).catch(() => undefined);
+    },
+    [],
+  );
+
+  // A push for the watched pair reads the documents again.
+  useEffect(() => {
+    currentPair.current =
+      featureProject !== null && featureName !== null
+        ? { projectId: featureProject, feature: featureName }
+        : null;
+  }, [featureProject, featureName]);
+  useEffect(
+    () =>
+      window.harness.featureDocs.onChanged((event) => {
+        const pair = currentPair.current;
+        if (pair !== null && pair.projectId === event.projectId && pair.feature === event.feature) {
+          setDocsVersion((version) => version + 1);
+        }
+      }),
+    [],
+  );
+
+  // The documents of the feature are read on a selection and on each push.
+  useEffect(() => {
+    if (featureProject === null || featureName === null) return;
+    let live = true;
+    const key = `${featureProject}/${featureName}`;
+    window.harness.featureDocs.read(featureProject, featureName).then(
+      (result) => {
+        if (!live) return;
+        if (result.ok) {
+          setDocsState({ key, docs: result.docs, error: null });
+          if (result.docs !== null) {
+            const entries: [string, string][] = [];
+            for (const name of [
+              'PLAN.md',
+              'SPECS.md',
+              'tasks.md',
+              'SUBTASK.md',
+              'SUMMARY.md',
+            ] as const) {
+              const text = result.docs.files[name].text;
+              if (text !== null) entries.push([`${key}/${name}`, text]);
+            }
+            setMarks((prev) => recordTexts(prev, entries));
+          }
+        } else {
+          setDocsState((prev) => ({
+            key,
+            docs: prev?.key === key ? prev.docs : null,
+            error: result.reason,
+          }));
+        }
+      },
+      () => {
+        if (live)
+          setDocsState((prev) => ({
+            key,
+            docs: prev?.key === key ? prev.docs : null,
+            error: DOC_TEXTS.request,
+          }));
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [featureProject, featureName, docsVersion]);
+
+  // The Story is read from the linked session, and again when the sessions change.
+  useEffect(() => {
+    if (storyProject === null || storySession === null) return;
+    let live = true;
+    const key = `${storyProject}/${storySession}`;
+    window.harness.featureDocs.storySource(storyProject, storySession).then(
+      (result) => {
+        if (!live) return;
+        if (result.ok) {
+          setStoryState({ key, story: result.story, error: null });
+          if (result.story.kind !== 'none') {
+            const text = result.story.text;
+            setMarks((prev) => recordTexts(prev, [[`story:${key}`, text]]));
+          }
+        } else {
+          setStoryState((prev) => ({
+            key,
+            story: prev?.key === key ? prev.story : { kind: 'none' },
+            error: result.reason,
+          }));
+        }
+      },
+      () => {
+        if (live)
+          setStoryState((prev) => ({
+            key,
+            story: prev?.key === key ? prev.story : { kind: 'none' },
+            error: DOC_TEXTS.request,
+          }));
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [storyProject, storySession, sessionsVersion]);
+
+  // The derived state: the files, the Story and the six tabs.
+  const docsCurrent = pairKey !== '' && docsState?.key === pairKey ? docsState : null;
+  const docs = docsCurrent?.docs ?? null;
+  const readError = docsCurrent?.error ?? null;
+  const storyNow: FeatureStory =
+    storyKey !== '' && storyState?.key === storyKey ? storyState.story : { kind: 'none' };
+  const storyError = storyKey !== '' && storyState?.key === storyKey ? storyState.error : null;
+  const files = filesOf(docs);
+  const storySource: StorySource = storyNow.kind;
+  const tabs = docTabsOf({
+    node,
+    files,
+    planApproved: docs?.planApproved ?? false,
+    tasks: docs?.tasks ?? { checked: 0, open: 0 },
+    ledgerRunning: docs?.ledgerRunning ?? false,
+    story: storySource,
+  });
+  const stage = stageDocOf(node, files);
+
+  // The auto-pick (AC5): a tab the user picked stays until the stage's tab changes, and a new selection resets it. The
+  // stale pick is dropped while rendering, so a return to the same stage does not bring it back.
+  if (picked !== null && (picked.key !== selectionKey || picked.stage !== stage)) {
+    setPicked(null);
+  }
+  const selected: DocId = picked !== null && picked.key === selectionKey ? picked.tab : stage;
+  const tab: DocTab = tabs.find((candidate) => candidate.id === selected) ??
+    tabs[0] ?? {
+      id: 'story',
+      name: 'Story',
+      status: 'dashed',
+      text: DOC_TEXTS.noDocs,
+      enabled: false,
+    };
+
+  // The pulse (AC6): a tab that becomes amber pulses once; the pulse is per selection and comes from the render.
+  const amberIds = tabs
+    .filter((candidate) => candidate.status === 'amber')
+    .map((candidate) => candidate.id);
+  if (seenAmber === null || seenAmber.key !== selectionKey || !sameIds(seenAmber.ids, amberIds)) {
+    const fresh =
+      seenAmber !== null && seenAmber.key === selectionKey
+        ? amberIds.filter((id) => !seenAmber.ids.includes(id))
+        : [];
+    setSeenAmber({ key: selectionKey, ids: amberIds });
+    if (fresh.length > 0) setPulse((prev) => ({ token: (prev?.token ?? 0) + 1, ids: fresh }));
+  }
+  useEffect(() => {
+    if (pulse === null) return;
+    const timer = window.setTimeout(() => setPulse(null), PULSE_MS);
+    return () => window.clearTimeout(timer);
+  }, [pulse]);
+
+  // The text of the shown tab, and its key for the highlight.
+  const storyText = storyNow.kind === 'none' ? null : storyNow.text;
+  const fileName = FILE_OF[tab.id];
+  const shownText =
+    tab.id === 'story'
+      ? storyText
+      : fileName === undefined
+        ? null
+        : (docs?.files[fileName].text ?? null);
+  const markKey = tab.id === 'story' ? `story:${storyKey}` : `${pairKey}/${fileName ?? ''}`;
+  const changed = marks[markKey]?.changed ?? NO_LINES;
+  const shownFile = fileName === undefined || docs === null ? null : docs.files[fileName];
+
+  const title = tab.id === 'story' ? storyLabelOf(storyNow) : tab.name;
+  const path =
+    tab.id !== 'story' && featureName !== null && fileName !== undefined
+      ? `docs/specs/${featureName}/${fileName}`
+      : '';
+
+  // The facts column (Design §5).
+  const facts: Fact[] = factsOf(tab, storyNow, docs, shownText);
+
+  /** Chooses a tab: it is kept until the stage's tab changes. */
+  function choose(id: DocId): void {
+    setPicked({ key: selectionKey, tab: id, stage });
+  }
+
+  function onTabKey(event: KeyboardEvent<HTMLDivElement>): void {
+    const enabled = tabs.filter((candidate) => candidate.enabled).map((candidate) => candidate.id);
+    if (enabled.length === 0) return;
+    const at = enabled.indexOf(tab.id);
+    let next: DocId | null = null;
+    if (event.key === 'ArrowRight') next = enabled[(at + 1) % enabled.length] ?? null;
+    else if (event.key === 'ArrowLeft')
+      next = enabled[(at - 1 + enabled.length) % enabled.length] ?? null;
+    else if (event.key === 'Home') next = enabled[0] ?? null;
+    else if (event.key === 'End') next = enabled[enabled.length - 1] ?? null;
+    if (next === null) return;
+    event.preventDefault();
+    choose(next);
+    tabRefs.current[next]?.focus();
+  }
+
+  function toggleCollapsed(): void {
+    const next = !collapsed;
+    setCollapsed(next);
+    saveItem(STORAGE_COLLAPSED, next ? '1' : '0');
+  }
+
+  function setSavedHeight(value: number): void {
+    const next = clampHeight(value);
+    setHeight(next);
+    saveItem(STORAGE_HEIGHT, String(next));
+  }
+
+  function onSeparatorDown(event: PointerEvent<HTMLDivElement>): void {
+    if (event.button !== 0) return;
+    dragStart.current = { y: event.clientY, height };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function onSeparatorMove(event: PointerEvent<HTMLDivElement>): void {
+    const start = dragStart.current;
+    if (start === null) return;
+    setSavedHeight(start.height + (event.clientY - start.y));
+  }
+
+  function onSeparatorUp(event: PointerEvent<HTMLDivElement>): void {
+    dragStart.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  }
+
+  function onSeparatorKey(event: KeyboardEvent<HTMLDivElement>): void {
+    if (event.key === 'ArrowUp') setSavedHeight(height - KEY_STEP);
+    else if (event.key === 'ArrowDown') setSavedHeight(height + KEY_STEP);
+    else if (event.key === 'Home') setSavedHeight(MIN_HEIGHT);
+    else if (event.key === 'End') setSavedHeight(maxHeight());
+    else return;
+    event.preventDefault();
+  }
+
+  function copyText(): void {
+    if (shownText === null) return;
+    const text = shownText;
+    void navigator.clipboard.writeText(text).then(
+      () => {
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), COPIED_MS);
+      },
+      () => undefined,
+    );
+  }
+
+  const banners: string[] = [];
+  if (readError === DOC_TEXTS.unreachable) banners.push(DOC_TEXTS.unreachable);
+  else if (readError !== null) banners.push(readError);
+  if (storyError !== null && tab.id === 'story') banners.push(storyError);
+  // The Story's fixed note: a ticket or file that could not be read says why, in main's own text.
+  if (tab.id === 'story' && storyNow.kind !== 'none' && storyNow.note !== undefined) {
+    banners.push(storyNow.note);
+  }
+  if (shownFile !== null && shownFile.truncated) banners.push(DOC_TEXTS.truncated);
+  if (shownFile !== null && shownFile.state === 'unreadable') banners.push(DOC_TEXTS.unreadable);
+  // An empty text (a Story whose source could not be read) shows the empty state, not a blank preview.
+  const noText = shownText === null || shownText === '' || !tab.enabled;
+  const taskRows =
+    tab.id === 'tasks' && shownText !== null && tab.enabled ? taskRowsOf(shownText) : null;
+
+  return (
+    <section aria-label="Feature documents" className="docs-pane">
+      <div className="docs-head">
+        <h2 className="docs-head__label">Documents</h2>
+        <span className="docs-head__note">always here · updates live</span>
+        <span className="docs-head__spacer" />
+        <button
+          type="button"
+          className="docs-button"
+          aria-expanded={!collapsed}
+          aria-controls={collapsed ? undefined : panelId}
+          onClick={toggleCollapsed}
+        >
+          {collapsed ? 'Expand' : 'Collapse'}
+        </button>
+      </div>
+
+      <div role="tablist" aria-label="Documents" className="docs-tabs" onKeyDown={onTabKey}>
+        {tabs.map((candidate) => {
+          const isSelected = candidate.id === tab.id;
+          const pulsing = pulse !== null && pulse.ids.includes(candidate.id);
+          const classes = [
+            'docs-tab',
+            isSelected ? 'docs-tab--selected' : '',
+            candidate.enabled ? '' : 'docs-tab--dashed',
+            pulsing ? 'docs-tab--pulse' : '',
+          ]
+            .filter((name) => name !== '')
+            .join(' ');
+          return (
+            <button
+              key={candidate.id}
+              ref={(element) => {
+                tabRefs.current[candidate.id] = element;
+              }}
+              id={`${baseId}-tab-${candidate.id}`}
+              type="button"
+              role="tab"
+              className={classes}
+              aria-selected={isSelected}
+              aria-controls={collapsed ? undefined : panelId}
+              aria-disabled={candidate.enabled ? undefined : true}
+              disabled={!candidate.enabled}
+              tabIndex={isSelected ? 0 : -1}
+              onClick={() => choose(candidate.id)}
+            >
+              <span className="docs-tab__name">{candidate.name}</span>
+              <span className={`docs-tab__status docs-tab__status--${candidate.status}`}>
+                <StatusIcon status={candidate.status} />
+                <span>{candidate.text}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {collapsed ? null : (
+        <div
+          id={panelId}
+          role="tabpanel"
+          aria-labelledby={`${baseId}-tab-${tab.id}`}
+          className="docs-panel"
+        >
+          <div className="docs-preview">
+            <div className="docs-preview__head">
+              <span className="docs-preview__title">{title}</span>
+              {path === '' ? null : <span className="docs-preview__path">{path}</span>}
+              <span className="docs-preview__spacer" />
+              {tab.id === 'ticket' && shownText !== null ? (
+                <>
+                  <button type="button" className="docs-button" onClick={copyText}>
+                    Copy
+                  </button>
+                  <span role="status" className="docs-copied">
+                    {copied ? 'Copied' : ''}
+                  </span>
+                </>
+              ) : null}
+              <button
+                ref={openRef}
+                type="button"
+                className="docs-button"
+                disabled={shownText === null}
+                onClick={() => setReading(true)}
+              >
+                Open full
+              </button>
+            </div>
+            <div
+              className="docs-preview__body"
+              style={{ height }}
+              tabIndex={0}
+              aria-label={`${tab.name} preview`}
+            >
+              {banners.map((text) => (
+                <p key={text} role="status" className="docs-banner">
+                  {text}
+                </p>
+              ))}
+              {taskRows !== null ? (
+                <TasksRows
+                  rows={taskRows.rows}
+                  next={taskRows.next}
+                  done={taskRows.done}
+                  total={taskRows.total}
+                />
+              ) : noText ? (
+                <p className="docs-empty">{DOC_TEXTS.noDocs}</p>
+              ) : (
+                <>
+                  <MarkdownView text={shownText} changed={changed} />
+                  {tab.id === 'story' && storyNow.kind === 'ticket' ? (
+                    <p className="docs-note">{STORY_NOTE}</p>
+                  ) : null}
+                </>
+              )}
+            </div>
+          </div>
+          <dl className="docs-facts">
+            {facts.map((fact) => (
+              <div key={fact.label} className="docs-fact">
+                <dt className="docs-fact__label">{fact.label}</dt>
+                <dd className="docs-fact__value">{fact.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      )}
+
+      {collapsed ? null : (
+        <div
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Resize documents"
+          aria-valuenow={height}
+          aria-valuemin={MIN_HEIGHT}
+          aria-valuemax={maxHeight()}
+          tabIndex={0}
+          className="docs-separator"
+          onPointerDown={onSeparatorDown}
+          onPointerMove={onSeparatorMove}
+          onPointerUp={onSeparatorUp}
+          onPointerCancel={onSeparatorUp}
+          onKeyDown={onSeparatorKey}
+        >
+          <span className="docs-separator__grip" aria-hidden="true" />
+        </div>
+      )}
+
+      {reading && shownText !== null ? (
+        <DocReader
+          title={title}
+          path={path}
+          text={shownText}
+          changed={changed}
+          onClose={() => {
+            setReading(false);
+            openRef.current?.focus();
+          }}
+        />
+      ) : null}
+    </section>
+  );
+}
+
+/** The facts column of the shown tab (Design §5). */
+function factsOf(
+  tab: DocTab,
+  story: FeatureStory,
+  docs: FeatureDocs | null,
+  text: string | null,
+): Fact[] {
+  const updated = (name: FeatureDocName): Fact => ({
+    label: 'Updated',
+    value: timeText(docs?.files[name].mtimeMs ?? -1),
+  });
+  switch (tab.id) {
+    case 'story':
+      return [
+        { label: 'Source', value: storyLabelOf(story) },
+        { label: 'Read', value: story.kind === 'none' ? '—' : timeText(story.at) },
+      ];
+    case 'plan':
+      return [{ label: 'Status', value: tab.text }, updated('PLAN.md')];
+    case 'spec': {
+      const checks = text === null ? null : specChecksOf(text);
+      const checkText =
+        checks === null
+          ? '—'
+          : `Goals ${checks.goals ? '✓' : '✗'} · ${checks.criteria} acceptance criteria ${checks.criteria > 0 ? '✓' : '✗'}`;
+      return [
+        { label: 'Status', value: specStatusOf(tab) },
+        { label: 'Checks', value: checkText },
+        updated('SPECS.md'),
+      ];
+    }
+    case 'tasks':
+      return [
+        { label: 'Progress', value: tab.text },
+        { label: 'Child ticket', value: 'Draft · Copy in the Ticket tab' },
+      ];
+    case 'ticket':
+      return [{ label: 'Status', value: 'Draft · not in GitHub yet' }];
+    case 'report':
+      return [{ label: 'Status', value: tab.text }, updated('SUMMARY.md')];
+  }
+}

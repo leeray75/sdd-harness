@@ -14,6 +14,7 @@ Status: in progress · Started: 2026-12-05
 ## Decisions added
 
 - D56 (row 1, `p6-stepper-and-header`): the ticket chip opens only a GitHub issue of the project's repository, and main builds and checks the URL.
+- D57 (row 2, `p6-documents-pane`): the documents pane draws Markdown as plain elements (no HTML, no links, no images), reads and watches a feature's documents through the project's environment with a 256 KiB cap, and keeps the highlight baseline in the renderer's memory.
 
 ## Decide during planning
 
@@ -23,7 +24,6 @@ Settled with the user at the phase start (2026-12-05):
 
 Still open, each for the row that needs it:
 
-- **Markdown preview** (row 2): a small in-house renderer, or a dependency with sanitized output.
 - **Model for the writer and reviewer before phase 8** (row 4): the starting proposal is the dev spike config, as for the planner (D52).
 - **How "Start next feature" builds its summary and what context it drops** (row 6).
 
@@ -35,6 +35,9 @@ Still open, each for the row that needs it:
   - **The build:** two review rounds, no spec revision. R1-1 (an untracked `bash.exe.stackdump` in the repo root) was rejected: the file predates the build, and the commits stage explicit paths. Implementor's full check: unit tests pass, e2e 66 passed, 2 skipped.
   - **Not checked by eye:** a real click on the ticket chip (e2e never clicks it). The 1440 by 900 screenshot of the Spec stage was compared with Main.
   - **Housekeeping:** git and `gh` now run through WSL2 (the user's choice); `bash.exe.stackdump` is still untracked in the repo root.
+- From row 2 (`p6-documents-pane`): Compare with plan, Comment on a line and View diff are left out (design-notes §7). The Tasks panel's All / Open switch and the rows' build states come with the Build view in row 4.
+- From row 2: the highlight compares lines with an LCS that is skipped above 4,000,000 cells (`changedLinesOf`), so a document of more than about 2,000 lines in both versions shows no highlight. Check it against a real long spec in row 6.
+- From row 2: the e2e checks that read the system clipboard back (`documents-pane.spec.ts` (f) and the chat's Copy check in `chat-sessions.spec.ts`) fail on a machine where Electron's clipboard read returns nothing even for its own write. Run them on CI or the user's desktop before the row is closed.
 
 ## Phase summary
 

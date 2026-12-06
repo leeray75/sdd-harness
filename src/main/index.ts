@@ -65,8 +65,9 @@ import { readSecretFromPipe } from './secrets/pipe';
 import { applyNavigationGuards, isTrustedSender } from './security';
 import { specStateOf } from './policy/context';
 import type { BuildController } from './workflow/build-loop';
-import { scanSpecFoldersWithLock } from './workflow/spec-lock';
+import { approvalOf, scanSpecFoldersWithLock } from './workflow/spec-lock';
 import { createSpecLockWatcher, type SpecLockWatcher } from './workflow/spec-watch';
+import { createFeatureDocsCalls, type FeatureDocsCalls } from './workflow/feature-docs-calls';
 
 /**
  * The app-data folder for an unpackaged run (p4-projects-screen, D46). HARNESS_USER_DATA, when it is an absolute
@@ -129,6 +130,14 @@ let trackerCalls: TrackerCalls | null = null;
 function trackerCallsOrThrow(): TrackerCalls {
   if (trackerCalls === null) throw new Error('the tracker is not set up yet');
   return trackerCalls;
+}
+
+/** The documents pane's calls (p6-documents-pane, D57). Set up with the projects; a call before that is refused. */
+let featureDocsCalls: FeatureDocsCalls | null = null;
+
+function featureDocsCallsOrThrow(): FeatureDocsCalls {
+  if (featureDocsCalls === null) throw new Error('the projects are not set up yet');
+  return featureDocsCalls;
 }
 
 /** The Projects screen's action channel (p4-projects-screen, D46). Set up with the registry; a call before that is refused. */
@@ -272,6 +281,8 @@ function createMainWindow(): BrowserWindow {
   void win.loadURL(appUrl);
   win.on('closed', () => {
     mainWindow = null;
+    // The window's feature watch goes with it (D57).
+    featureDocsCalls?.close();
   });
   return win;
 }
@@ -461,6 +472,26 @@ function registerIpcHandlers(): void {
   // The ticket chip opens a feature's GitHub issue (p6-stepper-and-header, D56). Main builds and checks the URL.
   ipcMain.handle(IPC_CHANNELS.trackerOpenTicket, (event: IpcMainInvokeEvent, raw: unknown) => {
     return trackerCallsOrThrow().openTicket(
+      { senderId: event.sender.id, frameUrl: event.senderFrame?.url },
+      raw,
+    );
+  });
+
+  // The documents pane (p6-documents-pane, D57). Each handler checks the sender and the exact request shape itself.
+  ipcMain.handle(IPC_CHANNELS.featureDocs, (event: IpcMainInvokeEvent, raw: unknown) => {
+    return featureDocsCallsOrThrow().read(
+      { senderId: event.sender.id, frameUrl: event.senderFrame?.url },
+      raw,
+    );
+  });
+  ipcMain.handle(IPC_CHANNELS.featureDocsWatch, (event: IpcMainInvokeEvent, raw: unknown) => {
+    return featureDocsCallsOrThrow().watch(
+      { senderId: event.sender.id, frameUrl: event.senderFrame?.url },
+      raw,
+    );
+  });
+  ipcMain.handle(IPC_CHANNELS.storySource, (event: IpcMainInvokeEvent, raw: unknown) => {
+    return featureDocsCallsOrThrow().storySource(
       { senderId: event.sender.id, frameUrl: event.senderFrame?.url },
       raw,
     );
@@ -821,6 +852,26 @@ async function setUpProjects(): Promise<void> {
     logger: log,
   });
 
+  // The documents pane (D57): the reads and the feature watch go through the registry, and a change is pushed to the window.
+  featureDocsCalls = createFeatureDocsCalls({
+    isTrustedSender: senderOf,
+    stateOf: (projectId) => createdRegistry.stateOf(projectId),
+    environmentOf: (projectId) => createdRegistry.environmentOf(projectId),
+    rootOf: (projectId) => createdRegistry.buildOptionsFor(projectId)?.root ?? null,
+    approvalOf: (env, root, feature) => approvalOf(env, root, feature),
+    ticketSource: (projectId) => trackerService.ticketSource(projectId),
+    readSession: (project, session) => sessionStore.read(project, session),
+    push: (event) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(EVENT_CHANNELS.featureDocsChanged, event);
+      }
+    },
+    logger: log,
+  });
+  createdRegistry.onStateChange((event) => {
+    featureDocsCalls?.stateChanged(event.projectId, event.state);
+  });
+
   const chatRuns = createChatRuns({
     model: chatModel.ok ? { provider: chatModel.provider, model: chatModel.model } : null,
     store: runStore,
@@ -867,7 +918,16 @@ async function setUpProjects(): Promise<void> {
     isTrustedSender: senderOf,
     tracker: gestureTracker,
     logger: log,
-    registry: createdRegistry,
+    // A removed project's feature watch closes with it (D57); the registry reports no state change for a removal.
+    registry: {
+      renameProject: (id, name) => createdRegistry.renameProject(id, name),
+      reconnect: (id) => createdRegistry.reconnect(id),
+      removeProject: async (id) => {
+        const removed = await createdRegistry.removeProject(id);
+        if (removed.ok) featureDocsCalls?.projectRemoved(id);
+        return removed;
+      },
+    },
     overview,
   });
 

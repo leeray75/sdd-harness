@@ -183,6 +183,8 @@ A "Documents" label with Collapse, a row of tabs, then a preview. Each tab shows
 
 In v1 the Ticket tab holds the child ticket as a draft ("draft · copy to Jira") with a Copy action; creating it in the tracker comes in v1.1 (PRD D8).
 
+**Built so far (p6-documents-pane, D57).** The pane sits under the stepper and above the chat, with the six tabs, their statuses and texts from `docTabsOf` (`src/shared/documents-pane.ts`), and the stage's tab from `stageDocOf`. The Ticket tab says "draft · copy to GitHub", because the tracker is GitHub (D54). The preview is drawn from `parseMarkdown` (`src/shared/markdown-lite.ts`) as plain elements, so raw HTML, links and images show as text. A change on disk shows within 2 seconds, and the changed lines are highlighted with a "new" label until the document changes again. Open full is a dialog over the main column. The height is remembered, and the pane starts collapsed under 800 px of window height (§11).
+
 ### Next bar
 
 A rounded bar directly above the message box (or at the bottom of Build and wizard pages): icon tile, a small "Next" label, the action as a sentence, an optional one-line explanation, and up to three buttons (primary first). Four styles: amber (human-only decision), blue (normal next step), blue with a spinner (agents working; offers Pause or See every step), green (finished). It never disappears; when there is nothing to do it offers the next feature.
@@ -304,8 +306,8 @@ The capture at 1440 by 900 was compared with `docs/design/png/Projects.png`, `Pr
 The sidebar was compared with `docs/design/screens/Flow0Empty.dc.html` and `docs/design/png/Flow0Empty.png` at 1440 by 900. The differences that are kept, and why:
 
 - **The switcher's initial tile** uses `accent/selected` (`#22324D`) with `accent/soft-text`, not the design's `#1F3150`. The design's value is not a token, and a new token is not allowed in this subtask.
-- **The header had the feature's name only at p5.** Its chips and stage stepper came in p6-stepper-and-header (D56); the documents pane and the Next bar still come in phase 6, and the Models button in phase 8.
-- **The main column's chat region is filled by `p5-chat-sessions`** (see below), and there is no documents pane yet. It comes in phase 6.
+- **The header had the feature's name only at p5.** Its chips and stage stepper came in p6-stepper-and-header (D56); the documents pane came in p6-documents-pane (D57); the Next bar still comes in phase 6, and the Models button in phase 8.
+- **The main column's chat region is filled by `p5-chat-sessions`** (see below). The documents pane above it came in p6-documents-pane (D57).
 - **No Chat-only History items and no Ctrl/Cmd+K action menu.** Both are later work (D50).
 - **The Workspace is not the page the app opens on.** Projects stays first, as the phase plan has it (D50).
 
@@ -315,7 +317,7 @@ The chat was compared with `docs/design/screens/Main.dc.html` and `docs/design/p
 
 - **No "writing…" pill, cost or Stop, and no streaming.** Nothing in this subtask writes an assistant message; the planner comes in `p5-planner-chat`.
 - **No receipts, event lines, progress steps, question cards or pickers.** Their blocks come in `p5-chat-blocks`, so an assistant card holds plain text only.
-- **No documents pane and no Next bar,** and the header has the feature's or session's name only, with no chips. They come in phase 6.
+- **No Next bar,** and the header has the feature's or session's name only, with no chips. The Next bar comes in phase 6, and the documents pane came in p6-documents-pane (D57).
 - **The "+" is disabled,** with the title and the description "Attachments come later". Attachments are later work.
 - **The message box's placeholder is "Message Claude",** and the composer is a plain textarea that grows to about eight lines.
 - **Copy's labels** are `Copied` for 2 s, and `Couldn't copy` on a failure. The button is the ghost button of the design system, not the design's text button.
@@ -333,7 +335,7 @@ The chat was compared with `docs/design/screens/Main.dc.html` and `docs/design/p
 
 ### Kept differences from the start screen design (p5-new-feature-flow)
 
-- **No Next bar and no documents pane.** Both come in phase 6. The start screen sits in the chat region, and the message box is below it.
+- **No Next bar.** It comes in phase 6. The documents pane came in p6-documents-pane (D57), above the chat. The start screen sits in the chat region, and the message box is below it.
 - **Chips for the model, GitHub and the project,** in place of the design's "Workflow rules on" and "N models ready". The texts are "Model ready" or "No model connected", "GitHub connected · owner/name" or "GitHub not connected", and "Project reachable" or the read-only text. The two design chips wait for the Models page (phase 8).
 - **GitHub in place of Jira,** as D54 decided. The copy names GitHub issues, and the picker shows the issue number and title, with no priority.
 - **The picker is on the start screen, not in a reply.** The pick is a start line, and its receipt `Picked #n · title` (blue, right-aligned, with its time) replaces the generated user bubble (D55).
@@ -352,6 +354,20 @@ The header was compared with `docs/design/screens/Main.dc.html` and `docs/design
 - **The ticket chip is plain text** when its ticket is not an issue of the project's repository. The design draws no such state. The chip is absent when the ticket is empty.
 - **A refused ticket chip** shows its text in a line under the title row, which the design does not draw.
 - **The No providers banner** sits above the header, as the planner chat's kept differences say.
+
+### Kept differences from the documents pane design (p6-documents-pane, AC9)
+
+The pane was compared with the documents section of `docs/design/screens/Main.dc.html` and with Flow3Approved, Flow4Building, Flow5Done and Flow6Closed, at 1440 by 900. The saved capture of the Spec stage is `test-results/documents-pane/spec-stage-1440x900.png`, from the e2e run. The differences that are kept, and why:
+
+- **Compare with plan, Comment on a line and View diff are left out.** The design draws them in the preview header and under the facts. They are later work, as the p6 plan has it.
+- **The Tasks panel's All / Open switch is left out,** and so are the rows' build states (Now, Paused, Issue left, Proposed) and the round a task finished in. They come with the Build view in phase 7 (`p6-build-start`).
+- **"draft · copy to GitHub", not "copy to Jira".** The tracker is GitHub (D54), so the Ticket tab's draft and the Story's source say GitHub; a GitHub Story reads "GitHub · #n", and the design's "read from Jira" is not used.
+- **A tab whose document is being written is disabled,** as a dashed tab is. The design draws the spinner tab as a normal tab. The disabled tab shows its status and cannot be picked, so the preview never opens a document that is not there.
+- **The selected tab's fill is `accent/active-card` (`#121822`),** with the blue border of the design. The design draws `#16233A`, which is not a token, so the nearest token of the set the spec names is used.
+- **Copy sits in the preview header,** beside Open full. The "Copied" status is shown for 2 seconds in a `status` region, and the button keeps the word "Copy" (a screen reader hears the change once).
+- **Every status icon is decorative.** The status text carries the meaning, so a status is never only a colour (WCAG 2.2 AA, AC9).
+- **The facts column's "Checks" line** counts the acceptance criteria of SPECS.md (`**ACn:**` items), and shows a cross for a missing goal or an empty criteria list.
+- **A document read through an unreachable project** keeps the last text read, with the unreachable text above it, and nothing can be edited.
 
 ## 8. Rules the app enforces (and the UI must show)
 
@@ -391,5 +407,5 @@ The header was compared with `docs/design/screens/Main.dc.html` and `docs/design
 
 Settled: dark only in v1; no typed commands, buttons only (PRD D10, D11).
 
-- [ ] Documents pane default height on small screens: collapsed or 210px?
+- [x] Documents pane default height on small screens: collapsed under 800 px of window height, else 210 px (p6-documents-pane, D57).
 - [ ] Notifications outside the app (OS notifications, email) when a project needs the user?

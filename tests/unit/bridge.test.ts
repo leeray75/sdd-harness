@@ -58,6 +58,7 @@ describe('the preload bridge', () => {
     const harness = electron.exposed.get('harness') as Record<string, unknown>;
     expect(Object.keys(harness).sort()).toEqual([
       'addProject',
+      'featureDocs',
       'getVersion',
       'humanAction',
       'platform',

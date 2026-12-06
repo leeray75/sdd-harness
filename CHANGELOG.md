@@ -6,6 +6,12 @@ All notable changes to SDD Harness are recorded here. The format follows [Keep a
 
 ### Added
 
+- **Documents pane** (`p6-documents-pane`, D57): a pane under the stepper shows the feature's documents in six tabs (Story, Plan, Spec, Tasks, Ticket and Report), each with a status icon and text.
+  - The preview renders the Markdown as plain elements, never as HTML: raw HTML, scripts, links and images show as text. Open full reads the whole document in a dialog.
+  - A change to a feature's document on disk shows within 2 seconds, through a watch of the feature's folder in the project's environment. New or changed lines are highlighted with a "new" label, against the text the pane last showed in this run.
+  - The pane shows the tab for the stage (Story while reading, Spec at approval, Tasks during the build, Report at the end). A tab you pick stays until the stage changes. It can be collapsed and resized; the height and the collapsed state are remembered.
+  - The Tasks tab lists the rows of `tasks.md` with "n of m done" and a progress bar. The Ticket tab shows `SUBTASK.md` as a draft, with a Copy action (the child ticket is copied to GitHub by hand; creating it in the tracker is v1.1).
+
 - **Stage stepper and header chips** (`p6-stepper-and-header`, D56): the Workspace header shows the six stages (Start, Plan, Spec, Build, Review, Done) under the feature name, with the current one blue while the agents work and amber while it waits on you.
   - A lock chip reads "Code changes allowed" once the spec is approved, and "Code locked until a spec is approved" before. Both the stepper and the chip follow a change on disk through the existing projects push, with no polling.
   - The ticket chip shows the SPECS.md `ticket:`. When it names an issue of the project's repository, the chip is a button that opens that issue in the browser; main builds and checks the URL, and no other address opens.
