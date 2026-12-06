@@ -310,6 +310,23 @@ export function parsePlan(text: string | null): PlanFile {
   };
 }
 
+/**
+ * PLAN.md's text with its first `Status:` line set to `status` (D58, Approve plan). Only that line's value changes: the
+ * rest of the text, its line ending and a byte order mark are kept as they were. The line is found as parsePlan finds
+ * it. Returns null when there is no Status line.
+ */
+export function setPlanStatus(text: string, status: string): string | null {
+  const start = text.startsWith(BOM) ? BOM.length : 0;
+  const body = text.slice(start);
+  const match = /^(Status:[ \t]*)(.*?)([ \t]*)$/m.exec(body);
+  if (match === null) return null;
+  const at = match.index;
+  // The label's own spacing is kept; a bare `Status:` gets one space before the value.
+  const gap = (match[1] ?? '').slice('Status:'.length) || ' ';
+  const line = `Status:${gap}${status}${match[3] ?? ''}`;
+  return `${text.slice(0, start)}${body.slice(0, at)}${line}${body.slice(at + match[0].length)}`;
+}
+
 /** Parses SPECS.md: the `status` and `ticket` lines of the frontmatter, between two `---` lines. */
 export function parseSpecs(text: string | null): SpecsFile {
   if (typeof text !== 'string') return { present: false, status: '', ticket: '', problems: [] };

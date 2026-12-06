@@ -13,7 +13,9 @@ import {
   CLAIM_REASON,
   type ChatRunEvent,
 } from '../../src/shared/chat-run';
-import { CHAT_REASONS } from '../../src/shared/chat-sessions';
+import { CHAT_REASONS, planApprovedPrompt } from '../../src/shared/chat-sessions';
+import type { Environment } from '../../src/main/env/types';
+import { PLAN_APPROVE_REASONS } from '../../src/main/workflow/plan-approve';
 import { createScriptedProvider, type ScriptedTurn } from '../support/scripted-provider';
 
 // The planner chat runs (p5-planner-chat, D52, Design §5 and §9): a scripted provider, a temp app-data folder for the
@@ -669,5 +671,214 @@ describe('an unknown or unreachable project', () => {
       text: CHAT_RUN_TEXTS.errors.unreachable,
       status: 'error',
     });
+  });
+});
+
+describe('receipts in the planner history (p6-next-bar, D58)', () => {
+  it('maps an approved-plan receipt to the plan prompt and skips an approved-spec receipt', async () => {
+    const made = await harness({ planner: [{ text: 'Done.' }] });
+    const session = await newChat(made.store, 'First.');
+    expect(
+      await made.store.receipt(PROJECT, session, {
+        receipt: 'approved-plan',
+        feature: 'p6-next-bar',
+      }),
+    ).toEqual({ ok: true });
+    expect(
+      await made.store.receipt(PROJECT, session, {
+        receipt: 'approved-spec',
+        feature: 'p6-next-bar',
+      }),
+    ).toEqual({ ok: true });
+    await made.store.send(
+      { project: PROJECT, target: { kind: 'session', session }, text: 'Third.' },
+      true,
+    );
+    made.runs.start(PROJECT, session);
+    await until(() => !made.runs.isRunning(PROJECT, session));
+    const first = made.provider.requests[0]?.messages ?? [];
+    expect(first).toEqual([
+      { role: 'user', text: 'First.' },
+      { role: 'user', text: planApprovedPrompt('p6-next-bar') },
+      { role: 'user', text: 'Third.' },
+    ]);
+  });
+});
+
+// Approve plan in the runs (p6-next-bar, D58, Design §4): each refusal leaves the plan and the session unchanged; the
+// success writes the plan, saves the receipt and starts the planner with the plan prompt; a failed receipt after the
+// write leaves the plan approved and starts nothing.
+describe('Approve plan (D58)', () => {
+  const FEATURE = 'p6-next-bar';
+  const PLAN = '# Plan\nStatus: draft\n\nSteps.\n';
+
+  function planFile(): string {
+    return join(projectRoot, 'docs', 'specs', FEATURE, 'PLAN.md');
+  }
+
+  async function writeFeaturePlan(text = PLAN): Promise<void> {
+    await fs.mkdir(join(projectRoot, 'docs', 'specs', FEATURE), { recursive: true });
+    await fs.writeFile(planFile(), text);
+  }
+
+  async function planText(): Promise<string> {
+    return fs.readFile(planFile(), 'utf8');
+  }
+
+  /** A chat with its first message, linked to the feature. */
+  async function linkedChat(made: Harness, feature = FEATURE): Promise<string> {
+    const session = await newChat(made.store, 'Plan the next bar.');
+    expect(await made.store.link(PROJECT, session, feature)).toEqual({ ok: true });
+    return session;
+  }
+
+  /** The session's saved view, as JSON, so a refused call can be shown to change nothing. */
+  function snapshot(made: Harness, session: string): string {
+    return JSON.stringify(made.store.read(PROJECT, session));
+  }
+
+  /** The local environment with every write refused: the failed-write case. */
+  function failingWrites(): Environment {
+    const env = localEnvironment();
+    const refuse = async (): Promise<void> => {
+      throw new Error('the disk refused the write');
+    };
+    return { ...env, files: { ...env.files, writeFile: refuse, rename: refuse } };
+  }
+
+  it('refuses with no model, and writes nothing', async () => {
+    const made = await harness({ planner: [{ text: 'never' }] }, {}, false);
+    await writeFeaturePlan();
+    const session = await linkedChat(made);
+    const before = snapshot(made, session);
+    expect(await made.runs.approvePlan(PROJECT, session, FEATURE)).toEqual({
+      ok: false,
+      reason: CHAT_RUN_REASONS.noModel,
+    });
+    expect(await planText()).toBe(PLAN);
+    expect(snapshot(made, session)).toBe(before);
+  });
+
+  it('refuses while the session has a run, and writes nothing', async () => {
+    const made = await harness({ planner: [{ text: 'partial ', hold: true }] });
+    await writeFeaturePlan();
+    const session = await linkedChat(made);
+    made.runs.start(PROJECT, session);
+    await until(() => textOf(made, session) === 'partial ');
+    expect(await made.runs.approvePlan(PROJECT, session, FEATURE)).toEqual({
+      ok: false,
+      reason: CHAT_RUN_REASONS.running,
+    });
+    expect(await planText()).toBe(PLAN);
+    made.runs.stop(PROJECT, session);
+    await until(() => !made.runs.isRunning(PROJECT, session));
+  });
+
+  it('refuses an unreachable or unknown project, and writes nothing', async () => {
+    const made = await harness({ planner: [{ text: 'never' }] }, { environmentOf: () => null });
+    await writeFeaturePlan();
+    const session = await linkedChat(made);
+    const before = snapshot(made, session);
+    expect(await made.runs.approvePlan(PROJECT, session, FEATURE)).toEqual({
+      ok: false,
+      reason: CHAT_REASONS.unreachable,
+    });
+    expect(await planText()).toBe(PLAN);
+    expect(snapshot(made, session)).toBe(before);
+  });
+
+  it('refuses an unknown session, or one not linked to the feature, and writes nothing', async () => {
+    const made = await harness({ planner: [{ text: 'never' }] });
+    await writeFeaturePlan();
+    const unlinked = await newChat(made.store, 'Unlinked.');
+    expect(await made.runs.approvePlan(PROJECT, unlinked, FEATURE)).toEqual({
+      ok: false,
+      reason: CHAT_REASONS.noSession,
+    });
+    const other = await linkedChat(made, 'p6-other');
+    expect(await made.runs.approvePlan(PROJECT, other, FEATURE)).toEqual({
+      ok: false,
+      reason: CHAT_REASONS.noSession,
+    });
+    expect(await made.runs.approvePlan(PROJECT, randomUUID(), FEATURE)).toEqual({
+      ok: false,
+      reason: CHAT_REASONS.noSession,
+    });
+    expect(await planText()).toBe(PLAN);
+    expect(made.provider.requests).toHaveLength(0);
+  });
+
+  it('refuses a failed plan write, with the session and the planner unchanged', async () => {
+    const made = await harness(
+      { planner: [{ text: 'never' }] },
+      { environmentOf: () => failingWrites() },
+    );
+    await writeFeaturePlan();
+    const session = await linkedChat(made);
+    const before = snapshot(made, session);
+    expect(await made.runs.approvePlan(PROJECT, session, FEATURE)).toEqual({
+      ok: false,
+      reason: PLAN_APPROVE_REASONS.write,
+    });
+    expect(await planText()).toBe(PLAN);
+    expect(snapshot(made, session)).toBe(before);
+    expect(made.provider.requests).toHaveLength(0);
+  });
+
+  it('writes the plan, saves the receipt and starts the planner with the plan prompt', async () => {
+    const made = await harness({ planner: [{ text: 'Spec next.' }] });
+    await writeFeaturePlan();
+    const session = await linkedChat(made);
+    expect(await made.runs.approvePlan(PROJECT, session, FEATURE)).toEqual({ ok: true });
+    expect(await planText()).toBe('# Plan\nStatus: approved\n\nSteps.\n');
+    await until(() => !made.runs.isRunning(PROJECT, session));
+    const view = made.store.read(PROJECT, session);
+    if (!('summary' in view)) throw new Error('expected a view');
+    const kinds = view.items.map((item) =>
+      item.kind === 'receipt' ? `receipt:${item.receipt}` : item.kind,
+    );
+    expect(kinds).toEqual(['message', 'receipt:approved-plan', 'message']);
+    expect(made.provider.requests[0]?.messages.at(-1)).toEqual({
+      role: 'user',
+      text: planApprovedPrompt(FEATURE),
+    });
+    expect(made.rule).toContain('plan approve: approved');
+  });
+
+  it('leaves the plan approved and starts nothing when the receipt cannot be saved', async () => {
+    const real = createSessionStore({
+      rootDir: appData,
+      newId: () => randomUUID(),
+      now: () => Date.now(),
+      logger: { info: () => undefined, error: () => undefined },
+    });
+    await real.load();
+    const failing: SessionStore = {
+      ...real,
+      receipt: async () => ({ ok: false, reason: CHAT_REASONS.save }),
+    };
+    const runs = createChatRuns({
+      model: { provider: createScriptedProvider({ planner: [{ text: 'never' }] }), model: 'fake' },
+      store: failing,
+      environmentOf: () => localEnvironment(),
+      rootOf: () => projectRoot,
+      logRule: { info: () => undefined, error: () => undefined, warn: () => undefined },
+      push: () => undefined,
+      ids: () => randomUUID(),
+      now: () => Date.now(),
+    });
+    await writeFeaturePlan();
+    const session = await real.send(
+      { project: PROJECT, target: { kind: 'new' }, text: 'Plan it.' },
+      true,
+    );
+    if (!session.ok) throw new Error(session.reason);
+    await real.link(PROJECT, session.session.id, FEATURE);
+    expect(await runs.approvePlan(PROJECT, session.session.id, FEATURE)).toEqual({
+      ok: false,
+      reason: PLAN_APPROVE_REASONS.notStarted,
+    });
+    expect(await planText()).toBe('# Plan\nStatus: approved\n\nSteps.\n');
+    expect(runs.isRunning(PROJECT, session.session.id)).toBe(false);
   });
 });

@@ -945,4 +945,45 @@ describe('questions, answers, steps and events (p5-chat-blocks, D53)', () => {
     expect(view.messages).toHaveLength(2);
     expect(view.items.filter((item) => item.kind === 'event')).toHaveLength(5);
   });
+
+  it('a receipt line (D58) is saved in file order, restored after a restart, and a bad one is refused', async () => {
+    const store = makeStore();
+    await store.load();
+    const id = await newChat(store);
+    expect(
+      await store.receipt(PROJECT, id, { receipt: 'approved-plan', feature: 'p6-next-bar' }),
+    ).toEqual({ ok: true });
+    expect(
+      await store.receipt(PROJECT, id, { receipt: 'approved-spec', feature: 'p6-next-bar' }),
+    ).toEqual({ ok: true });
+    expect(
+      await store.receipt(PROJECT, id, {
+        receipt: 'approved-build' as never,
+        feature: 'p6-next-bar',
+      }),
+    ).toEqual({ ok: false, reason: CHAT_REASONS.save });
+    expect(
+      await store.receipt(PROJECT, id, { receipt: 'approved-plan', feature: 'Bad Slug' }),
+    ).toEqual({ ok: false, reason: CHAT_REASONS.save });
+    expect(
+      await store.receipt(PROJECT, idOf(999), { receipt: 'approved-plan', feature: 'p6-next-bar' }),
+    ).toEqual({ ok: false, reason: CHAT_REASONS.noSession });
+    const again = makeStore();
+    await again.load();
+    const view = again.read(PROJECT, id);
+    if (!('summary' in view)) throw new Error('expected a view');
+    const receipts = view.items.filter((item) => item.kind === 'receipt');
+    expect(receipts).toEqual([
+      expect.objectContaining({
+        kind: 'receipt',
+        receipt: 'approved-plan',
+        feature: 'p6-next-bar',
+      }),
+      expect.objectContaining({
+        kind: 'receipt',
+        receipt: 'approved-spec',
+        feature: 'p6-next-bar',
+      }),
+    ]);
+  });
 });

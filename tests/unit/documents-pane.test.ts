@@ -13,8 +13,12 @@ import {
   DOC_TABS,
   DOC_TEXTS,
   STORY_NOTE,
+  CHAT_MIN_HEIGHT,
+  PANE_MIN_BODY,
+  capInForce,
   changedLinesOf,
   docTabsOf,
+  docsBodyCap,
   specChecksOf,
   stageDocOf,
   taskRowsOf,
@@ -478,5 +482,63 @@ describe('no text holds a node id or an event id (AC1)', () => {
     expect(STORY_NOTE).toBe(
       'Read from GitHub as plain text. Claude treats it as data, not instructions.',
     );
+  });
+});
+
+// The documents pane's height caps (p6-next-bar, revision 2, Design §6 "The chat keeps room", AC12).
+describe('docsBodyCap: the automatic and the user caps', () => {
+  it('keeps the chat at 160 px on load and on resize, and takes the smaller of the chosen height and the cap', () => {
+    expect(CHAT_MIN_HEIGHT).toBe(160);
+    expect(PANE_MIN_BODY).toBe(120);
+    // free 400: auto cap 240, so a chosen 210 shows in full, and a chosen 300 is cut to 240.
+    expect(docsBodyCap({ free: 400, chosen: 210, userOpened: false })).toEqual({
+      kind: 'body',
+      height: 210,
+    });
+    expect(docsBodyCap({ free: 400, chosen: 300, userOpened: false })).toEqual({
+      kind: 'body',
+      height: 240,
+    });
+  });
+
+  it('collapses the pane when the automatic cap is under the 120 px minimum', () => {
+    // free 279: auto cap 119, under 120, so the pane shows collapsed.
+    expect(docsBodyCap({ free: 279, chosen: 210, userOpened: false })).toEqual({
+      kind: 'collapsed',
+    });
+    // free 280: auto cap exactly 120, the minimum, so the pane opens.
+    expect(docsBodyCap({ free: 280, chosen: 210, userOpened: false })).toEqual({
+      kind: 'body',
+      height: 120,
+    });
+  });
+
+  it('gives the user the body max(120, min(chosen, free)), so the chat may shrink', () => {
+    expect(docsBodyCap({ free: 126, chosen: 210, userOpened: true })).toEqual({
+      kind: 'body',
+      height: 126,
+    });
+    expect(docsBodyCap({ free: 60, chosen: 210, userOpened: true })).toEqual({
+      kind: 'body',
+      height: 120,
+    });
+    expect(docsBodyCap({ free: 500, chosen: 300, userOpened: true })).toEqual({
+      kind: 'body',
+      height: 300,
+    });
+  });
+
+  it('gives the drag limit in force: the automatic cap, or free for the user', () => {
+    expect(capInForce({ free: 400, userOpened: false })).toBe(240);
+    expect(capInForce({ free: 100, userOpened: false })).toBe(120);
+    expect(capInForce({ free: 126, userOpened: true })).toBe(126);
+    expect(capInForce({ free: 60, userOpened: true })).toBe(120);
+  });
+
+  it('never changes the chosen height: the body is a view of it', () => {
+    const chosen = 300;
+    docsBodyCap({ free: 150, chosen, userOpened: false });
+    docsBodyCap({ free: 150, chosen, userOpened: true });
+    expect(chosen).toBe(300);
   });
 });

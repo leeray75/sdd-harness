@@ -1,0 +1,272 @@
+import { describe, expect, it } from 'vitest';
+import {
+  NEXT_BAR_TEXTS,
+  nextBarOf,
+  parseApprovePlanRequest,
+  type NextBarInput,
+} from '../../src/shared/next-bar';
+import { CHAT_RUN_REASONS } from '../../src/shared/chat-run';
+import { READ_ONLY_TEXT } from '../../src/shared/workspace-sidebar';
+import { PATH_IDS } from '../../src/shared/workflow';
+
+// The Next bar's derivation (p6-next-bar, D58, Design §2 and AC1): every row of the node table, the start screen and
+// the chat-only session, the running rule, the disabled reasons in their order, and the Approve plan request.
+
+const PROJECT = '0b8f7a3e-2c4d-4e5f-8a9b-1c2d3e4f5a6b';
+const TEXTS = NEXT_BAR_TEXTS.nodes;
+
+function feature(overrides: Partial<NextBarInput> = {}): NextBarInput {
+  return {
+    screen: 'feature',
+    node: 'idle',
+    running: false,
+    questionOpen: false,
+    hasSession: true,
+    readOnly: false,
+    noModel: false,
+    ...overrides,
+  };
+}
+
+describe('nextBarOf: the node table (Design §2)', () => {
+  it('gives idle the blue bar with no buttons', () => {
+    const bar = nextBarOf(feature({ node: 'idle' }));
+    expect(bar).toEqual({ style: 'blue', ...TEXTS.idle, buttons: [] });
+    expect(bar.sentence).toBe('Tell Claude what to build');
+  });
+
+  it('gives planning with a question open the blue bar with no buttons', () => {
+    const bar = nextBarOf(feature({ node: 'planning', questionOpen: true }));
+    expect(bar).toEqual({ style: 'blue', ...TEXTS.planningQuestion, buttons: [] });
+    expect(bar.sentence).toBe("Answer Claude's question");
+  });
+
+  it('gives planning without a question the blue bar with Approve plan and Ask for changes', () => {
+    const bar = nextBarOf(feature({ node: 'planning' }));
+    expect(bar.style).toBe('blue');
+    expect(bar.sentence).toBe('Approve the plan so Claude can write the spec');
+    expect(bar.explanation).toBe(
+      'Read it in the Plan tab. Claude then writes the spec, the tasks and the ticket draft.',
+    );
+    expect(bar.buttons).toEqual([
+      { action: 'approve-plan', label: 'Approve plan', variant: 'primary', disabledReason: null },
+      {
+        action: 'ask-for-changes',
+        label: 'Ask for changes',
+        variant: 'secondary',
+        disabledReason: null,
+      },
+    ]);
+  });
+
+  it('gives plan-approved the blue bar with no buttons', () => {
+    const bar = nextBarOf(feature({ node: 'plan-approved' }));
+    expect(bar).toEqual({ style: 'blue', ...TEXTS['plan-approved'], buttons: [] });
+    expect(bar.sentence).toBe('Claude writes the spec next');
+  });
+
+  it('gives spec-drafted the amber bar with Approve spec (gate) and Ask for changes', () => {
+    const bar = nextBarOf(feature({ node: 'spec-drafted' }));
+    expect(bar.style).toBe('amber');
+    expect(bar.sentence).toBe('Approve the spec so Claude can start coding');
+    expect(bar.explanation).toBe(
+      'Only you can approve. It locks this version; any later edit asks you again.',
+    );
+    expect(bar.buttons).toEqual([
+      { action: 'approve-spec', label: 'Approve spec', variant: 'gate', disabledReason: null },
+      {
+        action: 'ask-for-changes',
+        label: 'Ask for changes',
+        variant: 'secondary',
+        disabledReason: null,
+      },
+    ]);
+  });
+
+  it('gives spec-approved the blue bar with no buttons (row 4)', () => {
+    const bar = nextBarOf(feature({ node: 'spec-approved' }));
+    expect(bar).toEqual({ style: 'blue', ...TEXTS['spec-approved'], buttons: [] });
+    expect(bar.sentence).toBe('Start the build');
+    expect(bar.explanation).toBe(
+      'Up to 3 review rounds. You approve the result before anything is committed.',
+    );
+  });
+
+  it('gives spec-changed the amber bar with Approve spec (gate) only', () => {
+    const bar = nextBarOf(feature({ node: 'spec-changed' }));
+    expect(bar.style).toBe('amber');
+    expect(bar.sentence).toBe('Approve the changed spec');
+    expect(bar.explanation).toBe('It changed after approval, so the build waits for you.');
+    expect(bar.buttons).toEqual([
+      { action: 'approve-spec', label: 'Approve spec', variant: 'gate', disabledReason: null },
+    ]);
+  });
+
+  it.each(['implementing', 'reviewing'] as const)(
+    'gives %s the working bar with no buttons (row 4)',
+    (node) => {
+      const bar = nextBarOf(feature({ node }));
+      expect(bar.style).toBe('working');
+      expect(bar.sentence).toBe('Building');
+      expect(bar.explanation).toBe("Keep chatting; you'll be notified when it needs you.");
+      expect(bar.buttons).toEqual([]);
+    },
+  );
+
+  it('gives paused the amber bar with no buttons (row 4)', () => {
+    const bar = nextBarOf(feature({ node: 'paused' }));
+    expect(bar).toEqual({ style: 'amber', ...TEXTS.paused, buttons: [] });
+    expect(bar.sentence).toBe('The build is paused on a spec problem');
+  });
+
+  it('gives build-done the amber bar with no buttons (row 5)', () => {
+    const bar = nextBarOf(feature({ node: 'build-done' }));
+    expect(bar).toEqual({ style: 'amber', ...TEXTS['build-done'], buttons: [] });
+    expect(bar.sentence).toBe('Review the result');
+  });
+
+  it('gives closed the green bar with no buttons (row 6)', () => {
+    const bar = nextBarOf(feature({ node: 'closed' }));
+    expect(bar).toEqual({ style: 'green', ...TEXTS.closed, buttons: [] });
+    expect(bar.sentence).toBe('Shipped. Start the next feature?');
+    expect(bar.explanation).toBe('Starts fresh with a short summary of this one.');
+  });
+
+  it('gives every path node a bar with a style, a sentence and an explanation', () => {
+    for (const node of PATH_IDS) {
+      const bar = nextBarOf(feature({ node }));
+      expect(bar.sentence.length).toBeGreaterThan(0);
+      expect(bar.explanation.length).toBeGreaterThan(0);
+      expect(['amber', 'blue', 'working', 'green']).toContain(bar.style);
+    }
+  });
+});
+
+describe('nextBarOf: the start screen and a chat-only session', () => {
+  it('gives the start screen the blue bar with no buttons', () => {
+    const bar = nextBarOf({ ...feature(), screen: 'start', node: null });
+    expect(bar).toEqual({
+      style: 'blue',
+      sentence: 'Pick how to start the feature',
+      explanation: 'Choose a ticket, a spec you already have, or describe it.',
+      buttons: [],
+    });
+  });
+
+  it('gives a chat-only session the blue bar with no buttons', () => {
+    const bar = nextBarOf({ ...feature(), screen: 'chat', node: null, hasSession: true });
+    expect(bar).toEqual({
+      style: 'blue',
+      sentence: 'Tell Claude what to build',
+      explanation: 'Claude asks its questions here, then writes a plan.',
+      buttons: [],
+    });
+  });
+});
+
+describe('nextBarOf: a reply being written', () => {
+  const screens: NextBarInput[] = [
+    { ...feature(), screen: 'start', node: null },
+    { ...feature(), screen: 'chat', node: null },
+    ...PATH_IDS.map((node) => feature({ node })),
+  ];
+
+  it('gives the working bar with Stop for every screen and node', () => {
+    for (const input of screens) {
+      const bar = nextBarOf({ ...input, running: true });
+      expect(bar.style).toBe('working');
+      expect(bar.sentence).toBe('Claude is working');
+      expect(bar.explanation).toBe(
+        "Replies appear in the chat as they're written. Stop ends this reply.",
+      );
+      expect(bar.buttons).toEqual([
+        { action: 'stop', label: 'Stop', variant: 'secondary', disabledReason: null },
+      ]);
+    }
+  });
+
+  it('keeps Stop enabled when the project is read-only or no model is connected', () => {
+    const bar = nextBarOf(
+      feature({ node: 'spec-drafted', running: true, readOnly: true, noModel: true }),
+    );
+    expect(bar.buttons).toHaveLength(1);
+    expect(bar.buttons[0]?.disabledReason).toBeNull();
+  });
+});
+
+describe('nextBarOf: disabled reasons, in order', () => {
+  it('disables every button but Stop with the read-only text when the project is unreachable', () => {
+    const planning = nextBarOf(
+      feature({ node: 'planning', readOnly: true, noModel: true, hasSession: false }),
+    );
+    expect(planning.buttons.map((b) => b.disabledReason)).toEqual([READ_ONLY_TEXT, READ_ONLY_TEXT]);
+
+    const drafted = nextBarOf(feature({ node: 'spec-drafted', readOnly: true }));
+    expect(drafted.buttons.map((b) => b.disabledReason)).toEqual([READ_ONLY_TEXT, READ_ONLY_TEXT]);
+
+    const changed = nextBarOf(feature({ node: 'spec-changed', readOnly: true }));
+    expect(changed.buttons[0]?.disabledReason).toBe(READ_ONLY_TEXT);
+  });
+
+  it('gives Approve plan and Ask for changes the no-model reason when no model is connected', () => {
+    const bar = nextBarOf(feature({ node: 'planning', noModel: true }));
+    expect(bar.buttons.map((b) => b.disabledReason)).toEqual([
+      CHAT_RUN_REASONS.noModel,
+      CHAT_RUN_REASONS.noModel,
+    ]);
+  });
+
+  it('gives Approve spec no reason for a missing model, and no reason for a missing session', () => {
+    const drafted = nextBarOf(feature({ node: 'spec-drafted', noModel: true, hasSession: false }));
+    expect(drafted.buttons[0]?.disabledReason).toBeNull();
+    expect(drafted.buttons[1]?.disabledReason).toBe(CHAT_RUN_REASONS.noModel);
+
+    const changed = nextBarOf(feature({ node: 'spec-changed', noModel: true, hasSession: false }));
+    expect(changed.buttons[0]?.disabledReason).toBeNull();
+  });
+
+  it('gives Approve plan the no-session reason when there is no chat, and Ask for changes none', () => {
+    const bar = nextBarOf(feature({ node: 'planning', hasSession: false }));
+    expect(bar.buttons[0]?.disabledReason).toBe('This feature has no chat to continue in');
+    expect(bar.buttons[1]?.disabledReason).toBeNull();
+  });
+
+  it('applies read-only before no model, and no model before no session', () => {
+    const all = nextBarOf(
+      feature({ node: 'planning', readOnly: true, noModel: true, hasSession: false }),
+    );
+    expect(all.buttons[0]?.disabledReason).toBe(READ_ONLY_TEXT);
+
+    const noModel = nextBarOf(feature({ node: 'planning', noModel: true, hasSession: false }));
+    expect(noModel.buttons[0]?.disabledReason).toBe(CHAT_RUN_REASONS.noModel);
+  });
+
+  it('exposes the texts table with the reasons it uses', () => {
+    expect(NEXT_BAR_TEXTS.reasons.readOnly).toBe(READ_ONLY_TEXT);
+    expect(NEXT_BAR_TEXTS.reasons.noModel).toBe(CHAT_RUN_REASONS.noModel);
+    expect(NEXT_BAR_TEXTS.changePlaceholder).toBe('Say what to change');
+  });
+});
+
+describe('parseApprovePlanRequest', () => {
+  it('accepts exactly a project id and a feature slug', () => {
+    expect(parseApprovePlanRequest({ project: PROJECT, feature: 'p6-next-bar' })).toEqual({
+      ok: true,
+      value: { project: PROJECT, feature: 'p6-next-bar' },
+    });
+  });
+
+  it.each([
+    ['a missing key', { project: PROJECT }],
+    ['an extra key', { project: PROJECT, feature: 'p6-next-bar', extra: 1 }],
+    ['a bad project id', { project: 'dev/../x', feature: 'p6-next-bar' }],
+    ['a bad feature slug', { project: PROJECT, feature: 'Not A Slug!' }],
+    ['a non-string feature', { project: PROJECT, feature: 7 }],
+    ['an array', [PROJECT, 'p6-next-bar']],
+    ['null', null],
+    ['a string', 'p6-next-bar'],
+  ])('refuses %s with the fixed request text', (_name, value) => {
+    const result = parseApprovePlanRequest(value);
+    expect(result).toEqual({ ok: false, reason: 'the request is not valid' });
+  });
+});

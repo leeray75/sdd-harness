@@ -41,6 +41,7 @@ import { createChatRuns, type ChatRuns } from './chat/runs';
 import { listSpecFiles } from './chat/spec-files';
 import type { Environment } from './env/types';
 import { parseStartRequest, type SpecFileList, type StartResult } from '../shared/start-flow';
+import { parseApprovePlanRequest } from '../shared/next-bar';
 import { resolveChatModel } from './chat/model';
 import { createAddProjectCalls, type AddProjectCalls } from './projects/add';
 import { createProjectActions, type ProjectActions } from './projects/actions';
@@ -597,6 +598,30 @@ function registerIpcHandlers(): void {
     },
   );
 
+  // Approve plan (D58): a click on the Next bar. Not a human-only action (D3), so it is checked by the sender and the exact
+  // request only. The feature's session is found by its link; the runs refuse a missing model, a run, an unknown or
+  // unreachable project, and an unlinked session, in that order, and write nothing on a refusal.
+  ipcMain.handle(
+    IPC_CHANNELS.approvePlan,
+    async (
+      event: IpcMainInvokeEvent,
+      raw: unknown,
+    ): Promise<{ ok: true } | { ok: false; reason: string }> => {
+      assertTrustedSender(event);
+      const request = parseApprovePlanRequest(raw);
+      if (!request.ok) return { ok: false, reason: request.reason };
+      const calls = chatCallsOrThrow();
+      const { project, feature } = request.value;
+      if (calls.stateOf(project) === null) return { ok: false, reason: CHAT_REASONS.noProject };
+      const linked = calls.store.findByFeature(project, feature);
+      if (linked === null) return { ok: false, reason: CHAT_REASONS.noSession };
+      const result = await calls.runs.approvePlan(project, linked.id, feature);
+      // A refusal after the plan write (the receipt or the run) still changed the plan, so the window is told either way.
+      notifySessionsChanged();
+      return result;
+    },
+  );
+
   // The start of the New feature screen (D55). Checked like a send: the sender, then the request. A bad request, or a
   // project that is not known, is refused with its fixed reason; the runs check the reachability, the model and the file.
   ipcMain.handle(
@@ -732,6 +757,26 @@ async function setUpProjects(): Promise<void> {
       }
       notifySessionsChanged();
     })();
+  }
+
+  /**
+   * Saves the amber approved-spec receipt (D58) in the session linked to an approved feature, and tells the window. Only
+   * the app's own approval gets one: an approval made outside the app (the plugin's CLI) gets the event line and no
+   * receipt. A failed append is logged and changes nothing else.
+   */
+  async function appendApprovedSpecReceipt(projectId: string, feature: string): Promise<void> {
+    const linked = sessionStore.findByFeature(projectId, feature);
+    if (linked === null) return;
+    try {
+      const saved = await sessionStore.receipt(projectId, linked.id, {
+        receipt: 'approved-spec',
+        feature,
+      });
+      if (!saved.ok) log.error('chat: the approved-spec receipt could not be saved');
+    } catch {
+      log.error('chat: the approved-spec receipt could not be saved');
+    }
+    notifySessionsChanged();
   }
 
   // The dev project's watcher is the first one started, so it is the first watcher for its root.
@@ -896,7 +941,13 @@ async function setUpProjects(): Promise<void> {
     environmentOf: (projectId) => createdRegistry.environmentOf(projectId),
     rootOf: (projectId) => createdRegistry.buildOptionsFor(projectId)?.root ?? null,
   };
-  humanActions.register('approve-spec', createdRegistry.handlerFor('approve-spec'));
+  // The approve-spec handler is unchanged; after it succeeds, the amber receipt is saved (D58, D53 for the event line).
+  const approveSpec = createdRegistry.handlerFor('approve-spec');
+  humanActions.register('approve-spec', async (request) => {
+    const result = await approveSpec(request);
+    if (result.ok) await appendApprovedSpecReceipt(request.project, request.feature);
+    return result;
+  });
   humanActions.register('edit-approved-spec', createdRegistry.handlerFor('edit-approved-spec'));
   humanActions.register('approve-result', createdRegistry.handlerFor('approve-result'));
   humanActions.register('mark-done', createdRegistry.handlerFor('mark-done'));

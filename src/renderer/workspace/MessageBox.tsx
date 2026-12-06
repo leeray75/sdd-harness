@@ -1,47 +1,49 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type Ref,
+} from 'react';
 import { CHAT_RUN_REASONS } from '../../shared/chat-run';
 import { READ_ONLY_TEXT } from '../../shared/workspace-sidebar';
 import './Chat.css';
 
 // The message box under the chat (p5-chat-sessions, D51, Design §6; p5-planner-chat, D52): a "+" that is disabled for now,
 // the message textarea, and Send. Enter sends, Shift+Enter adds a line, and Enter during IME composition does nothing.
-// While a reply is written, Send becomes Stop. With no model, the box is disabled with its reason. An unreachable project
-// disables the whole box with its reason (D43, AC4), and that reason takes precedence.
+// While a reply is written, the box is disabled, and Stop is on the Next bar above it (p6-next-bar, D58). With no model,
+// the box is disabled with its reason. An unreachable project disables the whole box with its reason (D43, AC4), and that
+// reason takes precedence.
 
-/** What a send or a stop returned: done, or the fixed reason it was refused. */
+/** What a send returned: done, or the fixed reason it was refused. */
 export type SendOutcome = { ok: true } | { ok: false; reason: string };
 
+/** The box's handle for its parent: it takes focus (Ask for changes, D58). */
+export interface MessageBoxHandle {
+  focus(): void;
+}
+
 export interface MessageBoxProps {
-  /** True when the project is unreachable: the textarea and both buttons are disabled, and the reason is shown. */
+  /** True when the project is unreachable: the textarea and Send are disabled, and the reason is shown. */
   readOnly: boolean;
   /** True when no chat model is connected: the textarea and Send are disabled with the reason (D52). */
   noModel: boolean;
-  /** True while the open session's reply is being written: Send becomes Stop (D52). */
+  /** True while the open session's reply is being written: the textarea and Send are disabled (D52). */
   running: boolean;
   /** Sends the trimmed text. The box clears on success and keeps the text on a refusal. */
   onSend: (text: string) => Promise<SendOutcome>;
-  /** Stops the open session's reply (D52). A refusal is shown in the alert line. */
-  onStop: () => Promise<SendOutcome>;
   /** The placeholder of the textarea. Unset means `Message Claude`; a card that is open asks for an answer (D53). */
   placeholder?: string;
+  /** Replaces the placeholder while set: Ask for changes shows `Say what to change` (D58). */
+  placeholderOverride?: string;
   /** Focuses the textarea each time this number changes after mount (Describe an idea, D55). */
   focusKey?: number;
-}
-
-/** The square of the Stop button. */
-function StopIcon() {
-  return (
-    <svg
-      width="14"
-      height="14"
-      viewBox="0 0 24 24"
-      fill="currentColor"
-      stroke="none"
-      aria-hidden="true"
-    >
-      <rect x="6" y="6" width="12" height="12" rx="1.5" />
-    </svg>
-  );
+  /** Tells the parent whether the box holds text, so an amber Next bar does not take focus over a draft (D58). */
+  onDraftChange?: (hasText: boolean) => void;
+  /** The box's handle: its focus, for Ask for changes (D58). React 19 passes `ref` as a prop. */
+  ref?: Ref<MessageBoxHandle>;
 }
 
 export function MessageBox({
@@ -49,26 +51,34 @@ export function MessageBox({
   noModel,
   running,
   onSend,
-  onStop,
   placeholder,
+  placeholderOverride,
   focusKey,
+  onDraftChange,
+  ref,
 }: MessageBoxProps) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  useImperativeHandle(ref, () => ({
+    focus: () => inputRef.current?.focus(),
+  }));
   const focused = useRef(focusKey);
   useEffect(() => {
     if (focusKey === undefined || focusKey === focused.current) return;
     focused.current = focusKey;
     inputRef.current?.focus();
   }, [focusKey]);
+  useEffect(() => {
+    onDraftChange?.(text.trim() !== '');
+  }, [text, onDraftChange]);
   const inputId = useId();
   const attachId = useId();
   const reasonId = useId();
 
   const trimmed = text.trim();
-  const sendDisabled = readOnly || noModel || sending || trimmed === '';
+  const sendDisabled = readOnly || noModel || running || sending || trimmed === '';
 
   // The textarea grows with its text; the CSS caps it at about eight lines.
   useEffect(() => {
@@ -90,13 +100,6 @@ export function MessageBox({
     } else {
       setRefusal(result.reason);
     }
-  }
-
-  async function stop() {
-    if (readOnly) return;
-    setRefusal(null);
-    const result = await onStop();
-    if (!result.ok) setRefusal(result.reason);
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -145,7 +148,7 @@ export function MessageBox({
             ref={inputRef}
             rows={1}
             className="message-box__input"
-            placeholder={placeholder ?? 'Message Claude'}
+            placeholder={placeholderOverride ?? placeholder ?? 'Message Claude'}
             value={text}
             disabled={inputDisabled}
             title={reason}
@@ -153,40 +156,27 @@ export function MessageBox({
             onChange={(event) => setText(event.target.value)}
             onKeyDown={onKeyDown}
           />
-          {running ? (
-            <button
-              type="button"
-              className="message-box__send message-box__send--stop"
-              aria-label="Stop"
-              title="Stop"
-              disabled={readOnly}
-              onClick={() => void stop()}
+          <button
+            type="button"
+            className="message-box__send"
+            aria-label="Send"
+            title={reason}
+            aria-describedby={describedBy}
+            disabled={sendDisabled}
+            onClick={() => void submit()}
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              aria-hidden="true"
             >
-              <StopIcon />
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="message-box__send"
-              aria-label="Send"
-              title={reason}
-              aria-describedby={describedBy}
-              disabled={sendDisabled}
-              onClick={() => void submit()}
-            >
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.4"
-                aria-hidden="true"
-              >
-                <path d="M5 12h14M13 6l6 6-6 6" />
-              </svg>
-            </button>
-          )}
+              <path d="M5 12h14M13 6l6 6-6 6" />
+            </svg>
+          </button>
         </div>
         {reason === undefined ? null : (
           <span id={reasonId} className="sr-only">

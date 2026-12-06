@@ -4,6 +4,7 @@ import {
   EVENT_CHANNELS,
   IPC_CHANNELS,
   toHarnessPlatform,
+  type ApprovePlanResult,
   type FeatureDocsChanged,
   type FeatureDocsResult,
   type HarnessBridge,
@@ -56,6 +57,12 @@ const harness: HarnessBridge = {
   // The request goes to main as it is; main checks it, the sender and the gesture.
   humanAction: (request: HumanRequest) =>
     ipcRenderer.invoke(IPC_CHANNELS.humanAction, request) as Promise<HumanActionResult>,
+  // Approve plan (D58) sends only its two keys; main checks the sender and the exact request.
+  approvePlan: (request: { project: string; feature: string }) =>
+    ipcRenderer.invoke(IPC_CHANNELS.approvePlan, {
+      project: request.project,
+      feature: request.feature,
+    }) as Promise<ApprovePlanResult>,
   // The wizard's calls (D47). Each passes only its request; main checks the sender, the request and, for browse and
   // add, the gesture.
   addProject: {

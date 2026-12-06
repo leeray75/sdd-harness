@@ -3,6 +3,7 @@ import { Button } from '../components/Button';
 import { SPEC_LOCKED_TEXT, featureStartedText, tokensText } from '../../shared/chat-run';
 import { startReceiptText } from '../../shared/start-flow';
 import {
+  RECEIPT_TEXTS,
   separatorText,
   timeText,
   type AskCard,
@@ -322,6 +323,17 @@ export function ChatView({
         <li key={`start-${at}`} className="chat-blocks__receipt">
           <Receipt text={startReceiptText(item.line)} />
           <span className="chat-msg__time">· {timeText(item.line.at)}</span>
+        </li>,
+      );
+      return;
+    }
+    if (item.kind === 'receipt') {
+      // A receipt (D58) shows its fixed text and tone, right-aligned with its time, as the start's receipt does.
+      const receipt = RECEIPT_TEXTS[item.receipt];
+      rows.push(
+        <li key={`receipt-${at}`} className="chat-blocks__receipt">
+          <Receipt text={receipt.text} tone={receipt.tone} />
+          <span className="chat-msg__time">· {timeText(item.at)}</span>
         </li>,
       );
       return;

@@ -371,3 +371,43 @@ export function specChecksOf(text: string): SpecChecks {
   const criteria = (text.match(/\*\*AC\d+:\*\*/g) ?? []).length;
   return { goals, criteria };
 }
+
+// The documents pane's height caps (p6-next-bar, D57 amended in revision 1 and 2; Design §6 "The chat keeps room").
+/** The chat keeps at least this many pixels when the app chooses the pane's height (AC12). */
+export const CHAT_MIN_HEIGHT = 160;
+/** The smallest preview body, in pixels. A cap never takes the body under it. */
+export const PANE_MIN_BODY = 120;
+
+/** What the pane shows: its preview body at this height, or collapsed when it does not fit. */
+export type PaneBody = { kind: 'body'; height: number } | { kind: 'collapsed' };
+
+export interface PaneCapInput {
+  /** The free height: the main column less the header, the pane's chrome, the Next bar and the message box (px). */
+  free: number;
+  /** The height the user chose, which is stored (px). */
+  chosen: number;
+  /** True once the user opened the pane in this window (Expand or a drag on the separator). */
+  userOpened: boolean;
+}
+
+/**
+ * The body of the documents pane. The app's own choice (on load and on resize, the pane not user-opened) keeps the chat at
+ * CHAT_MIN_HEIGHT: its cap is `free − CHAT_MIN_HEIGHT`, and under PANE_MIN_BODY the pane is collapsed. The user's choice
+ * (an Expand or a drag) gives `max(PANE_MIN_BODY, min(chosen, free))`, so the chat may shrink and the message box stays
+ * inside the window. The chosen height itself is never changed here.
+ */
+export function docsBodyCap(input: PaneCapInput): PaneBody {
+  if (input.userOpened) {
+    return { kind: 'body', height: Math.max(PANE_MIN_BODY, Math.min(input.chosen, input.free)) };
+  }
+  const auto = input.free - CHAT_MIN_HEIGHT;
+  if (auto < PANE_MIN_BODY) return { kind: 'collapsed' };
+  return { kind: 'body', height: Math.min(input.chosen, auto) };
+}
+
+/** The highest body the separator may take (its `aria-valuemax` and the drag's stop): the cap in force. */
+export function capInForce(input: { free: number; userOpened: boolean }): number {
+  return input.userOpened
+    ? Math.max(PANE_MIN_BODY, input.free)
+    : Math.max(PANE_MIN_BODY, input.free - CHAT_MIN_HEIGHT);
+}

@@ -415,6 +415,16 @@ The bridge exposes `projects.list`, `projects.action`, `projects.onChanged` and 
 
 **The pane.** `src/renderer/workspace/DocumentsPane.tsx` sits under the stepper and above the chat. Its tabs are a `tablist` with roving focus and Left, Right, Home and End. A pick holds until the stage's tab changes. A changed block is highlighted against the text the pane last showed for that document in this run, which lives in the renderer's memory. The height and the collapsed state are kept in `localStorage`, and the pane writes nothing to disk.
 
+## Next bar
+
+The Next bar (D58, `p6-next-bar`) is one derivation, two calls and two receipts.
+
+- **The derivation.** `nextBarOf` in `src/shared/next-bar.ts` gives the bar for the input: whether a reply is being written, the screen (the start screen, a chat-only session or a feature), the feature's node, whether the open session has a question card, whether the feature has a chat, whether the project is unreachable, and whether a model is connected. The rules run in order: a reply being written is the working bar with Stop, always enabled; then the start screen; then a chat-only session; then the node table (design-notes §6). The disabled reasons are checked in order: read-only, no model, no session.
+- **Approve plan.** `harness:approve-plan` takes exactly `{ project, feature }` (`parseApprovePlanRequest`). Main checks the sender, finds the feature's session with `store.findByFeature`, and calls `ChatRuns.approvePlan` (`src/main/chat/runs.ts`). That refuses, with nothing written, in this order: no model, a run in the session, an unreachable or unknown project, and a session that is unknown or not linked to the feature. Then `approvePlanFile` (`src/main/workflow/plan-approve.ts`) reads PLAN.md through the environment, refuses a missing, unlinked or already approved plan, and writes only its first `Status:` line (`setPlanStatus` in `src/shared/spec-docs.ts`) atomically. Then the `approved-plan` receipt is appended, and the planner starts with `planApprovedPrompt(feature)` as its prompt and the items before the receipt as its history. A failed receipt or run after the write refuses with the not-started text, and the plan stays approved.
+- **Receipts.** A `receipt` line is `{ kind, receipt, feature, at }`, with `receipt` one of `approved-plan` and `approved-spec` (`ReceiptKey`). `parseReceiptLine` takes exactly those keys, and a bad line is skipped and counted as the others are. `RECEIPT_TEXTS` gives the text and tone (green for the plan, amber for the spec). The store's `receipt` appends one with the queue and the refusals of `event`. The planner's history maps `approved-plan` to the plan prompt and skips `approved-spec`.
+- **Approve spec.** The `approve-spec` registration in `src/main/index.ts` is unchanged in its handler. It is wrapped so that a successful result saves the `approved-spec` receipt in the feature's session. An approval made outside the app (the plugin's CLI) gets the spec-locked event line and no receipt.
+- **The window.** `NextBarView` (`src/renderer/workspace/NextBar.tsx`, styles in `NextBar.css`) draws the bar. `WorkspaceScreen` derives its input from the screen, the node and the chat's state. Approve spec is called from the click, so the click is the gesture the channel checks (D3).
+
 ## Where the code is
 
 - `src/shared/workflow.ts`: the ids, the table, the functions, the stages, the event kinds and the human map.
@@ -423,6 +433,10 @@ The bridge exposes `projects.list`, `projects.action`, `projects.onChanged` and 
 - `src/main/workflow/feature-docs.ts`: `readFeatureDocs` and `createFeatureDocsWatcher` (D57).
 - `src/main/workflow/feature-docs-calls.ts`: the documents pane's three handlers, the window's watch and the Story sources (D57).
 - `src/renderer/workspace/DocumentsPane.tsx`, `MarkdownView.tsx`, `TasksRows.tsx`, `DocReader.tsx` and `DocumentsPane.css`: the pane, its preview, its tasks rows, the Open full dialog and its styles (D57).
+- `src/shared/next-bar.ts`: the Next bar's derivation, its texts and `parseApprovePlanRequest` (D58).
+- `src/main/workflow/plan-approve.ts`: `approvePlanFile`, the Approve plan write through the environment (D58). `setPlanStatus` is in `src/shared/spec-docs.ts`.
+- `src/renderer/workspace/NextBar.tsx` and `NextBar.css`: the bar, its buttons, its alert line and the amber focus rule (D58).
+- `tests/unit/next-bar.test.ts` and `plan-approve.test.ts`, the receipt cases in `chat-sessions.test.ts`, `session-store.test.ts` and `chat-runs.test.ts`, and `tests/e2e/next-bar.spec.ts`: the derivation, the write, the receipts, the runs and the bar in the built app (D58).
 - `tests/unit/markdown-lite.test.ts`, `documents-pane.test.ts`, `feature-docs.test.ts`, `feature-docs-calls.test.ts`, `markdown-view-render.test.ts` and `tests/e2e/documents-pane.spec.ts`: the parser, the derivations, the reads and watch, the handlers, the render, and the pane in the built app.
 - `src/shared/project-rules.ts`: the project rules, their defaults, `parseRules`, `checkRoundLimit` and `formatCommitMessage` (D40).
 - `src/main/projects/store.ts`: the project store, its file, its load and set-aside, and its add, rename, rules and remove (D40).

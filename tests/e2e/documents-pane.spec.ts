@@ -202,9 +202,10 @@ async function reopen(page: Page): Promise<void> {
 }
 
 /**
- * Makes the pane's saved state explicit before a test reads the preview: open, at the default height. The default
- * collapses the pane under 800 px of window height (Design §11), which a runner's display can give, so no test relies on
- * the default; (h) checks the default on its own.
+ * Opens the pane before a test reads the preview: a stored open state, at the default height, then an explicit Expand
+ * after the load. A stored open state alone is not an explicit action, and at the default window the automatic cap
+ * collapses the pane (Design §6 "The chat keeps room"), so the click is what opens it. No test relies on the default;
+ * (h) checks the default on its own.
  */
 async function openPanel(page: Page): Promise<void> {
   await page.evaluate(() => {
@@ -213,6 +214,9 @@ async function openPanel(page: Page): Promise<void> {
     storage.removeItem('harness.docsPane.height');
   });
   await reopen(page);
+  if ((await pane(page).getByRole('tabpanel').count()) === 0) {
+    await pane(page).getByRole('button', { name: 'Expand', exact: true }).click();
+  }
   await expect(pane(page).getByRole('tabpanel')).toBeVisible();
 }
 
@@ -340,6 +344,10 @@ test('(e) collapse hides the panel and keeps the tabs; expand restores it; the s
     await page.reload();
     await openWorkspace(page);
     await openFeature(page);
+    // After a reload the automatic cap decides, so the pane is opened again by an explicit Expand.
+    if ((await pane(page).getByRole('tabpanel').count()) === 0) {
+      await pane(page).getByRole('button', { name: 'Expand', exact: true }).click();
+    }
     await expect(pane(page).getByRole('separator', { name: 'Resize documents' })).toHaveAttribute(
       'aria-valuenow',
       String(saved),
@@ -398,7 +406,7 @@ test('(f) the Ticket tab copies SUBTASK.md exactly to the clipboard', async () =
   }
 });
 
-test('(h) with nothing saved, the pane starts collapsed under 800 px of window height and expanded at 800 px or more', async () => {
+test('(h) with nothing saved, the pane starts collapsed under 800 px, and at 820 px the automatic cap collapses it too; at 1100 px it starts expanded', async () => {
   const fixture = makeFixture();
   seedStore(fixture);
   seedFeature(fixture);
@@ -433,12 +441,26 @@ test('(h) with nothing saved, the pane starts collapsed under 800 px of window h
       'false',
     );
 
-    // At 800 px or more: nothing saved, so the pane starts expanded at the default height of 210 px.
+    // At 820 px: nothing saved, but the automatic cap (the chat keeps 160 px) leaves less than the 120 px minimum body, so
+    // the pane still starts collapsed (Design §6 "The chat keeps room").
     await clearSaved();
     await setContentHeight(820);
     await reopen(page);
     if ((await innerHeight()) < 800) {
       test.skip(true, 'this display cannot give the window a content height of 800 px');
+    }
+    await expect(pane(page).getByRole('tabpanel')).toHaveCount(0);
+    await expect(pane(page).getByRole('button', { name: 'Expand', exact: true })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+
+    // At 1100 px: nothing saved, the automatic cap is above 210 px, so the pane starts expanded at the default 210 px.
+    await clearSaved();
+    await setContentHeight(1100);
+    await reopen(page);
+    if ((await innerHeight()) < 1000) {
+      test.skip(true, 'this display cannot give the window a content height of 1100 px');
     }
     await expect(pane(page).getByRole('tabpanel')).toBeVisible();
     await expect(pane(page).getByRole('separator', { name: 'Resize documents' })).toHaveAttribute(

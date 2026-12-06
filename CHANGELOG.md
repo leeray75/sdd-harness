@@ -6,6 +6,12 @@ All notable changes to SDD Harness are recorded here. The format follows [Keep a
 
 ### Added
 
+- **Next bar** (`p6-next-bar`, D58): a bar above the message box shows the one next action of the feature or the chat, from the engine's node, in four styles: blue, working (with Stop), amber for a human-only decision, and green when shipped.
+  - Approve plan sets the plan's `Status:` line to approved through the project's environment, saves a green "Approved the plan" receipt in the chat, and starts the planner for the spec. Ask for changes focuses the message box.
+  - Approve spec goes through the human-only channel from the click, and saves an amber "Approved the spec" receipt beside the "Spec locked" line. A refusal shows its reason under the bar.
+  - Stop moved from the message box to the Next bar. The receipts are saved in the chat, so they are still there after a restart.
+  - The chat keeps room (D57 amended): the documents pane's preview body is capped so the chat keeps 160 px. The pane starts collapsed on load and on resize when there is no room for it; an Expand or a drag opens it, and then the chat may shrink. The saved height and collapsed state are not changed by a cap.
+
 - **Documents pane** (`p6-documents-pane`, D57): a pane under the stepper shows the feature's documents in six tabs (Story, Plan, Spec, Tasks, Ticket and Report), each with a status icon and text.
   - The preview renders the Markdown as plain elements, never as HTML: raw HTML, scripts, links and images show as text. Open full reads the whole document in a dialog.
   - A change to a feature's document on disk shows within 2 seconds, through a watch of the feature's folder in the project's environment. New or changed lines are highlighted with a "new" label, against the text the pane last showed in this run.

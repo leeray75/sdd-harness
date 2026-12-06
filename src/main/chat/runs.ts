@@ -23,6 +23,7 @@ import {
   answerPromptOf,
   cardHistoryText,
   isSessionId,
+  planApprovedPrompt,
   type AskCard,
   type ChatItem,
   type ChatReplyStatus,
@@ -39,6 +40,7 @@ import { isFeatureSlug } from '../../shared/spec-docs';
 import { createAppJobRunner, type AppJobRunnerOptions } from '../workflow/app-runner';
 import type { TicketSource } from '../tools/read-ticket';
 import { approvalOf } from '../workflow/spec-lock';
+import { PLAN_APPROVE_REASONS, approvePlanFile } from '../workflow/plan-approve';
 import type { BeforeGate, JobRunResult, ToolCallStep } from '../workflow/job-runner';
 import type { Environment } from '../env/types';
 import { specStateOf, type LiveSpec, type SpecState } from '../policy/context';
@@ -106,6 +108,14 @@ export interface ChatRuns {
    * line cannot be saved.
    */
   answer(project: string, session: string, card: string, choice: number): Promise<ChatRunStart>;
+  /**
+   * Approve plan (D58): sets the feature's PLAN.md to approved, appends the approved-plan receipt to the session, and
+   * starts the planner with PLAN_APPROVED_PROMPT. Refused, with nothing written, in this order: no model, the session
+   * has a run, the project is unreachable or unknown, the session is unknown or not linked to the feature. A failed
+   * plan write is refused and nothing else changes. A failed receipt or run after the write leaves the plan approved
+   * and is refused with the not-started text.
+   */
+  approvePlan(project: string, session: string, feature: string): Promise<ChatRunStart>;
   /** Stops the session's run. Refuses with notRunning when there is none. */
   stop(project: string, session: string): ChatRunStart;
   /** The session's live state: none, or the run id, the text so far and the steps so far. */
@@ -191,6 +201,9 @@ function historyFrom(items: readonly ChatItem[]): Message[] {
     } else if (item.kind === 'answer' && 'choice' in item) {
       const card = asks.get(item.card);
       if (card !== undefined) out.push({ role: 'user', text: answerPromptOf(card, item.choice) });
+    } else if (item.kind === 'receipt' && item.receipt === 'approved-plan') {
+      // The plan approval (D58) is the prompt the planner got when the plan was approved. The spec receipt is skipped.
+      out.push({ role: 'user', text: planApprovedPrompt(item.feature) });
     }
   }
   return out;
@@ -239,6 +252,12 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
   const runs = new Map<string, Run>();
   // Claims run one at a time, so two sessions cannot both claim one slug (D52).
   let claims: Promise<unknown> = Promise.resolve();
+
+  /** Logs one line for an Approve plan outcome: the code only, never a path, title or text (D58). */
+  function logged(code: string, result: ChatRunStart): ChatRunStart {
+    logRule.info(`plan approve: ${code}`);
+    return result;
+  }
 
   function queued<T>(task: () => Promise<T>): Promise<T> {
     const next = claims.then(task);
@@ -500,6 +519,40 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
       }
       void execute(run, answerPromptOf(ask, choice), history, view.summary.feature);
       return { ok: true };
+    },
+
+    async approvePlan(project, session, feature) {
+      // The refusals come first, in the order of the contract; nothing is written before the last of them passes.
+      if (model === null) return logged('noModel', refuse(CHAT_RUN_REASONS.noModel));
+      if (runs.has(session)) return logged('running', refuse(CHAT_RUN_REASONS.running));
+      const env = options.environmentOf(project);
+      const root = options.rootOf(project);
+      if (env === null || root === null) {
+        return logged('unreachable', refuse(CHAT_REASONS.unreachable));
+      }
+      const view = store.read(project, session);
+      if (!('summary' in view) || view.summary.feature !== feature) {
+        return logged('noSession', refuse(CHAT_REASONS.noSession));
+      }
+      // The run is registered before the plan is written, so a second start cannot run while this one saves (as answer).
+      const run = newRun(project, session);
+      runs.set(session, run);
+      const written = await approvePlanFile(env, root, feature);
+      if (!written.ok) {
+        runs.delete(session);
+        return logged('plan', refuse(written.reason));
+      }
+      // The history is the items before the receipt, so the receipt is not in it.
+      const history = historyFrom(view.items).slice(-HISTORY_LIMIT);
+      const receipted = await store
+        .receipt(project, session, { receipt: 'approved-plan', feature })
+        .catch(() => ({ ok: false as const, reason: CHAT_REASONS.save }));
+      if (!receipted.ok) {
+        runs.delete(session);
+        return logged('receipt', refuse(PLAN_APPROVE_REASONS.notStarted));
+      }
+      void execute(run, planApprovedPrompt(feature), history, feature);
+      return logged('approved', { ok: true });
     },
 
     async startFrom(request, reachable) {

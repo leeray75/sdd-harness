@@ -1,0 +1,155 @@
+/* The Next bar (p6-next-bar, D58, docs/design-notes.md §6). Tokens only: no hex in this file. Four styles: blue, working,
+   amber (the gate tokens) and green. The radius is the panel radius (12px). */
+
+/* The bar is the message box's column: 800px, centred, so the two line up (Chat.css .message-box__inner). */
+.next-bar {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  width: 100%;
+  max-width: 800px;
+  margin: 0 auto var(--space-8);
+  padding: var(--space-12) var(--space-16);
+  border: 1px solid var(--accent-active-card-border);
+  border-radius: var(--radius-panel);
+  background: var(--accent-active-card);
+  color: var(--text-primary);
+}
+
+.next-bar:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.next-bar--working {
+  border-color: var(--accent-active-card-border);
+}
+
+.next-bar--amber {
+  border-color: var(--amber-panel-border);
+  background: var(--amber-panel);
+}
+
+.next-bar--green {
+  border-color: var(--green-panel-border);
+  background: var(--green-panel);
+}
+
+.next-bar__main {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+}
+
+.next-bar__tile {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-card);
+  background: var(--accent-soft);
+  color: var(--accent-soft-text);
+}
+
+.next-bar--amber .next-bar__tile {
+  background: var(--amber-chip);
+  color: var(--amber-text);
+}
+
+.next-bar--green .next-bar__tile {
+  background: var(--green-chip);
+  color: var(--green-text);
+}
+
+.next-bar__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: currentColor;
+}
+
+.next-bar__spinner {
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+  border: 2px solid var(--accent-soft-text);
+  border-top-color: var(--accent);
+  border-radius: var(--radius-pill);
+  animation: next-bar-spin 900ms linear infinite;
+}
+
+@keyframes next-bar-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .next-bar__spinner {
+    animation: none;
+  }
+}
+
+.next-bar__text {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.next-bar__label {
+  margin: 0;
+  font-size: var(--size-label);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--letter-spacing-label);
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.next-bar--blue .next-bar__label,
+.next-bar--working .next-bar__label {
+  color: var(--accent-soft-text);
+}
+
+.next-bar--amber .next-bar__label {
+  color: var(--amber-text);
+}
+
+.next-bar__sentence {
+  margin: 0;
+  font-size: var(--size-body);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+.next-bar--amber .next-bar__sentence {
+  color: var(--amber-text);
+}
+
+.next-bar--green .next-bar__sentence {
+  color: var(--green-text);
+}
+
+.next-bar__explanation {
+  margin: 0;
+  font-size: var(--size-meta);
+  color: var(--text-muted);
+}
+
+.next-bar__buttons {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.next-bar__alert {
+  margin: 0;
+  font-size: var(--size-meta);
+  color: var(--amber-text);
+}
