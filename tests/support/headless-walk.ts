@@ -96,9 +96,6 @@ const CHANGES_REL = `${FOLDER_REL}/changes.md`;
 const LOCK_REL = 'docs/specs/.sdd-state.json';
 const PRODUCT_REL = 'src/app.ts';
 
-/** The message the controller gives when the edit is asked at spec-changed (EDIT_SPEC is spec-approved only). */
-const EDIT_REFUSED = 'the spec can be edited only before the build starts';
-
 // -- the scripted replies -----------------------------------------------------------------------
 
 const CHANGES_V1 = [
@@ -577,18 +574,14 @@ export async function runHeadlessWalk(walk: Walk): Promise<void> {
   expect(everyLine.some((line) => line.includes('value = '))).toBe(false);
   expect(walk.snapshot()).toEqual(base);
 
-  // Step 4: resume('revise') waits for approval. edit-approved-spec is refused here, because
-  // EDIT_SPEC is legal only from spec-approved. The test edits SPECS.md, and the lock reads it as
-  // changed. approve-spec re-approves it, and approved() resumes in Mode 3.
+  // Step 4: resume('revise') waits for approval. edit-approved-spec goes through here (D59): the
+  // controller awaits the revision, so requestEdit allows the edit, and the lock reads changed. The
+  // test then edits SPECS.md, approve-spec re-approves it, and approved() resumes in Mode 3.
   expect(await controller.resume('revise')).toEqual({ kind: 'awaiting-approval' });
   expect(controller.node()).toBe('spec-changed');
   const lockBeforeEdit = files.read(LOCK_REL);
-  expect(await walk.human('edit-approved-spec')).toEqual({
-    ok: false,
-    code: 'refused',
-    reason: EDIT_REFUSED,
-  });
-  expect(files.read(LOCK_REL)).toBe(lockBeforeEdit);
+  expect(await walk.human('edit-approved-spec')).toEqual({ ok: true });
+  expect(files.read(LOCK_REL)).not.toBe(lockBeforeEdit);
   files.append(SPECS_REL, '- **AC2:** added after the spec problem.\n');
   await walk.refreshLive();
   expect(await walk.nodeNow()).toBe('spec-changed');

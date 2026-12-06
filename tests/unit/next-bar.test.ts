@@ -24,6 +24,21 @@ function feature(overrides: Partial<NextBarInput> = {}): NextBarInput {
     hasSession: true,
     readOnly: false,
     noModel: false,
+    build: null,
+    ...overrides,
+  };
+}
+
+/** A build of the feature: the fields the bar reads, with the defaults of a live build with no pause. */
+function buildOf(overrides: Partial<NonNullable<NextBarInput['build']>> = {}) {
+  return {
+    live: true,
+    interrupted: false,
+    pausedBy: null,
+    pauseRequested: false,
+    revisionsLeft: 2,
+    round: 1,
+    limit: 3,
     ...overrides,
   };
 }
@@ -83,13 +98,17 @@ describe('nextBarOf: the node table (Design §2)', () => {
     ]);
   });
 
-  it('gives spec-approved the blue bar with no buttons (row 4)', () => {
+  it('gives spec-approved the blue bar with Start build and Not now (row 4)', () => {
     const bar = nextBarOf(feature({ node: 'spec-approved' }));
-    expect(bar).toEqual({ style: 'blue', ...TEXTS['spec-approved'], buttons: [] });
+    expect(bar.style).toBe('blue');
     expect(bar.sentence).toBe('Start the build');
     expect(bar.explanation).toBe(
       'Up to 3 review rounds. You approve the result before anything is committed.',
     );
+    expect(bar.buttons).toEqual([
+      { action: 'start-build', label: 'Start build', variant: 'primary', disabledReason: null },
+      { action: 'not-now', label: 'Not now', variant: 'ghost', disabledReason: null },
+    ]);
   });
 
   it('gives spec-changed the amber bar with Approve spec (gate) only', () => {
@@ -268,5 +287,153 @@ describe('parseApprovePlanRequest', () => {
   ])('refuses %s with the fixed request text', (_name, value) => {
     const result = parseApprovePlanRequest(value);
     expect(result).toEqual({ ok: false, reason: 'the request is not valid' });
+  });
+});
+
+describe('nextBarOf: the build rows (D59)', () => {
+  const START = { action: 'start-build', label: 'Start build', variant: 'primary' };
+  const SEE = { action: 'see-every-step', label: 'See every step', variant: 'secondary' };
+  const PAUSE = { action: 'pause', label: 'Pause', variant: 'ghost' };
+  const CONTINUE = { action: 'continue', label: 'Continue', variant: 'primary' };
+  const REVISE = { action: 'revise', label: 'Revise the spec', variant: 'primary' };
+  const DEVIATION = {
+    action: 'continue',
+    label: 'Continue as a deviation',
+    variant: 'secondary',
+  };
+  const STOP_BUILD = { action: 'stop-build', label: 'Stop the build', variant: 'ghost' };
+  const shape = (buttons: { action: string; label: string; variant: string }[]) =>
+    buttons.map(({ action, label, variant }) => ({ action, label, variant }));
+
+  it('gives spec-approved the limit from the build, and the default of 3 when there is none', () => {
+    const limited = nextBarOf(feature({ node: 'spec-approved', build: buildOf({ limit: 2 }) }));
+    expect(limited.explanation).toBe(
+      'Up to 2 review rounds. You approve the result before anything is committed.',
+    );
+  });
+
+  it('disables Start build with the no-model reason, and Not now is never disabled', () => {
+    const bar = nextBarOf(feature({ node: 'spec-approved', noModel: true }));
+    expect(bar.buttons[0]?.disabledReason).toBe(CHAT_RUN_REASONS.noModel);
+    expect(bar.buttons[1]?.disabledReason).toBeNull();
+  });
+
+  it('disables every build button with the read-only text first when the project is unreachable', () => {
+    const start = nextBarOf(feature({ node: 'spec-approved', readOnly: true, noModel: true }));
+    expect(start.buttons.map((b) => b.disabledReason)).toEqual([READ_ONLY_TEXT, READ_ONLY_TEXT]);
+    const paused = nextBarOf(
+      feature({
+        node: 'paused',
+        readOnly: true,
+        build: buildOf({ pausedBy: 'spec problem', revisionsLeft: 0 }),
+      }),
+    );
+    expect(paused.buttons.map((b) => b.disabledReason)).toEqual([
+      READ_ONLY_TEXT,
+      READ_ONLY_TEXT,
+      READ_ONLY_TEXT,
+    ]);
+  });
+
+  it('gives an interrupted build the amber bar with Start build', () => {
+    for (const node of ['implementing', 'reviewing', 'paused'] as const) {
+      const bar = nextBarOf(
+        feature({ node, build: buildOf({ live: false, interrupted: true, pausedBy: null }) }),
+      );
+      expect(bar.style).toBe('amber');
+      expect(bar.sentence).toBe('The build stopped when the app closed');
+      expect(bar.explanation).toBe(
+        'Start it again; it begins from the first step, on the code as it is.',
+      );
+      expect(shape(bar.buttons)).toEqual([START]);
+    }
+  });
+
+  it('gives a live build the working bar with See every step and Pause, and the round', () => {
+    const bar = nextBarOf(feature({ node: 'reviewing', build: buildOf({ round: 2, limit: 3 }) }));
+    expect(bar.style).toBe('working');
+    expect(bar.sentence).toBe('Building · review round 2 of 3');
+    expect(bar.explanation).toBe("Keep chatting; you'll be notified when it needs you.");
+    expect(bar.buttons.map(({ action, label, variant }) => ({ action, label, variant }))).toEqual([
+      SEE,
+      PAUSE,
+    ]);
+    expect(bar.buttons.map((b) => b.disabledReason)).toEqual([null, null]);
+  });
+
+  it('says only "Building" while the round or the limit is not known', () => {
+    expect(
+      nextBarOf(feature({ node: 'implementing', build: buildOf({ round: 0 }) })).sentence,
+    ).toBe('Building');
+    expect(
+      nextBarOf(feature({ node: 'implementing', build: buildOf({ round: 1, limit: null }) }))
+        .sentence,
+    ).toBe('Building');
+  });
+
+  it('disables Pause with the pausing reason once a pause is requested', () => {
+    const bar = nextBarOf(
+      feature({ node: 'implementing', build: buildOf({ pauseRequested: true }) }),
+    );
+    expect(bar.buttons[0]?.disabledReason).toBeNull();
+    expect(bar.buttons[1]?.disabledReason).toBe('Pausing after this step');
+  });
+
+  it('gives a pause by you the amber bar with Continue and Stop the build', () => {
+    const bar = nextBarOf(feature({ node: 'paused', build: buildOf({ pausedBy: 'you' }) }));
+    expect(bar.style).toBe('amber');
+    expect(bar.sentence).toBe('The build is paused');
+    expect(bar.explanation).toBe('It stopped after the last step. Continue, or stop the build.');
+    expect(bar.buttons.map(({ action, label, variant }) => ({ action, label, variant }))).toEqual([
+      CONTINUE,
+      STOP_BUILD,
+    ]);
+    expect(bar.buttons.map((b) => b.disabledReason)).toEqual([null, null]);
+  });
+
+  it('gives a spec-problem pause the three choices, with Revise recommended', () => {
+    const bar = nextBarOf(
+      feature({ node: 'paused', build: buildOf({ pausedBy: 'spec problem', revisionsLeft: 1 }) }),
+    );
+    expect(bar.style).toBe('amber');
+    expect(bar.sentence).toBe('The build is paused on a spec problem');
+    expect(bar.explanation).toBe('Choose in the chat: revise the spec, continue, or stop.');
+    expect(bar.buttons.map(({ action, label, variant }) => ({ action, label, variant }))).toEqual([
+      REVISE,
+      DEVIATION,
+      STOP_BUILD,
+    ]);
+    expect(bar.buttons.map((b) => b.disabledReason)).toEqual([null, null, null]);
+  });
+
+  it('disables Revise with the limit reason when no revisions are left', () => {
+    const bar = nextBarOf(
+      feature({ node: 'paused', build: buildOf({ pausedBy: 'spec problem', revisionsLeft: 0 }) }),
+    );
+    expect(bar.buttons[0]?.disabledReason).toBe(
+      'The spec has been revised twice, which is the limit',
+    );
+    expect(bar.buttons[1]?.disabledReason).toBeNull();
+  });
+
+  it('keeps the paused bar without buttons when the build is not known', () => {
+    const bar = nextBarOf(feature({ node: 'paused', build: null }));
+    expect(bar.buttons).toEqual([]);
+  });
+
+  it('keeps a reply being written first: the working bar with Stop, ahead of the build', () => {
+    const bar = nextBarOf(
+      feature({ node: 'implementing', running: true, build: buildOf({ pausedBy: null }) }),
+    );
+    expect(bar.buttons).toEqual([
+      { action: 'stop', label: 'Stop', variant: 'secondary', disabledReason: null },
+    ]);
+  });
+
+  it('keeps spec-changed as it was, with Approve spec only', () => {
+    const bar = nextBarOf(feature({ node: 'spec-changed', build: buildOf({ revisionsLeft: 0 }) }));
+    expect(bar.buttons).toEqual([
+      { action: 'approve-spec', label: 'Approve spec', variant: 'gate', disabledReason: null },
+    ]);
   });
 });

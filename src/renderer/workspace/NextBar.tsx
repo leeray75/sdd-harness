@@ -30,6 +30,20 @@ export interface NextBarProps {
   onApproveSpec: () => Promise<NextBarOutcome>;
   /** Focuses the message box and asks for the changes in it. */
   onAskForChanges: () => void;
+  /** Start build (D59): starts the feature's build; the call's refusal is shown in the bar. */
+  onStartBuild: () => Promise<NextBarOutcome>;
+  /** Not now (D59): focuses the message box and changes nothing else. */
+  onNotNow: () => void;
+  /** See every step (D59): opens the build ledger in the reader. */
+  onSeeEverySteps: () => void;
+  /** Pause (D59): asks the build to pause after its current step. */
+  onPause: () => Promise<NextBarOutcome>;
+  /** Continue (D59): the paused build's continue. */
+  onContinue: () => Promise<NextBarOutcome>;
+  /** Revise the spec (D59): the build's revise, then the human-only edit from the same click. */
+  onRevise: () => Promise<NextBarOutcome>;
+  /** Stop the build (D59): the paused build's stop. */
+  onStopBuild: () => Promise<NextBarOutcome>;
 }
 
 /** The icon tile of the bar: a spinner while Claude works, a check when it is done, a dot otherwise. */
@@ -110,6 +124,13 @@ export function NextBarView({
   onApprovePlan,
   onApproveSpec,
   onAskForChanges,
+  onStartBuild,
+  onNotNow,
+  onSeeEverySteps,
+  onPause,
+  onContinue,
+  onRevise,
+  onStopBuild,
 }: NextBarProps): ReactNode {
   const barRef = useRef<HTMLElement>(null);
   const [pending, setPending] = useState<NextBarAction | null>(null);
@@ -133,10 +154,17 @@ export function NextBarView({
       onAskForChanges();
       return;
     }
+    if (action === 'not-now') {
+      onNotNow();
+      return;
+    }
+    if (action === 'see-every-step') {
+      onSeeEverySteps();
+      return;
+    }
     setRefusal(null);
     setPending(action);
-    const handler =
-      action === 'stop' ? onStop : action === 'approve-plan' ? onApprovePlan : onApproveSpec;
+    const handler = handlerOf(action);
     handler().then(
       (result) => {
         setPending(null);
@@ -147,6 +175,30 @@ export function NextBarView({
         setRefusal(NEXT_BAR_TEXTS.failed);
       },
     );
+  }
+
+  /** The call behind a button that goes through a result: its handler, given by the parent. */
+  function handlerOf(
+    action: Exclude<NextBarAction, 'ask-for-changes' | 'not-now' | 'see-every-step'>,
+  ): () => Promise<NextBarOutcome> {
+    switch (action) {
+      case 'stop':
+        return onStop;
+      case 'approve-plan':
+        return onApprovePlan;
+      case 'approve-spec':
+        return onApproveSpec;
+      case 'start-build':
+        return onStartBuild;
+      case 'pause':
+        return onPause;
+      case 'continue':
+        return onContinue;
+      case 'revise':
+        return onRevise;
+      case 'stop-build':
+        return onStopBuild;
+    }
   }
 
   return (

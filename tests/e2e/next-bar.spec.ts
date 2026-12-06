@@ -339,7 +339,14 @@ test.describe('the Next bar with the fake model server', () => {
       expect(existsSync(join(fixture.alpha, 'docs', 'specs', '.sdd-state.json'))).toBe(true);
       await expect(nextBar(page)).toHaveClass(/next-bar--blue/);
       await expect(nextBar(page)).toContainText('Start the build');
-      await expect(nextBar(page).getByRole('button')).toHaveCount(0);
+      // The build's two buttons at spec-approved (p6-build-start, D59): Start build and Not now.
+      await expect(nextBar(page).getByRole('button')).toHaveCount(2);
+      await expect(
+        nextBar(page).getByRole('button', { name: 'Start build', exact: true }),
+      ).toBeVisible();
+      await expect(
+        nextBar(page).getByRole('button', { name: 'Not now', exact: true }),
+      ).toBeVisible();
     } finally {
       await app.close();
     }

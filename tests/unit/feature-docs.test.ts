@@ -61,6 +61,51 @@ describe('readFeatureDocs (AC8)', () => {
     expect(docs?.ledgerRunning).toBe(true);
   });
 
+  it('gives the build: the ledger with its rounds and pause, its text, the tasks and the live flag (D59)', async () => {
+    await put('p6-demo/PLAN.md', 'Status: approved\n');
+    await put('p6-demo/SPECS.md', SPEC);
+    await put('p6-demo/tasks.md', '- [x] **T1: A.**\n- [ ] **T2: B.**\n');
+    await put(
+      'p6-demo/build-ledger.md',
+      [
+        'state: paused-for-revision',
+        'revision: 1',
+        'resume on approve: no',
+        'current round: 1 of 3, in revision 1',
+        'phase: implementing',
+        'paused by: you',
+        '',
+        '## Revision 1, round 1 (ISSUES)',
+        '',
+        'No findings.',
+        '',
+      ].join('\n'),
+    );
+    const docs = await readFeatureDocs(localEnvironment(), root, 'p6-demo', 'approved', false);
+    expect(docs?.build.live).toBe(false);
+    expect(docs?.build.interrupted).toBe(true);
+    expect(docs?.build.tasks).toEqual({ checked: 1, open: 1 });
+    expect(docs?.build.ledgerText).toContain('paused by: you');
+    expect(docs?.build.ledger).toMatchObject({
+      state: 'paused-for-revision',
+      limit: 3,
+      pausedBy: 'you',
+      rounds: [{ revision: 1, round: 1, verdict: 'ISSUES' }],
+      outcome: null,
+    });
+    const live = await readFeatureDocs(localEnvironment(), root, 'p6-demo', 'approved', true);
+    expect(live?.build).toMatchObject({ live: true, interrupted: false });
+  });
+
+  it('is not interrupted when the lock reads changed (a revision in progress), and takes the outcome from SUMMARY.md', async () => {
+    await put('p6-demo/SPECS.md', SPEC);
+    await put('p6-demo/build-ledger.md', 'state: paused-for-revision\nrevision: 2\nphase:\n');
+    await put('p6-demo/SUMMARY.md', '# Summary: p6-demo\n\nOutcome: Stopped by the user\n');
+    const changed = await readFeatureDocs(localEnvironment(), root, 'p6-demo', 'changed', false);
+    expect(changed?.build.interrupted).toBe(false);
+    expect(changed?.build.ledger.outcome).toBe('Stopped by the user');
+  });
+
   it('gives the documents as absent, at idle, for a folder with none of the files', async () => {
     await mkdir(join(root, 'docs', 'specs', 'p6-empty'), { recursive: true });
     const docs = await readFeatureDocs(localEnvironment(), root, 'p6-empty');

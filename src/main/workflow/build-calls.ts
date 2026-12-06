@@ -1,0 +1,295 @@
+// The Workspace build's calls (p6-build-start, D59): Start build, Pause, the paused choice and the build state. Each call
+// is a user event, not a human-only action (D3): it checks the sender and the exact request, then the project, then the
+// controller, and refuses with a fixed text of BUILD_REASONS. A refusal changes nothing. The controllers live in
+// memory in the map this module owns (a build is live only while its controller is). The controller runs in the main
+// process with the app's runner (D39), and both jobs use the chat model until phase 8.
+//
+// This file imports no node:fs, node:fs/promises or node:child_process (D41): the project is reached through its
+// environment only, and the runner comes from the app's factory (app-runner.ts). Logs name the outcome, never a path,
+// a title or a text.
+
+import type { Provider } from '../../agent/provider/types';
+import type { HumanActionSender } from '../human/channel';
+import type { Environment } from '../env/types';
+import type { Approval } from '../../shared/spec-detect';
+import { specStateOf, type SpecState } from '../policy/context';
+import type { RuleLogger } from '../policy/rule-event';
+import type { TicketSource } from '../tools/read-ticket';
+import type { JobRunner } from './job-runner';
+import type { SessionStore } from '../sessions/store';
+import {
+  BUILD_REASONS,
+  parseBuildPauseRequest,
+  parseBuildResumeRequest,
+  parseBuildStartRequest,
+  parseBuildStateRequest,
+  type BuildChoice,
+} from '../../shared/build-run';
+import type { BuildResult, BuildStateResult } from '../../shared/bridge';
+import type { RoundLimit } from '../../shared/project-rules';
+import { createBuildController, type BuildController, type BuildOutcome } from './build-loop';
+import { createAppJobRunner, type AppJobRunnerOptions } from './app-runner';
+
+/** The project's connection state, as the registry reports it. */
+type Connection = 'connected' | 'unreachable';
+
+/** The chat model the build uses: the adapter and its model name (D52). */
+export interface BuildModel {
+  provider: Provider;
+  model: string;
+}
+
+export interface BuildCallsDeps {
+  /** True only for the app's own window. */
+  isTrustedSender: (sender: HumanActionSender) => boolean;
+  /** The registry's connection state of a project, or null when it is not known. */
+  stateOf: (projectId: string) => Connection | null;
+  /** The project's environment, or null when it is unreachable. */
+  environmentOf: (projectId: string) => Environment | null;
+  /** The project's root, or null when it is unreachable. */
+  rootOf: (projectId: string) => string | null;
+  /** The project's round limit (buildOptionsFor), or undefined for the default of 3. */
+  roundLimitOf: (projectId: string) => RoundLimit | undefined;
+  /** The chat model, or null: a start is refused with noModel. */
+  model: BuildModel | null;
+  /** The feature's approval from its lock (D36). It may throw: the read is then treated as locked. */
+  approvalOf: (env: Environment, root: string, feature: string) => Promise<Approval>;
+  /** True when the feature's ledger was running or paused, with the lock approved (D59): an interrupted build. */
+  interruptedOf: (env: Environment, root: string, feature: string) => Promise<boolean>;
+  /** The project's ticket source for read_ticket (D54). */
+  ticketSourceOf: (projectId: string) => TicketSource;
+  /** The session store, for the linked session's lines and receipts. Each write notifies the window. */
+  sessions: Pick<SessionStore, 'findByFeature' | 'event' | 'receipt'>;
+  /** The main log: the rule events of the build's jobs, and the outcome lines. */
+  log: RuleLogger;
+  /** Called after each change of a build: the overview and the window are told (the caller's concern). */
+  changed: (projectId: string, feature: string) => void;
+  /** The clock of the build's documents. */
+  now: () => Date;
+  /** The runner factory (the default is the app's createAppJobRunner, D39). For tests only. */
+  createRunner?: (options: AppJobRunnerOptions) => Promise<JobRunner>;
+}
+
+export interface BuildCalls {
+  /** Start build (D59): the refusals in order, then the controller starts in the background. */
+  start(sender: HumanActionSender, raw: unknown): Promise<BuildResult>;
+  /** Pause (D59): asks the live build to pause after its current step. */
+  pause(sender: HumanActionSender, raw: unknown): Promise<BuildResult>;
+  /** A paused choice (D59): Continue and Stop run in the background; Revise returns after the transition. */
+  resume(sender: HumanActionSender, raw: unknown): Promise<BuildResult>;
+  /** The build state of a feature for the window (D59). */
+  state(sender: HumanActionSender, raw: unknown): BuildStateResult;
+  /** The feature's controller, live or not; undefined when no build was started in this run. */
+  controllerOf(projectId: string, feature: string): BuildController | undefined;
+  /**
+   * After an approve-spec for the feature (D59): when its controller waits for a revision, it resumes with Mode 3 in the
+   * background. Does nothing otherwise.
+   */
+  resumeAfterApproval(projectId: string, feature: string): void;
+}
+
+/** The state of a feature with no controller: not live, not paused, two revisions to make, no pause waiting. */
+function noBuild(): BuildStateResult {
+  return { live: false, pausedBy: null, revisionsLeft: 2, pauseRequested: false };
+}
+
+function refused(reason: string): { ok: false; reason: string } {
+  return { ok: false, reason };
+}
+
+/** The key of a controller in the map: the project id and the feature, neither of which can hold a slash. */
+function keyOf(projectId: string, feature: string): string {
+  return `${projectId}/${feature}`;
+}
+
+/** Creates the build calls. The controllers are kept here, one per feature of each project. */
+export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
+  const controllers = new Map<string, BuildController>();
+  const createRunner = deps.createRunner ?? createAppJobRunner;
+
+  /** The feature's controller when it is live (its node is not build-done). */
+  function liveController(projectId: string, feature: string): BuildController | undefined {
+    const controller = controllers.get(keyOf(projectId, feature));
+    return controller?.isLive() ? controller : undefined;
+  }
+
+  /** The runner of one build: the app's runner, with the live spec read before each job (D36). */
+  async function runnerFor(
+    env: Environment,
+    root: string,
+    projectId: string,
+    feature: string,
+    model: BuildModel,
+  ): Promise<JobRunner> {
+    const live: { spec: SpecState } = { spec: 'none' };
+    const base = await createRunner({
+      env,
+      root,
+      provider: model.provider,
+      model: model.model,
+      live: () => ({ feature, spec: live.spec }),
+      log: deps.log,
+      ticketSource: deps.ticketSourceOf(projectId),
+    });
+    return async (request) => {
+      try {
+        live.spec = specStateOf(await deps.approvalOf(env, root, feature));
+      } catch {
+        live.spec = 'locked';
+      }
+      return base(request);
+    };
+  }
+
+  /** Saves one event line in the feature's linked session, if there is one. A failed save is logged only. */
+  async function saveEvent(
+    projectId: string,
+    feature: string,
+    event: 'build-interrupted' | 'build-failed',
+  ): Promise<void> {
+    const linked = deps.sessions.findByFeature(projectId, feature);
+    if (linked === null) return;
+    const saved = await deps.sessions
+      .event(projectId, linked.id, { event, feature })
+      .catch(() => ({ ok: false as const, reason: '' }));
+    if (!saved.ok) deps.log.error(`build: a ${event} line could not be saved`);
+  }
+
+  /** Follows a build call in the background: one fixed log line, and a failed build's event line (D59). */
+  function settle(projectId: string, feature: string, run: Promise<BuildOutcome>): void {
+    void run
+      .then(async (outcome) => {
+        deps.log.info(`build: ${outcome.kind}`);
+        if (outcome.kind === 'failed') await saveEvent(projectId, feature, 'build-failed');
+        deps.changed(projectId, feature);
+      })
+      .catch(() => deps.log.error('build: the outcome could not be read'));
+  }
+
+  /** The project's folder and root, or the fixed reason it cannot be used (D59). */
+  function reachable(projectId: string): { env: Environment; root: string } | { reason: string } {
+    const state = deps.stateOf(projectId);
+    if (state === null) return { reason: BUILD_REASONS.noProject };
+    const env = deps.environmentOf(projectId);
+    const root = deps.rootOf(projectId);
+    if (state !== 'connected' || env === null || root === null) {
+      return { reason: BUILD_REASONS.unreachable };
+    }
+    return { env, root };
+  }
+
+  /**
+   * A paused choice (D59). Revise moves the build to spec-changed and returns once it has done so; Continue and Stop run
+   * in the background. The controller refuses a choice it cannot take, and its fixed reason is returned.
+   */
+  async function resumeChoice(
+    project: string,
+    feature: string,
+    controller: BuildController,
+    choice: BuildChoice,
+  ): Promise<BuildResult> {
+    if (choice !== 'revise') {
+      settle(project, feature, controller.resume(choice));
+      return { ok: true };
+    }
+    const outcome = await controller.resume('revise');
+    deps.changed(project, feature);
+    if (outcome.kind === 'awaiting-approval') return { ok: true };
+    if (outcome.kind === 'refused' || outcome.kind === 'failed') return refused(outcome.reason);
+    return refused(BUILD_REASONS.unexpected);
+  }
+
+  return {
+    async start(sender, raw) {
+      if (!deps.isTrustedSender(sender)) return refused(BUILD_REASONS.request);
+      const request = parseBuildStartRequest(raw);
+      if (!request.ok) return refused(request.reason);
+      const { project, feature } = request.value;
+      const place = reachable(project);
+      if (!('env' in place)) return refused(place.reason);
+      const model = deps.model;
+      if (model === null) return refused(BUILD_REASONS.noModel);
+      if (liveController(project, feature) !== undefined) return refused(BUILD_REASONS.running);
+      try {
+        const interrupted = await deps.interruptedOf(place.env, place.root, feature);
+        const runner = await runnerFor(place.env, place.root, project, feature, model);
+        const created = await createBuildController({
+          env: place.env,
+          root: place.root,
+          feature,
+          runner,
+          roundLimit: deps.roundLimitOf(project),
+          models: { writer: model.model, reviewer: model.model },
+          now: deps.now,
+          onChange: () => deps.changed(project, feature),
+        });
+        if (!created.ok) return refused(created.reason);
+        if (interrupted) await saveEvent(project, feature, 'build-interrupted');
+        controllers.set(keyOf(project, feature), created.controller);
+        const linked = deps.sessions.findByFeature(project, feature);
+        if (linked !== null) {
+          const saved = await deps.sessions
+            .receipt(project, linked.id, { receipt: 'started-build', feature })
+            .catch(() => ({ ok: false as const, reason: '' }));
+          if (!saved.ok) deps.log.error('build: the started-build receipt could not be saved');
+        }
+        deps.changed(project, feature);
+        settle(project, feature, created.controller.start());
+        deps.log.info('build: started');
+        return { ok: true };
+      } catch {
+        deps.log.error('build: the start failed');
+        return refused(BUILD_REASONS.unexpected);
+      }
+    },
+
+    async pause(sender, raw) {
+      if (!deps.isTrustedSender(sender)) return refused(BUILD_REASONS.request);
+      const request = parseBuildPauseRequest(raw);
+      if (!request.ok) return refused(request.reason);
+      const { project, feature } = request.value;
+      const controller = liveController(project, feature);
+      if (controller === undefined) return refused(BUILD_REASONS.notRunning);
+      const paused = controller.pause();
+      if (!paused.ok) return refused(paused.reason);
+      deps.log.info('build: pause requested');
+      deps.changed(project, feature);
+      return { ok: true };
+    },
+
+    async resume(sender, raw) {
+      if (!deps.isTrustedSender(sender)) return refused(BUILD_REASONS.request);
+      const request = parseBuildResumeRequest(raw);
+      if (!request.ok) return refused(request.reason);
+      const { project, feature, choice } = request.value;
+      const controller = liveController(project, feature);
+      if (controller === undefined) return refused(BUILD_REASONS.notRunning);
+      if (controller.node() !== 'paused') return refused(BUILD_REASONS.notPaused);
+      return resumeChoice(project, feature, controller, choice);
+    },
+
+    state(sender, raw) {
+      if (!deps.isTrustedSender(sender)) return noBuild();
+      const request = parseBuildStateRequest(raw);
+      if (!request.ok) return noBuild();
+      const controller = controllers.get(keyOf(request.value.project, request.value.feature));
+      if (controller === undefined) return noBuild();
+      return {
+        live: controller.isLive(),
+        pausedBy: controller.pausedBy(),
+        revisionsLeft: controller.revisionsLeft(),
+        pauseRequested: controller.isPauseRequested(),
+      };
+    },
+
+    controllerOf(projectId, feature) {
+      return controllers.get(keyOf(projectId, feature));
+    },
+
+    resumeAfterApproval(projectId, feature) {
+      const controller = controllers.get(keyOf(projectId, feature));
+      if (controller === undefined || !controller.awaitingRevision()) return;
+      settle(projectId, feature, controller.approved());
+    },
+  };
+}

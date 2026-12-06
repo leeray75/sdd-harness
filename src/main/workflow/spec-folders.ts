@@ -182,6 +182,7 @@ export async function readSpecFolderAt(
     ledgerState: ledger.state,
     currentRound: ledger.currentRound,
     phase: ledger.phase,
+    pausedBy: ledger.pausedBy,
   });
   const newestMtime = Math.max(-1, ...SPEC_FILES.map((name) => files[name].mtimeMs));
   return {

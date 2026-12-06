@@ -124,9 +124,81 @@ phase: reviewing
       revision: 2,
       resumeOnApprove: true,
       currentRound: 3,
+      limit: 3,
       phase: 'reviewing',
+      pausedBy: '',
+      rounds: [],
+      outcome: null,
       problems: [],
     });
+  });
+
+  it('reads the limit, the paused by line, the round headings and the outcome', () => {
+    const ledger = `state: paused-for-revision
+revision: 1
+resume on approve: yes
+current round: 2 of 3, in revision 1
+phase:
+paused by: spec problem
+Writer: m
+
+## Implementation, revision 1 (Mode 1)
+
+## Revision 1, round 1 (ISSUES)
+
+No findings.
+
+## Revision 1, round 2 (PASS)
+
+No findings.
+
+## Revision 2, round 1 (ISSUES)
+
+No findings.
+
+Outcome: Open issues remain
+`;
+    const parsed = parseLedger(ledger);
+    expect(parsed.problems).toEqual([]);
+    expect(parsed.limit).toBe(3);
+    expect(parsed.pausedBy).toBe('spec problem');
+    expect(parsed.rounds).toEqual([
+      { revision: 1, round: 1, verdict: 'ISSUES' },
+      { revision: 1, round: 2, verdict: 'PASS' },
+      { revision: 2, round: 1, verdict: 'ISSUES' },
+    ]);
+    expect(parsed.outcome).toBe('Open issues remain');
+  });
+
+  it('reads paused by: you, and none as empty', () => {
+    expect(parseLedger('state: running\npaused by: you\n').pausedBy).toBe('you');
+    expect(parseLedger('state: running\npaused by: none\n').pausedBy).toBe('');
+    expect(parseLedger('state: running\npaused by: none\n').problems).toEqual([]);
+  });
+
+  it('reports a malformed paused by and reads it as empty', () => {
+    const parsed = parseLedger('state: running\npaused by: the writer\n');
+    expect(parsed.pausedBy).toBe('');
+    expect(parsed.problems).toEqual(['paused by is not you, spec problem or none']);
+  });
+
+  it('reads a limit that is not a number as absent, with a problem', () => {
+    const parsed = parseLedger('state: running\ncurrent round: 1 of many, in revision 1\n');
+    expect(parsed.limit).toBeNull();
+    expect(parsed.currentRound).toBe(1);
+    expect(parsed.problems).toEqual(['the round limit is not a number']);
+  });
+
+  it('reads no limit when the current round line has no of', () => {
+    const parsed = parseLedger('state: running\ncurrent round: 1\n');
+    expect(parsed.limit).toBeNull();
+    expect(parsed.problems).toEqual([]);
+  });
+
+  it('reports an outcome that is not one of the three and reads it as null', () => {
+    const parsed = parseLedger('state: done\nOutcome: Maybe\n');
+    expect(parsed.outcome).toBeNull();
+    expect(parsed.problems).toEqual(['the outcome is not one of the three outcomes']);
   });
 
   it('reads the vendored p3-state-machine ledger with no problems', () => {
@@ -152,7 +224,11 @@ phase: reviewing
       revision: null,
       resumeOnApprove: false,
       currentRound: null,
+      limit: null,
       phase: '',
+      pausedBy: '',
+      rounds: [],
+      outcome: null,
       problems: [],
     });
   });

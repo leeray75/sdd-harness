@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
-import { IPC_CHANNELS, toHarnessPlatform, type HarnessBridge } from '../../src/shared/bridge';
+import {
+  EVENT_CHANNELS,
+  IPC_CHANNELS,
+  toHarnessPlatform,
+  type HarnessBridge,
+} from '../../src/shared/bridge';
 import type { HumanActionResult, HumanRequest } from '../../src/shared/human-actions';
 
 const electron = vi.hoisted(() => ({
@@ -59,6 +64,7 @@ describe('the preload bridge', () => {
     expect(Object.keys(harness).sort()).toEqual([
       'addProject',
       'approvePlan',
+      'build',
       'featureDocs',
       'getVersion',
       'humanAction',
@@ -69,6 +75,14 @@ describe('the preload bridge', () => {
       'tracker',
       'window',
     ]);
+  });
+
+  it('names the four build channels and the build change event (D59)', () => {
+    expect(IPC_CHANNELS.buildStart).toBe('harness:build-start');
+    expect(IPC_CHANNELS.buildPause).toBe('harness:build-pause');
+    expect(IPC_CHANNELS.buildResume).toBe('harness:build-resume');
+    expect(IPC_CHANNELS.buildState).toBe('harness:build-state');
+    expect(EVENT_CHANNELS.buildChanged).toBe('harness:build-changed');
   });
 
   it('names the five SSH server channels, and sends each request through its own channel only (D48)', async () => {

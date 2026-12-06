@@ -5,9 +5,9 @@ import { HUMAN_ACTION_IDS } from '../../src/shared/human-actions';
 import { EVENT_IDS, EVENT_KINDS, HUMAN_EVENT_ACTIONS } from '../../src/shared/workflow';
 
 describe('event kinds (AC6)', () => {
-  it('classifies all twenty-one events, and only those', () => {
+  it('classifies all twenty-two events, and only those', () => {
     expect(Object.keys(EVENT_KINDS).sort()).toEqual([...EVENT_IDS].sort());
-    expect(Object.keys(EVENT_KINDS)).toHaveLength(21);
+    expect(Object.keys(EVENT_KINDS)).toHaveLength(22);
   });
 
   it('marks APPROVE_SPEC, REAPPROVE and CLOSE as human-only', () => {
@@ -15,7 +15,7 @@ describe('event kinds (AC6)', () => {
     expect(humanOnly).toEqual(['APPROVE_SPEC', 'REAPPROVE', 'CLOSE']);
   });
 
-  it('marks the eight user events as user', () => {
+  it('marks the nine user events as user', () => {
     const user = EVENT_IDS.filter((event) => EVENT_KINDS[event] === 'user');
     expect(user).toEqual([
       'START',
@@ -26,6 +26,7 @@ describe('event kinds (AC6)', () => {
       'START_NEXT',
       'CONTINUE',
       'STOP_BUILD',
+      'PAUSE',
     ]);
   });
 

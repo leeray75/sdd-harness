@@ -45,6 +45,7 @@ export async function readFeatureDocs(
   root: string,
   feature: string,
   approval: Approval = 'none',
+  live = false,
 ): Promise<FeatureDocs | null> {
   if (!isFeatureSlug(feature)) return null;
   const specsDir = env.path.join(root, SPECS_DIR);
@@ -79,8 +80,17 @@ export async function readFeatureDocs(
     ledgerState: ledger.state,
     currentRound: ledger.currentRound,
     phase: ledger.phase,
+    pausedBy: ledger.pausedBy,
   });
   const node: PathId = detection.node;
+  // The build (D59): the ledger's facts, its text for See every step, the tasks, and whether a controller is live.
+  // A ledger still running or paused is interrupted when no controller is live and the lock reads approved; a revision in
+  // progress has the lock at changed, so it is not interrupted.
+  const interrupted =
+    (ledger.state === 'running' || ledger.state === 'paused-for-revision') &&
+    !live &&
+    approval === 'approved';
+  const summaryOutcome = parseLedger(files['SUMMARY.md'].text).outcome;
   return {
     feature,
     node,
@@ -88,6 +98,13 @@ export async function readFeatureDocs(
     planApproved: plan.status === 'approved',
     tasks: { checked: tasks.checked, open: tasks.open },
     files,
+    build: {
+      ledger: { ...ledger, outcome: ledger.outcome ?? summaryOutcome },
+      ledgerText: ledgerRead.text,
+      tasks: { checked: tasks.checked, open: tasks.open },
+      live,
+      interrupted,
+    },
   };
 }
 

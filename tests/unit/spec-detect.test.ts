@@ -28,6 +28,7 @@ describe('detectFolder precedence (AC4)', () => {
         stage: stageOf('spec-changed'),
         round: null,
         source: null,
+        pausedBy: '',
       });
       expect(got.stage).toEqual({ stage: 'spec', paused: false });
     });
@@ -72,7 +73,13 @@ describe('detectFolder precedence (AC4)', () => {
         files: { plan: false, specs: false, summary: false },
         planStatus: '',
       });
-      expect(got).toEqual({ node: 'idle', stage: stageOf('idle'), round: null, source: null });
+      expect(got).toEqual({
+        node: 'idle',
+        stage: stageOf('idle'),
+        round: null,
+        source: null,
+        pausedBy: '',
+      });
       expect(got.stage).toEqual({ stage: 'start', paused: false });
     });
 
@@ -135,6 +142,7 @@ describe('detectFolder precedence (AC4)', () => {
         stage: stageOf('implementing'),
         round: 2,
         source: 'phase',
+        pausedBy: '',
       });
     });
 
@@ -145,6 +153,7 @@ describe('detectFolder precedence (AC4)', () => {
         stage: stageOf('reviewing'),
         round: 3,
         source: 'phase',
+        pausedBy: '',
       });
     });
 
@@ -155,6 +164,7 @@ describe('detectFolder precedence (AC4)', () => {
         stage: stageOf('implementing'),
         round: 1,
         source: 'ledger',
+        pausedBy: '',
       });
     });
 
@@ -171,6 +181,7 @@ describe('detectFolder precedence (AC4)', () => {
         stage: stageOf('spec-approved'),
         round: null,
         source: null,
+        pausedBy: '',
       });
       expect(got.stage).toEqual({ stage: 'build', paused: false });
     });
@@ -199,6 +210,7 @@ describe('detectFolder precedence (AC4)', () => {
         stage: stageOf('reviewing'),
         round: 1,
         source: 'phase',
+        pausedBy: '',
       });
     });
 
@@ -207,6 +219,19 @@ describe('detectFolder precedence (AC4)', () => {
       expect(got.node).toBe('spec-approved');
       expect(got.source).toBeNull();
     });
+  });
+});
+
+describe('pausedBy passes through the detection (D59)', () => {
+  it('names a user pause and a spec-problem pause, and is empty otherwise', () => {
+    const paused = { ledgerState: 'paused-for-revision', pausedBy: 'you' as const };
+    expect(detect(paused)).toMatchObject({ node: 'paused', pausedBy: 'you' });
+    expect(detect({ ...paused, pausedBy: 'spec problem' })).toMatchObject({
+      node: 'paused',
+      pausedBy: 'spec problem',
+    });
+    expect(detect({ ledgerState: 'running', phase: 'reviewing' }).pausedBy).toBe('');
+    expect(detect({}).pausedBy).toBe('');
   });
 });
 

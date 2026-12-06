@@ -1,0 +1,87 @@
+/* The build card (p6-build-start, D59): tokens only (design-notes §7). */
+
+.build-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-16);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--bg-surface);
+  max-width: 560px;
+}
+
+.build-card__title {
+  margin: 0;
+  font-size: var(--size-body);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+.build-card__rounds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.build-card__round {
+  display: flex;
+  flex-direction: column;
+  min-width: 120px;
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--bg-chip);
+}
+
+.build-card__round--live {
+  border: 2px solid var(--accent);
+}
+
+.build-card__round--later {
+  border: 1px dashed var(--border-strong);
+  background: transparent;
+}
+
+.build-card__round-title {
+  font-size: var(--size-label);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+.build-card__round-text,
+.build-card__count {
+  font-size: var(--size-meta);
+  color: var(--text-muted);
+  margin: 0;
+}
+
+.build-card__bar {
+  position: relative;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-chip);
+  overflow: hidden;
+}
+
+.build-card__fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--accent);
+}
+
+.build-card__state,
+.build-card__outcome {
+  margin: 0;
+  font-size: var(--size-meta);
+  font-weight: var(--weight-medium);
+  color: var(--text-secondary);
+}
+
+.build-card__foot {
+  display: flex;
+  justify-content: flex-end;
+}

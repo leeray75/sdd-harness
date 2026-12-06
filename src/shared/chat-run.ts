@@ -109,6 +109,8 @@ export type RunState =
 /** Whether a chat model is configured (the banner and the send refusal read it). */
 export interface ModelState {
   configured: boolean;
+  /** The model's name, or null when none is connected (the Who does what card shows it, D59). */
+  model: string | null;
 }
 
 /** `{ project, session }`: the stop request, with exactly the keys of the read request. */

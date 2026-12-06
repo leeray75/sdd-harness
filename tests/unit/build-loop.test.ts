@@ -190,7 +190,13 @@ const CONTEXT: PolicyContext = { ...DEFAULT_POLICY_CONTEXT, feature: FEATURE, sp
 
 async function makeController(
   script: { writer: ScriptedTurn[]; reviewer: ScriptedTurn[] },
-  options: { roundLimit?: unknown; runner?: JobRunner; wrap?: (p: Provider) => Provider } = {},
+  options: {
+    roundLimit?: unknown;
+    runner?: JobRunner;
+    wrap?: (p: Provider) => Provider;
+    onChange?: () => void;
+    beforeJob?: (job: string) => void;
+  } = {},
 ): Promise<{
   controller: BuildController;
   requests: ScriptedRequest[];
@@ -198,7 +204,7 @@ async function makeController(
 }> {
   const scripted = createScriptedProvider(script);
   const provider = options.wrap ? options.wrap(scripted) : scripted;
-  const runner =
+  const base =
     options.runner ??
     createInProcessJobRunner({
       env: localEnvironment(),
@@ -208,6 +214,12 @@ async function makeController(
       contextNow: () => CONTEXT,
       toolRunner: noTool,
     });
+  const runner: JobRunner = options.beforeJob
+    ? async (request) => {
+        options.beforeJob?.(request.job);
+        return base(request);
+      }
+    : base;
   const created = await createBuildController({
     env: localEnvironment(),
     root,
@@ -216,6 +228,7 @@ async function makeController(
     roundLimit: options.roundLimit,
     models: { writer: 'writer-model', reviewer: 'reviewer-model' },
     now: () => new Date('2026-11-23T10:00:00.000Z'),
+    onChange: options.onChange,
   });
   if (!created.ok) throw new Error(created.reason);
   return { controller: created.controller, requests: scripted.requests, provider };
@@ -521,7 +534,7 @@ describe("pauses and the person's choice (AC3)", () => {
     expect(readDoc('build-ledger.md')).toContain('## Implementation, revision 2 (Mode 3)');
   });
 
-  it('allows a second revision (no cap), and a spec problem in Mode 3 can pause again', async () => {
+  it('allows two revisions, and a spec problem in Mode 3 can pause again', async () => {
     await lockFeature(SPEC_V1);
     const { controller } = await makeController({
       writer: [{ text: IMPL_NEEDS }, { text: IMPL_NEEDS }, { text: IMPL_OK }],
@@ -600,6 +613,193 @@ describe("pauses and the person's choice (AC3)", () => {
       kind: 'refused',
       reason: 'the spec is not waiting for a revision approval',
     });
+  });
+});
+
+/**
+ * Runs a build whose first call of `job` asks for a user pause (D59), from inside the job. The
+ * trail is the node after each change, with repeats removed; `answers` holds the two pause calls.
+ */
+async function buildPausingOn(
+  job: 'writer' | 'reviewer',
+  script: { writer: ScriptedTurn[]; reviewer: ScriptedTurn[] },
+) {
+  await lockFeature(SPEC_V1);
+  const trail: string[] = [];
+  const answers: unknown[] = [];
+  const holder: { controller?: BuildController } = {};
+  let asked = false;
+  const { controller, requests } = await makeController(script, {
+    onChange: () => {
+      const node = holder.controller?.node();
+      if (node !== undefined && trail.at(-1) !== node) trail.push(node);
+    },
+    beforeJob: (name) => {
+      if (name !== job || asked) return;
+      asked = true;
+      answers.push(holder.controller?.pause());
+      answers.push(holder.controller?.pause());
+    },
+  });
+  holder.controller = controller;
+  return { controller, requests, trail, answers };
+}
+
+const CLEAN_AFTER_FIX = {
+  writer: [{ text: IMPL_OK }, { text: fixAnalysis(1) }],
+  reviewer: [{ text: REVIEW_ISSUES(1) }, { text: REVIEW_PASS(2) }],
+};
+
+describe('a user pause and the build controls (D59)', () => {
+  it('pauses after the writer step, and continue runs the review and ends Clean', async () => {
+    const { controller, requests, trail, answers } = await buildPausingOn(
+      'writer',
+      CLEAN_AFTER_FIX,
+    );
+    expect(await controller.start()).toEqual({ kind: 'paused', problem: null });
+    expect(answers[0]).toEqual({ ok: true });
+    expect(answers[1]).toEqual({ ok: false, reason: 'A pause is already requested' });
+    expect(controller.node()).toBe('paused');
+    expect(controller.pausedBy()).toBe('you');
+    expect(controller.pause()).toEqual({ ok: false, reason: 'No build step is running' });
+    const ledger = parseLedger(readDoc('build-ledger.md'));
+    expect(ledger).toMatchObject({ state: 'paused-for-revision', pausedBy: 'you', problems: [] });
+    expect(detectFromDisk().node).toBe('paused');
+
+    expect(await controller.resume('continue')).toEqual({ kind: 'done', outcome: 'Clean' });
+    expect(controller.pausedBy()).toBeNull();
+    expect(trail).toEqual([
+      'implementing',
+      'reviewing',
+      'paused',
+      'implementing',
+      'reviewing',
+      'implementing',
+      'reviewing',
+      'build-done',
+    ]);
+    expect(writerRequests(requests)).toHaveLength(2);
+    expect(reviewerRequests(requests)).toHaveLength(2);
+    expect(readDoc('SUMMARY.md')).toContain('Outcome: Clean');
+  });
+
+  it('pauses after the review step, keeps the decision, and continue resumes at it', async () => {
+    const { controller, requests, trail } = await buildPausingOn('reviewer', CLEAN_AFTER_FIX);
+    expect(await controller.start()).toEqual({ kind: 'paused', problem: null });
+    expect(parseLedger(readDoc('build-ledger.md')).rounds).toEqual([
+      { revision: 1, round: 1, verdict: 'ISSUES' },
+    ]);
+    expect(await controller.resume('continue')).toEqual({ kind: 'done', outcome: 'Clean' });
+    expect(writerRequests(requests)).toHaveLength(2);
+    expect(reviewerRequests(requests)).toHaveLength(2);
+    expect(trail).toEqual([
+      'implementing',
+      'reviewing',
+      'paused',
+      'implementing',
+      'reviewing',
+      'implementing',
+      'reviewing',
+      'build-done',
+    ]);
+  });
+
+  it('pauses then stops: done as Stopped by the user, with no open issue for a user pause', async () => {
+    const { controller } = await buildPausingOn('reviewer', CLEAN_AFTER_FIX);
+    await controller.start();
+    expect(await controller.resume('stop')).toEqual({
+      kind: 'done',
+      outcome: 'Stopped by the user',
+    });
+    expect(controller.node()).toBe('build-done');
+    const summary = readDoc('SUMMARY.md');
+    expect(summary).toContain('Outcome: Stopped by the user');
+    expect(summary).toContain('## Open issues\n\nnone');
+    expect(parseLedger(readDoc('build-ledger.md'))).toMatchObject({
+      state: 'done',
+      pausedBy: '',
+    });
+  });
+
+  it('refuses revise at a user pause, and leaves the build paused', async () => {
+    const { controller } = await buildPausingOn('writer', CLEAN_AFTER_FIX);
+    await controller.start();
+    expect(await controller.resume('revise')).toEqual({
+      kind: 'refused',
+      reason: 'There is no spec problem to revise',
+    });
+    expect(controller.node()).toBe('paused');
+    expect(controller.revisionsLeft()).toBe(2);
+  });
+
+  it('refuses a pause when idle, and reports the state through isLive', async () => {
+    await lockFeature(SPEC_V1);
+    const { controller } = await makeController({
+      writer: [{ text: IMPL_OK }],
+      reviewer: [{ text: REVIEW_PASS(1) }],
+    });
+    expect(controller.pause()).toEqual({ ok: false, reason: 'No build step is running' });
+    expect(controller.isLive()).toBe(true);
+    expect(controller.awaitingRevision()).toBe(false);
+    await controller.start();
+    expect(controller.isLive()).toBe(false);
+  });
+
+  it('caps the revisions at two: the third revise is refused with the fixed text', async () => {
+    await lockFeature(SPEC_V1);
+    const { controller } = await makeController({
+      writer: [{ text: IMPL_NEEDS }, { text: IMPL_NEEDS }, { text: IMPL_NEEDS }],
+      reviewer: [],
+    });
+    expect(await controller.start()).toMatchObject({ kind: 'paused' });
+    expect(controller.pausedBy()).toBe('spec problem');
+    expect(controller.revisionsLeft()).toBe(2);
+    expect(await controller.resume('revise')).toEqual({ kind: 'awaiting-approval' });
+    expect(controller.revisionsLeft()).toBe(1);
+    await lockFeature(SPEC_V2);
+    expect(await controller.approved()).toMatchObject({ kind: 'paused' });
+    expect(await controller.resume('revise')).toEqual({ kind: 'awaiting-approval' });
+    expect(controller.revisionsLeft()).toBe(0);
+    await lockFeature(SPEC_V2);
+    expect(await controller.approved()).toMatchObject({ kind: 'paused' });
+    expect(await controller.resume('revise')).toEqual({
+      kind: 'refused',
+      reason: 'The spec has been revised twice, which is the limit',
+    });
+    expect(await controller.resume('stop')).toEqual({
+      kind: 'done',
+      outcome: 'Stopped by the user',
+    });
+    expect(controller.pausedBy()).toBeNull();
+  });
+
+  it('accepts requestEdit while a revision is awaited, without a new node change', async () => {
+    await lockFeature(SPEC_V1);
+    let changes = 0;
+    const { controller } = await makeController(
+      { writer: [{ text: IMPL_NEEDS }], reviewer: [] },
+      { onChange: () => (changes += 1) },
+    );
+    await controller.start();
+    expect(await controller.resume('revise')).toEqual({ kind: 'awaiting-approval' });
+    expect(controller.awaitingRevision()).toBe(true);
+    const before = changes;
+    expect(controller.requestEdit()).toEqual({ ok: true });
+    expect(controller.node()).toBe('spec-changed');
+    expect(changes).toBe(before);
+  });
+
+  it('calls onChange at each ledger write and after the summary, and after each node change', async () => {
+    await lockFeature(SPEC_V1);
+    const summaryOnDisk: boolean[] = [];
+    const { controller } = await makeController(
+      { writer: [{ text: IMPL_OK }], reviewer: [{ text: REVIEW_PASS(1) }] },
+      { onChange: () => summaryOnDisk.push(existsSync(folderPath('SUMMARY.md'))) },
+    );
+    await controller.start();
+    expect(summaryOnDisk.length).toBeGreaterThan(3);
+    expect(summaryOnDisk[0]).toBe(false);
+    expect(summaryOnDisk.at(-1)).toBe(true);
   });
 });
 

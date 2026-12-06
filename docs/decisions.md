@@ -894,3 +894,18 @@ Format: **Decision** · **Outcome** · **Why** · **Date**.
   - A receipt table kept in the renderer or in `workspace.json`: it would be lost on another window or after a clear, and it is not part of the chat.
   - Polling the node after an action: the overview's push and the session change event already update the bar.
 - **Leaves out:** the bar's buttons for the build, the review and the ship (rows 4 to 6: Start build, Not now, Pause, Approve and push, Mark as done, Start next feature, Open pull request, Copy ticket); the spec-problem and round-limit cards; an Approve button inside the planner's reply; the "Workflow rules on" and "N models ready" chips (phase 8); and publishing the child ticket (D8).
+
+## D59 · The build runs from the Workspace: Start build, Pause and the paused choices are user events with their own calls, and a build is live only in memory
+
+- **Outcome:** `p6-build-start` (D59) runs the build from the Workspace. Start build, Pause, and the paused choices (Continue, Revise, Stop) are `user` events (D34), each with its own main call that checks the sender and the exact request shape. They are not human-only actions. The controller runs in the main process (D39) with the app's runner (`createAppJobRunner`), and both jobs use the chat model until phase 8. A new `PAUSE` event (kind `user`) moves `implementing` or `reviewing` to `paused`. The pause takes effect after the current job step, and the ledger's `paused by:` line names a user pause or a spec problem. Revise sends the human-only `edit-approved-spec` from the same click, so the planner can revise the spec. The approval after a revision resumes the build through the `approve-spec` handler. A build is live only while its controller is in memory. After a restart, a ledger left in `running` or `paused-for-revision` is interrupted, and a new build starts at Mode 1 and writes a fresh ledger.
+- **Why:**
+  - A pause is the person's choice, not a gate: the write it stops is the build's own, so it takes the same route as Approve plan (a `user` event with a checked call), not the human-only channel.
+  - Pausing after the current step keeps the step's report and its ledger entry, so Continue resumes from a clean point and nothing is thrown away.
+  - Revise is the person's choice, and the spec change it leads to is still the human-only edit and approval (D3), so the planner cannot change the spec on its own.
+  - A restart does not resume a build in the middle: the in-memory histories are lost, so a new build starting at Mode 1 on the code as it is is the honest result, and the ledger says so.
+- **Date:** 2026-12-06
+- **Alternatives not taken:**
+  - Pause that aborts the running job: the step's work is thrown away, and the report of a half-written step is not a report.
+  - Revise as a human-only call of its own: a second gate for a choice that the human-only edit already gates.
+  - Resume a build after a restart from its ledger with Mode 3: the histories are gone, so the resumed writer would not know what it wrote.
+- **Leaves out:** the review result, Approve and push, Ask for changes after the build, Not yet and Mark as done (row 5); Start next feature (row 6); the full Build view and the Tasks panel's build states (phase 7); the round-limit choice; choosing models (phase 8); and answers about the build in the chat.

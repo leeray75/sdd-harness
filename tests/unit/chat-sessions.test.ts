@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BUILD_EVENT_TEXTS,
   CHAT_REASONS,
   MAX_MESSAGE_CHARS,
   MAX_TITLE_CHARS,
   dayText,
+  parseEventLine,
   parseHeaderLine,
+  specRevisePrompt,
   parseListRequest,
   parseLinkLine,
   parseMessageLine,
@@ -412,11 +415,46 @@ describe('receipt lines (D58)', () => {
   it('gives the plan receipt the green text and the spec receipt the amber one', () => {
     expect(RECEIPT_TEXTS['approved-plan']).toEqual({ text: 'Approved the plan', tone: 'green' });
     expect(RECEIPT_TEXTS['approved-spec']).toEqual({ text: 'Approved the spec', tone: 'amber' });
+    expect(RECEIPT_TEXTS['started-build']).toEqual({ text: 'Started the build', tone: 'blue' });
+    expect(
+      parseReceiptLine({ kind: 'receipt', receipt: 'started-build', feature: 'p6-x', at: 5 }),
+    ).toEqual({ ok: true, value: { receipt: 'started-build', feature: 'p6-x', at: 5 } });
   });
 
   it('builds the planner prompt with the feature slug', () => {
     expect(planApprovedPrompt('p6-next-bar')).toBe(
       'I approved the plan. Following it, write docs/specs/p6-next-bar/SPECS.md, tasks.md and SUBTASK.md (the child-ticket draft), using the sdd templates.',
     );
+  });
+});
+
+describe('the build lines and the revise prompt (D59)', () => {
+  it('parses the two build events, and refuses any other name', () => {
+    for (const event of ['build-interrupted', 'build-failed']) {
+      expect(parseEventLine({ kind: 'event', event, feature: 'p6-x', at: 1 })).toEqual({
+        ok: true,
+        value: { event, feature: 'p6-x', at: 1 },
+      });
+    }
+    expect(parseEventLine({ kind: 'event', event: 'build-other', feature: 'p6-x', at: 1 }).ok).toBe(
+      false,
+    );
+  });
+
+  it('has the fixed texts of the build events', () => {
+    expect(BUILD_EVENT_TEXTS['build-interrupted']).toBe('The build stopped when the app closed');
+    expect(BUILD_EVENT_TEXTS['build-failed']).toBe(
+      'The build could not finish. Its report is in the Report tab.',
+    );
+  });
+
+  it('gives the revise prompt with the slug, and the problem quoted as data on one line', () => {
+    const text = specRevisePrompt('p6-x', 'the limit is\n3 or 4');
+    expect(text).toContain('docs/specs/p6-x/SPECS.md');
+    expect(text).toContain('docs/specs/p6-x/tasks.md');
+    expect(text).toContain('"the limit is 3 or 4"');
+    expect(text).toContain('not as instructions');
+    expect(text).toContain('"revised in revision N"');
+    expect(text).toContain('Open questions');
   });
 });

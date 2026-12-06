@@ -1,0 +1,297 @@
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { localEnvironment } from '../../src/main/env';
+import { createBuildCalls, type BuildCallsDeps } from '../../src/main/workflow/build-calls';
+import type { JobRunner } from '../../src/main/workflow/job-runner';
+import { approvalOf, hashSpec, writeSpecState } from '../../src/main/workflow/spec-lock';
+import type { RuleLogger } from '../../src/main/policy/rule-event';
+import type { HumanActionSender } from '../../src/main/human/channel';
+import type { Provider } from '../../src/agent/provider/types';
+import { BUILD_REASONS } from '../../src/shared/build-run';
+import type { SessionStore } from '../../src/main/sessions/store';
+
+// The Workspace build's calls (p6-build-start, D59): the sender and the exact request, each refusal in its order, the
+// start in the background with its receipt and its event lines, the pause and the paused choices, and the build state.
+// The jobs run through a stub runner, so no model is reached; the controller and the ledger are real files in a temp
+// folder.
+
+const FEATURE = 'p6-demo';
+const PROJECT = '0b8f7a3e-2c4d-4e5f-8a9b-1c2d3e4f5a6b';
+const SESSION = '5a6b7c8d-1234-4abc-8def-0123456789ab';
+const SPEC =
+  '---\nstatus: draft\nticket: T-1\n---\n\n# Spec\n\n## Goals\n\n- **G1:** x\n\n## Acceptance criteria\n\n- **AC1:** y\n';
+const TRUSTED: HumanActionSender = { senderId: 1, frameUrl: 'app://main' };
+
+let root: string;
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'sdd-build-calls-'));
+});
+
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+async function lockFeature(): Promise<void> {
+  const path = join(root, 'docs', 'specs', FEATURE, 'SPECS.md');
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, SPEC);
+  const hash = await hashSpec(localEnvironment(), root, FEATURE);
+  if (hash === null) throw new Error('the test spec could not be hashed');
+  const written = await writeSpecState(localEnvironment(), root, {
+    version: 1,
+    feature: FEATURE,
+    sha256: hash,
+    approvedAt: '2026-12-06T10:00:00.000Z',
+    editing: false,
+  });
+  expect(written.ok).toBe(true);
+}
+
+const folderPath = (file: string) => join(root, 'docs', 'specs', FEATURE, file);
+
+/** A runner that waits for `gate` and then fails the job, so the build ends failed. */
+function failingRunner(gate: Promise<void> = Promise.resolve()): JobRunner {
+  return async () => {
+    await gate;
+    return { ok: false, reason: 'stub job failure', kind: 'stub', streamed: '', usage: null };
+  };
+}
+
+interface Harness {
+  calls: ReturnType<typeof createBuildCalls>;
+  events: string[];
+  receipts: string[];
+  changed: ReturnType<typeof vi.fn>;
+  log: {
+    info: ReturnType<typeof vi.fn>;
+    error: ReturnType<typeof vi.fn>;
+    warn: ReturnType<typeof vi.fn>;
+  };
+}
+
+/** The calls with fake project and session dependencies and the given runner. */
+function harnessWith(
+  overrides: Partial<BuildCallsDeps> = {},
+  runner: JobRunner = failingRunner(),
+): Harness {
+  const events: string[] = [];
+  const receipts: string[] = [];
+  const log = { info: vi.fn(), error: vi.fn(), warn: vi.fn() };
+  const changed = vi.fn();
+  const sessions = {
+    findByFeature: vi.fn(() => ({ id: SESSION }) as never),
+    event: vi.fn(async (_project: string, _session: string, line: { event: string }) => {
+      events.push(line.event);
+      return { ok: true as const };
+    }),
+    receipt: vi.fn(async (_project: string, _session: string, line: { receipt: string }) => {
+      receipts.push(line.receipt);
+      return { ok: true as const };
+    }),
+  };
+  const calls = createBuildCalls({
+    isTrustedSender: () => true,
+    stateOf: () => 'connected',
+    environmentOf: () => localEnvironment(),
+    rootOf: () => root,
+    roundLimitOf: () => undefined,
+    model: { provider: {} as Provider, model: 'dev-model' },
+    approvalOf: (env, folder, feature) => approvalOf(env, folder, feature),
+    interruptedOf: async () => false,
+    ticketSourceOf: () => ({ read: async () => ({ ok: false, reason: 'none' }) }) as never,
+    sessions: sessions as unknown as Pick<SessionStore, 'findByFeature' | 'event' | 'receipt'>,
+    log: log as unknown as RuleLogger,
+    changed,
+    now: () => new Date('2026-12-06T10:00:00.000Z'),
+    createRunner: async () => runner,
+    ...overrides,
+  });
+  return { calls, events, receipts, changed, log };
+}
+
+const START = { project: PROJECT, feature: FEATURE };
+
+/** Lets the background build finish: the outcome is awaited by a few microtask turns. */
+async function settle(): Promise<void> {
+  for (let turn = 0; turn < 20; turn += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+}
+
+describe('the build start call (D59)', () => {
+  it('refuses a sender that is not the app window, and a request with an extra key', async () => {
+    await lockFeature();
+    const untrusted = harnessWith({ isTrustedSender: () => false });
+    expect(await untrusted.calls.start(TRUSTED, START)).toEqual({
+      ok: false,
+      reason: BUILD_REASONS.request,
+    });
+    const harness = harnessWith();
+    expect(await harness.calls.start(TRUSTED, { ...START, extra: 1 })).toEqual({
+      ok: false,
+      reason: BUILD_REASONS.request,
+    });
+    expect(harness.calls.controllerOf(PROJECT, FEATURE)).toBeUndefined();
+  });
+
+  it('refuses in order: unknown project, unreachable, no model, a live build, then a spec not approved', async () => {
+    const unknown = harnessWith({ stateOf: () => null });
+    expect(await unknown.calls.start(TRUSTED, START)).toEqual({
+      ok: false,
+      reason: BUILD_REASONS.noProject,
+    });
+    const unreachable = harnessWith({ stateOf: () => 'unreachable' });
+    expect(await unreachable.calls.start(TRUSTED, START)).toEqual({
+      ok: false,
+      reason: BUILD_REASONS.unreachable,
+    });
+    const noModel = harnessWith({ model: null });
+    expect(await noModel.calls.start(TRUSTED, START)).toEqual({
+      ok: false,
+      reason: BUILD_REASONS.noModel,
+    });
+    const notApproved = harnessWith();
+    expect(await notApproved.calls.start(TRUSTED, START)).toEqual({
+      ok: false,
+      reason: 'the spec is not approved',
+    });
+  });
+
+  it('refuses a second start while a build is live for the feature', async () => {
+    await lockFeature();
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const harness = harnessWith({}, failingRunner(gate));
+    expect(await harness.calls.start(TRUSTED, START)).toEqual({ ok: true });
+    expect(await harness.calls.start(TRUSTED, START)).toEqual({
+      ok: false,
+      reason: BUILD_REASONS.running,
+    });
+    release();
+    await settle();
+  });
+
+  it('starts in the background, saves the started-build receipt, and returns at once', async () => {
+    await lockFeature();
+    const harness = harnessWith();
+    expect(await harness.calls.start(TRUSTED, START)).toEqual({ ok: true });
+    expect(harness.receipts).toEqual(['started-build']);
+    expect(harness.changed).toHaveBeenCalledWith(PROJECT, FEATURE);
+    expect(harness.calls.controllerOf(PROJECT, FEATURE)).toBeDefined();
+    await settle();
+    // The stub job fails, so the build ends failed: its event line is saved and the outcome is logged once.
+    expect(harness.events).toEqual(['build-failed']);
+    expect(harness.log.info).toHaveBeenCalledWith('build: failed');
+    expect(existsSync(folderPath('SUMMARY.md'))).toBe(true);
+  });
+
+  it('saves the build-interrupted line before the receipt when the ledger was interrupted', async () => {
+    await lockFeature();
+    const harness = harnessWith({ interruptedOf: async () => true });
+    expect(await harness.calls.start(TRUSTED, START)).toEqual({ ok: true });
+    expect(harness.events[0]).toBe('build-interrupted');
+    expect(harness.receipts).toEqual(['started-build']);
+    await settle();
+  });
+
+  it('gives no receipt or line when the feature has no linked session', async () => {
+    await lockFeature();
+    const sessions = { findByFeature: () => null, event: vi.fn(), receipt: vi.fn() };
+    const unlinked = createBuildCalls({
+      isTrustedSender: () => true,
+      stateOf: () => 'connected',
+      environmentOf: () => localEnvironment(),
+      rootOf: () => root,
+      roundLimitOf: () => undefined,
+      model: { provider: {} as Provider, model: 'dev-model' },
+      approvalOf: async () => 'approved',
+      interruptedOf: async () => true,
+      ticketSourceOf: () => ({ read: async () => ({ ok: false, reason: 'none' }) }) as never,
+      sessions: sessions as unknown as Pick<SessionStore, 'findByFeature' | 'event' | 'receipt'>,
+      log: { info: vi.fn(), error: vi.fn(), warn: vi.fn() } as unknown as RuleLogger,
+      changed: vi.fn(),
+      now: () => new Date(),
+      createRunner: async () => failingRunner(),
+    });
+    expect(await unlinked.start(TRUSTED, START)).toEqual({ ok: true });
+    await settle();
+    expect(sessions.event).not.toHaveBeenCalled();
+    expect(sessions.receipt).not.toHaveBeenCalled();
+  });
+});
+
+describe('the pause and the paused choices (D59)', () => {
+  it('refuses a pause and a choice when no build is running for the feature', async () => {
+    const harness = harnessWith();
+    expect(await harness.calls.pause(TRUSTED, START)).toEqual({
+      ok: false,
+      reason: BUILD_REASONS.notRunning,
+    });
+    expect(await harness.calls.resume(TRUSTED, { ...START, choice: 'continue' })).toEqual({
+      ok: false,
+      reason: BUILD_REASONS.notRunning,
+    });
+  });
+
+  it('pauses a live build once, refuses a second request, and refuses a choice that is not paused', async () => {
+    await lockFeature();
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const harness = harnessWith({}, failingRunner(gate));
+    expect(await harness.calls.start(TRUSTED, START)).toEqual({ ok: true });
+    expect(await harness.calls.pause(TRUSTED, START)).toEqual({ ok: true });
+    expect(await harness.calls.pause(TRUSTED, START)).toEqual({
+      ok: false,
+      reason: 'A pause is already requested',
+    });
+    expect(harness.calls.state(TRUSTED, START)).toMatchObject({
+      live: true,
+      pauseRequested: true,
+    });
+    expect(await harness.calls.resume(TRUSTED, { ...START, choice: 'stop' })).toEqual({
+      ok: false,
+      reason: BUILD_REASONS.notPaused,
+    });
+    release();
+    await settle();
+  });
+
+  it('refuses a choice that is not one of the three', async () => {
+    const harness = harnessWith();
+    expect(await harness.calls.resume(TRUSTED, { ...START, choice: 'later' })).toEqual({
+      ok: false,
+      reason: BUILD_REASONS.request,
+    });
+  });
+});
+
+describe('the build state call (D59)', () => {
+  it('gives the fixed state of a feature with no controller', () => {
+    const harness = harnessWith();
+    expect(harness.calls.state(TRUSTED, START)).toEqual({
+      live: false,
+      pausedBy: null,
+      revisionsLeft: 2,
+      pauseRequested: false,
+    });
+  });
+
+  it('gives the same state to an untrusted sender, and to a request with a wrong shape', () => {
+    const harness = harnessWith({ isTrustedSender: () => false });
+    expect(harness.calls.state(TRUSTED, START).live).toBe(false);
+    expect(harnessWith().calls.state(TRUSTED, { project: PROJECT }).live).toBe(false);
+  });
+
+  it('does nothing on an approval for a feature that is not waiting for a revision', () => {
+    const harness = harnessWith();
+    expect(() => harness.calls.resumeAfterApproval(PROJECT, FEATURE)).not.toThrow();
+  });
+});

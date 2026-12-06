@@ -54,6 +54,12 @@
   background: var(--border-subtle);
 }
 
+/* A card drawn in the list (the Who does what card, the build card, the paused choices), D59: not a message. */
+.chat__card {
+  list-style: none;
+  margin: var(--space-8) 0;
+}
+
 .chat__note,
 .chat__empty {
   margin: 0;

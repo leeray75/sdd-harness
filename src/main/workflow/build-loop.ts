@@ -34,12 +34,16 @@ import {
   type Outcome,
   type SpecProblem,
 } from '../../shared/build-docs';
+import { MAX_REVISIONS } from '../../shared/build-run';
 import { isFeatureSlug, parseSpecs, type SpecFileName } from '../../shared/spec-docs';
 import { checkRoundLimit } from '../../shared/project-rules';
 import { transition, type EventId, type NodeId } from '../../shared/workflow';
 
 /** The round limit when the build gives none (G2). */
 const DEFAULT_ROUND_LIMIT = 3;
+
+/** The spec revisions one build may make at a spec-problem pause (D59); shared with the bar and the calls. */
+export { MAX_REVISIONS };
 
 /** The one fixed text sent when a report does not follow its format (AC3, restate once). */
 const RESTATE =
@@ -58,7 +62,8 @@ export function roundLimit(
 /** The result of a build call: a finished build, a pause, a failure, a wait for approval, or a refusal. */
 export type BuildOutcome =
   | { kind: 'done'; outcome: Outcome }
-  | { kind: 'paused'; problem: SpecProblem }
+  /** A pause: a spec problem, or null for a user pause (D59). */
+  | { kind: 'paused'; problem: SpecProblem | null }
   | { kind: 'failed'; reason: string }
   | { kind: 'awaiting-approval' }
   | { kind: 'refused'; reason: string };
@@ -76,6 +81,8 @@ export interface BuildControllerOptions {
   roundLimit?: unknown;
   models: { writer: string; reviewer: string };
   now: () => Date;
+  /** Called after every ledger write, after the summary, and after every node change (D59). */
+  onChange?: () => void;
 }
 
 export interface BuildController {
@@ -89,8 +96,22 @@ export interface BuildController {
   approved(): Promise<BuildOutcome>;
   /** Asks for a change round after a clean build. The items are the user's own words. */
   requestChanges(items: unknown): Promise<BuildOutcome>;
-  /** EDIT_SPEC: moves spec-approved to spec-changed before the build starts. */
+  /** EDIT_SPEC: moves spec-approved to spec-changed before the build starts. Also ok while a revision is awaited. */
   requestEdit(): { ok: true } | { ok: false; reason: string };
+  /** A user pause (D59): takes effect after the current job step. Legal only while a step runs. */
+  pause(): { ok: true } | { ok: false; reason: string };
+  /** Who paused the build, or null when it is not paused. */
+  pausedBy(): 'you' | 'spec problem' | null;
+  /** True at spec-changed while a revision is awaiting its approval. */
+  awaitingRevision(): boolean;
+  /** The revisions the build may still make: MAX_REVISIONS minus the revisions made. */
+  revisionsLeft(): number;
+  /** True until the node is build-done. */
+  isLive(): boolean;
+  /** True while a user pause waits for the current step to finish (read by the build state call). */
+  isPauseRequested(): boolean;
+  /** The text of the last spec problem, or null when there is none (the revise run quotes it). */
+  lastProblem(): string | null;
 }
 
 export type CreateBuildResult =
@@ -184,6 +205,8 @@ class BuildLoop implements BuildController {
   private writerHistory: Message[] = [];
   private reviewerHistory: Message[] = [];
   private pausedStage: Stage | null = null;
+  /** A user pause requested during a step; drive() takes it before the next stage (D59). */
+  private pauseRequested = false;
   private carriedTarget: DecisionTarget | null = null;
   /** The findings the writer last received, with the target their decisions go to, for the reviewer. */
   private lastFix: { findings: ReviewFinding[]; target: DecisionTarget | null } | null = null;
@@ -197,6 +220,7 @@ class BuildLoop implements BuildController {
     feature: string,
     limit: number,
     models: { writer: string; reviewer: string },
+    private readonly onChange: (() => void) | undefined,
   ) {
     this.doc = {
       feature,
@@ -209,6 +233,7 @@ class BuildLoop implements BuildController {
       round: 0,
       limit,
       phase: '',
+      pausedBy: '',
       models,
       entries: [],
       specProblems: [],
@@ -239,65 +264,159 @@ class BuildLoop implements BuildController {
       if (choice !== 'continue' && choice !== 'revise' && choice !== 'stop') {
         return refused('the choice must be continue, revise or stop');
       }
-      const last = this.doc.specProblems[this.doc.specProblems.length - 1];
-      if (last === undefined) {
-        return refused('the build has no spec problem to answer');
+      if (this.doc.pausedBy === 'you') {
+        return this.resumeUserPause(choice);
       }
-      if (choice === 'continue') {
-        const stage = this.pausedStage;
-        if (stage === null) {
-          return refused('the build has no step to continue');
-        }
-        // Nothing left to run (revision 1): a review pause with no findings to fix, a change round
-        // (which has no writer step after its review), or a pause at the last allowed round. The
-        // build ends with END_BUILD from paused, and no IMPLEMENTED is raised.
-        if (
-          stage.kind === 'decide' &&
-          (stage.findings.length === 0 || stage.isChange || this.doc.round >= this.doc.limit)
-        ) {
-          const ended = this.advance('END_BUILD');
-          if (!ended.ok) {
-            return refused(ended.reason);
-          }
-          last.resolution = 'user chose: continue';
-          this.pausedStage = null;
-          this.doc.carried = [];
-          this.doc.openIssues = [
-            `${last.problem} (user chose: continue)`,
-            ...stage.findings.map((finding) => `${finding.id}: ${finding.problem}`),
-          ];
-          return this.finish('Open issues remain');
-        }
-        const moved = this.advance('CONTINUE');
-        if (!moved.ok) {
-          return refused(moved.reason);
-        }
-        last.resolution = 'user chose: continue';
-        this.doc.state = 'running';
-        this.doc.carried = [];
-        this.pausedStage = null;
-        return this.drive(stage);
-      }
-      if (choice === 'revise') {
-        const moved = this.advance('REVISE');
-        if (!moved.ok) {
-          return refused(moved.reason);
-        }
-        last.resolution = 'user chose: revise';
-        this.doc.resumeOnApprove = true;
-        this.doc.revision += 1;
-        await this.writeLedger();
-        return { kind: 'awaiting-approval' };
-      }
+      return this.resumeSpecProblem(choice);
+    });
+  }
+
+  /** A user pause (D59): Continue runs the kept step again, Stop ends the build. Revise is refused. */
+  private async resumeUserPause(choice: 'continue' | 'revise' | 'stop'): Promise<BuildOutcome> {
+    if (choice === 'revise') {
+      return refused('There is no spec problem to revise');
+    }
+    const stage = this.pausedStage;
+    if (choice === 'stop') {
       const moved = this.advance('STOP_BUILD');
       if (!moved.ok) {
         return refused(moved.reason);
       }
-      last.resolution = 'stopped by the user';
-      this.doc.openIssues = [last.problem];
+      this.doc.pausedBy = '';
+      this.doc.carried = [];
+      this.doc.openIssues = [];
       this.pausedStage = null;
       return this.finish('Stopped by the user');
-    });
+    }
+    if (stage === null) {
+      return refused('the build has no step to continue');
+    }
+    const moved = this.advance('CONTINUE');
+    if (!moved.ok) {
+      return refused(moved.reason);
+    }
+    this.doc.pausedBy = '';
+    this.doc.state = 'running';
+    this.doc.carried = [];
+    this.pausedStage = null;
+    // The kept step was a review (or its decision), so the node goes back to reviewing first.
+    if (stage.kind !== 'writer') {
+      const back = this.advance('IMPLEMENTED');
+      if (!back.ok) {
+        return this.fail(back.reason);
+      }
+    }
+    await this.writeLedger();
+    return this.drive(stage);
+  }
+
+  /** A spec-problem pause: the choices of D37, with the revision cap of MAX_REVISIONS. */
+  private async resumeSpecProblem(choice: 'continue' | 'revise' | 'stop'): Promise<BuildOutcome> {
+    const last = this.doc.specProblems[this.doc.specProblems.length - 1];
+    if (last === undefined) {
+      return refused('the build has no spec problem to answer');
+    }
+    if (choice === 'continue') {
+      const stage = this.pausedStage;
+      if (stage === null) {
+        return refused('the build has no step to continue');
+      }
+      // Nothing left to run (revision 1): a review pause with no findings to fix, a change round
+      // (which has no writer step after its review), or a pause at the last allowed round. The
+      // build ends with END_BUILD from paused, and no IMPLEMENTED is raised.
+      if (
+        stage.kind === 'decide' &&
+        (stage.findings.length === 0 || stage.isChange || this.doc.round >= this.doc.limit)
+      ) {
+        const ended = this.advance('END_BUILD');
+        if (!ended.ok) {
+          return refused(ended.reason);
+        }
+        last.resolution = 'user chose: continue';
+        this.doc.pausedBy = '';
+        this.pausedStage = null;
+        this.doc.carried = [];
+        this.doc.openIssues = [
+          `${last.problem} (user chose: continue)`,
+          ...stage.findings.map((finding) => `${finding.id}: ${finding.problem}`),
+        ];
+        return this.finish('Open issues remain');
+      }
+      const moved = this.advance('CONTINUE');
+      if (!moved.ok) {
+        return refused(moved.reason);
+      }
+      last.resolution = 'user chose: continue';
+      this.doc.pausedBy = '';
+      this.doc.state = 'running';
+      this.doc.carried = [];
+      this.pausedStage = null;
+      await this.writeLedger();
+      return this.drive(stage);
+    }
+    if (choice === 'revise') {
+      if (this.revisionsLeft() <= 0) {
+        return refused('The spec has been revised twice, which is the limit');
+      }
+      const moved = this.advance('REVISE');
+      if (!moved.ok) {
+        return refused(moved.reason);
+      }
+      last.resolution = 'user chose: revise';
+      this.doc.pausedBy = '';
+      this.doc.resumeOnApprove = true;
+      this.doc.revision += 1;
+      await this.writeLedger();
+      return { kind: 'awaiting-approval' };
+    }
+    const moved = this.advance('STOP_BUILD');
+    if (!moved.ok) {
+      return refused(moved.reason);
+    }
+    last.resolution = 'stopped by the user';
+    this.doc.pausedBy = '';
+    this.doc.openIssues = [last.problem];
+    this.pausedStage = null;
+    return this.finish('Stopped by the user');
+  }
+
+  pause(): { ok: true } | { ok: false; reason: string } {
+    if (!this.busy || (this.current !== 'implementing' && this.current !== 'reviewing')) {
+      return { ok: false, reason: 'No build step is running' };
+    }
+    if (this.pauseRequested) {
+      return { ok: false, reason: 'A pause is already requested' };
+    }
+    this.pauseRequested = true;
+    return { ok: true };
+  }
+
+  pausedBy(): 'you' | 'spec problem' | null {
+    if (this.current !== 'paused' || this.doc.pausedBy === '') {
+      return null;
+    }
+    return this.doc.pausedBy;
+  }
+
+  awaitingRevision(): boolean {
+    return this.current === 'spec-changed' && this.doc.resumeOnApprove;
+  }
+
+  revisionsLeft(): number {
+    return MAX_REVISIONS - (this.doc.revision - 1);
+  }
+
+  isLive(): boolean {
+    return this.current !== 'build-done';
+  }
+
+  isPauseRequested(): boolean {
+    return this.pauseRequested;
+  }
+
+  lastProblem(): string | null {
+    const last = this.doc.specProblems[this.doc.specProblems.length - 1];
+    return last === undefined ? null : last.problem;
   }
 
   approved(): Promise<BuildOutcome> {
@@ -365,6 +484,9 @@ class BuildLoop implements BuildController {
     if (this.busy) {
       return { ok: false, reason: 'a build step is already running' };
     }
+    if (this.awaitingRevision()) {
+      return { ok: true };
+    }
     const moved = this.advance('EDIT_SPEC');
     return moved.ok
       ? { ok: true }
@@ -379,6 +501,7 @@ class BuildLoop implements BuildController {
       return { ok: false, reason: result.reason };
     }
     this.current = result.node;
+    this.onChange?.();
     return { ok: true };
   }
 
@@ -400,6 +523,9 @@ class BuildLoop implements BuildController {
   private async drive(first: Stage): Promise<BuildOutcome> {
     let stage: Stage = first;
     for (;;) {
+      if (this.pauseRequested) {
+        return this.pauseByUser(stage);
+      }
       let step: Step;
       if (stage.kind === 'writer') {
         step = await this.writerStep(stage);
@@ -409,10 +535,30 @@ class BuildLoop implements BuildController {
         step = await this.decideStep(stage);
       }
       if (step.kind !== 'next') {
+        this.pauseRequested = false;
         return step;
       }
       stage = step.stage;
     }
+  }
+
+  /**
+   * A user pause (D59): the next stage is kept, not run. The node moves to paused with PAUSE, and
+   * the ledger names the person as the cause.
+   */
+  private async pauseByUser(stage: Stage): Promise<BuildOutcome> {
+    this.pauseRequested = false;
+    const moved = this.advance('PAUSE');
+    if (!moved.ok) {
+      return this.fail(moved.reason);
+    }
+    this.doc.state = 'paused-for-revision';
+    this.doc.pausedBy = 'you';
+    this.doc.resumeOnApprove = false;
+    this.doc.carried = stage.kind === 'review' ? [] : stage.findings;
+    this.pausedStage = stage;
+    await this.writeLedger();
+    return { kind: 'paused', problem: null };
   }
 
   // -- steps ------------------------------------------------------------------------------------
@@ -477,7 +623,7 @@ class BuildLoop implements BuildController {
               target: null,
             }
           : { ...stage, findings: carried };
-      return this.pause(problems, step, carried, resume, stage.target);
+      return this.pauseOnProblem(problems, step, carried, resume, stage.target);
     }
     const moved = this.advance('IMPLEMENTED');
     if (!moved.ok) {
@@ -526,7 +672,7 @@ class BuildLoop implements BuildController {
       const step = change
         ? `reviewer, change round U${change.u}`
         : `reviewer, round ${this.doc.round}`;
-      return this.pause(
+      return this.pauseOnProblem(
         problems,
         step,
         carried,
@@ -605,7 +751,7 @@ class BuildLoop implements BuildController {
     return { kind: 'failed', reason };
   }
 
-  private async pause(
+  private async pauseOnProblem(
     problems: string[],
     step: string,
     carried: ReviewFinding[],
@@ -624,6 +770,7 @@ class BuildLoop implements BuildController {
     };
     this.doc.specProblems.push(problem);
     this.doc.state = 'paused-for-revision';
+    this.doc.pausedBy = 'spec problem';
     this.doc.resumeOnApprove = false;
     this.doc.carried = carried;
     this.pausedStage = resume;
@@ -717,6 +864,7 @@ class BuildLoop implements BuildController {
     if (!written.ok) {
       throw new Error(written.reason);
     }
+    this.onChange?.();
   }
 }
 
@@ -787,6 +935,7 @@ export async function createBuildController(
     options.feature,
     limit.limit,
     options.models,
+    options.onChange,
   );
   return { ok: true, controller };
 }

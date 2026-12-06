@@ -7,6 +7,7 @@
 // line that the ledger reads as a label.
 
 import type { FindingRow, ImplementationReport, ReviewFinding } from './build-reports';
+import type { PausedBy } from './spec-docs';
 
 /** The turn caps the job runner gives each job; the ledger header states them. */
 export const TURN_CAPS = { writer: 40, reviewer: 20, planner: 16 } as const;
@@ -55,6 +56,8 @@ export interface BuildState {
   round: number;
   limit: number;
   phase: 'implementing' | 'reviewing' | '';
+  /** Who paused the build (D59): '' when it is not paused. Written as `paused by: none` when ''. */
+  pausedBy: PausedBy;
   models: { writer: string; reviewer: string };
   entries: LedgerEntry[];
   specProblems: SpecProblem[];
@@ -157,6 +160,7 @@ export function renderLedger(state: BuildState): string {
     `resume on approve: ${state.resumeOnApprove ? 'yes' : 'no'}`,
     `current round: ${state.round} of ${state.limit}, in revision ${state.revision}`,
     `phase: ${state.phase}`,
+    `paused by: ${state.pausedBy === '' ? 'none' : state.pausedBy}`,
     `Writer: ${line(state.models.writer)}    Reviewer: ${line(state.models.reviewer)}`,
     `Turn caps: writer ${TURN_CAPS.writer}, reviewer ${TURN_CAPS.reviewer}`,
   ];

@@ -24,6 +24,7 @@ import {
   cardHistoryText,
   isSessionId,
   planApprovedPrompt,
+  specRevisePrompt,
   type AskCard,
   type ChatItem,
   type ChatReplyStatus,
@@ -116,6 +117,12 @@ export interface ChatRuns {
    * and is refused with the not-started text.
    */
   approvePlan(project: string, session: string, feature: string): Promise<ChatRunStart>;
+  /**
+   * Revise (D59): starts the planner in the feature's session with specRevisePrompt, after a paused build's Revise and the
+   * human-only edit that unlocks the spec. Refused, with nothing written, in this order: no model, the session has a run,
+   * the project is unreachable or unknown, the session is unknown or not linked to the feature. It writes no line.
+   */
+  revise(project: string, session: string, feature: string, problem: string): Promise<ChatRunStart>;
   /** Stops the session's run. Refuses with notRunning when there is none. */
   stop(project: string, session: string): ChatRunStart;
   /** The session's live state: none, or the run id, the text so far and the steps so far. */
@@ -256,6 +263,12 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
   /** Logs one line for an Approve plan outcome: the code only, never a path, title or text (D58). */
   function logged(code: string, result: ChatRunStart): ChatRunStart {
     logRule.info(`plan approve: ${code}`);
+    return result;
+  }
+
+  /** Logs one line for a Revise outcome (D59): the code only. */
+  function revised(code: string, result: ChatRunStart): ChatRunStart {
+    logRule.info(`spec revise: ${code}`);
     return result;
   }
 
@@ -553,6 +566,23 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
       }
       void execute(run, planApprovedPrompt(feature), history, feature);
       return logged('approved', { ok: true });
+    },
+
+    async revise(project, session, feature, problem) {
+      if (model === null) return revised('noModel', refuse(CHAT_RUN_REASONS.noModel));
+      if (runs.has(session)) return revised('running', refuse(CHAT_RUN_REASONS.running));
+      if (options.environmentOf(project) === null || options.rootOf(project) === null) {
+        return revised('unreachable', refuse(CHAT_REASONS.unreachable));
+      }
+      const view = store.read(project, session);
+      if (!('summary' in view) || view.summary.feature !== feature) {
+        return revised('noSession', refuse(CHAT_REASONS.noSession));
+      }
+      const run = newRun(project, session);
+      runs.set(session, run);
+      const history = historyFrom(view.items).slice(-HISTORY_LIMIT);
+      void execute(run, specRevisePrompt(feature, problem), history, feature);
+      return revised('started', { ok: true });
     },
 
     async startFrom(request, reachable) {

@@ -10,6 +10,7 @@
 import { promises as fs, type Dirent } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
+  BUILD_EVENT_NAMES,
   CHAT_REASONS,
   MAX_MESSAGE_CHARS,
   MAX_SESSION_BYTES,
@@ -967,7 +968,7 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
         try {
           const entry = owned(project, session);
           if (entry === undefined) return fail(CHAT_REASONS.noSession);
-          const names: readonly string[] = ['feature-started', 'spec-locked'];
+          const names: readonly string[] = ['feature-started', 'spec-locked', ...BUILD_EVENT_NAMES];
           if (!names.includes(event.event) || !isFeatureSlug(event.feature)) {
             return fail(CHAT_REASONS.save);
           }

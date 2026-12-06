@@ -67,6 +67,7 @@ function stateOf(overrides: Partial<BuildState> = {}): BuildState {
     round: 2,
     limit: 3,
     phase: 'reviewing',
+    pausedBy: '',
     models: { writer: 'writer-model', reviewer: 'reviewer-model' },
     entries: [
       { kind: 'implementation', revision: 1, mode: 1, report: REPORT },
@@ -89,6 +90,7 @@ function detectLedger(text: string) {
     ledgerState: ledger.state,
     currentRound: ledger.currentRound,
     phase: ledger.phase,
+    pausedBy: ledger.pausedBy,
   };
   return detectFolder(input);
 }
@@ -102,7 +104,11 @@ describe('renderLedger', () => {
       revision: 1,
       resumeOnApprove: false,
       currentRound: 2,
+      limit: 3,
       phase: 'reviewing',
+      pausedBy: '',
+      rounds: [{ revision: 1, round: 1, verdict: 'ISSUES' }],
+      outcome: null,
       problems: [],
     });
   });
@@ -232,6 +238,41 @@ describe('the ledger through detectFolder', () => {
     expect(detectLedger(paused)).toMatchObject({ node: 'paused', round: null });
     const done = renderLedger(stateOf({ state: 'done', phase: '' }));
     expect(detectLedger(done)).toMatchObject({ node: 'build-done', round: null });
+  });
+
+  it('names the kind of pause through the detection (D59)', () => {
+    const byYou = renderLedger(
+      stateOf({ state: 'paused-for-revision', phase: '', pausedBy: 'you' }),
+    );
+    expect(detectLedger(byYou)).toMatchObject({ node: 'paused', pausedBy: 'you' });
+    const byProblem = renderLedger(
+      stateOf({ state: 'paused-for-revision', phase: '', pausedBy: 'spec problem' }),
+    );
+    expect(detectLedger(byProblem)).toMatchObject({ node: 'paused', pausedBy: 'spec problem' });
+    const running = renderLedger(stateOf({ phase: 'implementing' }));
+    expect(detectLedger(running)).toMatchObject({ node: 'implementing', pausedBy: '' });
+  });
+});
+
+describe('the paused by line (D59)', () => {
+  it('writes paused by: none after the phase line when the build is not paused', () => {
+    const lines = renderLedger(stateOf()).split('\n');
+    const at = lines.indexOf('phase: reviewing');
+    expect(lines[at + 1]).toBe('paused by: none');
+  });
+
+  it('writes the kind of pause and parseLedger reads it back', () => {
+    expect(parseLedger(renderLedger(stateOf({ pausedBy: 'you' }))).pausedBy).toBe('you');
+    const problem = parseLedger(renderLedger(stateOf({ pausedBy: 'spec problem' })));
+    expect(problem.pausedBy).toBe('spec problem');
+    expect(problem.problems).toEqual([]);
+  });
+
+  it('writes the limit and the rounds that parseLedger reads back', () => {
+    const ledger = parseLedger(renderLedger(stateOf()));
+    expect(ledger.limit).toBe(3);
+    expect(ledger.rounds).toEqual([{ revision: 1, round: 1, verdict: 'ISSUES' }]);
+    expect(ledger.problems).toEqual([]);
   });
 });
 

@@ -40,6 +40,7 @@ import type {
 } from './ssh-server-form';
 import type { IssueListItem, TrackerResult, TrackerStatus } from './tracker';
 import type { StorySource } from './documents-pane';
+import type { LedgerFile } from './spec-docs';
 import type { PathId } from './workflow';
 
 /** The five documents the pane reads, by file name (D57). */
@@ -65,7 +66,26 @@ export interface FeatureDocs {
   /** The checked and open boxes of tasks.md. */
   tasks: { checked: number; open: number };
   files: Record<FeatureDocName, FeatureDocFile>;
+  /** The build's facts (D59): its ledger, its text, its tasks, and whether a controller is live. */
+  build: FeatureBuild;
 }
+
+/** One feature's build as the documents read gives it (p6-build-start, D59). */
+export interface FeatureBuild {
+  /** The parsed ledger, with its rounds and who paused it. `outcome` is the ledger's, or SUMMARY.md's when it has none. */
+  ledger: LedgerFile & { outcome: LedgerOutcome };
+  /** build-ledger.md's text, capped like the other documents; null when absent. */
+  ledgerText: string | null;
+  /** The checked and open boxes of tasks.md. */
+  tasks: { checked: number; open: number };
+  /** A controller is in memory for the feature. */
+  live: boolean;
+  /** The ledger was running or paused, no controller is live, and the lock reads approved (D59). */
+  interrupted: boolean;
+}
+
+/** The outcome words of a finished build (D37, D59). */
+export type LedgerOutcome = 'Clean' | 'Open issues remain' | 'Stopped by the user' | null;
 
 /** The Story of a session as main read it: its source, title, text and read time; `none` when there is no start or message. */
 export type FeatureStory =
@@ -132,6 +152,10 @@ export const IPC_CHANNELS = {
   trackerSetRepo: 'harness:tracker-set-repo',
   trackerListIssues: 'harness:tracker-list-issues',
   trackerOpenTicket: 'harness:open-ticket',
+  buildStart: 'harness:build-start',
+  buildPause: 'harness:build-pause',
+  buildResume: 'harness:build-resume',
+  buildState: 'harness:build-state',
   featureDocs: 'harness:feature-docs',
   featureDocsWatch: 'harness:feature-docs-watch',
   storySource: 'harness:story-source',
@@ -148,7 +172,25 @@ export const EVENT_CHANNELS = {
   sessionsChanged: 'harness:sessions-changed',
   chatRun: 'harness:chat-run',
   featureDocsChanged: 'harness:feature-docs-changed',
+  buildChanged: 'harness:build-changed',
 } as const;
+
+/** The result of a build call (D59): done, or the fixed reason it was refused. */
+export type BuildResult = { ok: true } | { ok: false; reason: string };
+
+/** A feature's build state for the window (D59). A feature with no controller reads as not live. */
+export interface BuildStateResult {
+  live: boolean;
+  pausedBy: 'you' | 'spec problem' | null;
+  revisionsLeft: number;
+  pauseRequested: boolean;
+}
+
+/** The push that tells the window a feature's build changed (D59). */
+export interface BuildChanged {
+  project: string;
+  feature: string;
+}
 
 /** The operating system the renderer runs on. Anything else is reported as 'win32'. */
 export type HarnessPlatform = 'win32' | 'darwin' | 'linux';
@@ -225,6 +267,26 @@ export interface HarnessBridge {
     remove(request: ServerIdRequest): Promise<RemoveServerResult>;
     /** The key file dialog, at the user's `.ssh` folder. */
     browseKey(request: KeyBrowseRequest): Promise<KeyBrowseResult>;
+  };
+  /**
+   * The build of a feature (p6-build-start, D59). Each call is a user event, not a human-only action: main checks the
+   * sender and the exact request, and refuses with a fixed reason. A refusal changes nothing.
+   */
+  build: {
+    /** Starts the feature's build in the background; returns once it has started. */
+    start(request: { project: string; feature: string }): Promise<BuildResult>;
+    /** Asks the build to pause after its current step. */
+    pause(request: { project: string; feature: string }): Promise<BuildResult>;
+    /** A paused build's choice: continue, revise (then the caller sends the edit) or stop. */
+    resume(request: {
+      project: string;
+      feature: string;
+      choice: 'continue' | 'revise' | 'stop';
+    }): Promise<BuildResult>;
+    /** The build state of the feature, for the bar and the cards. */
+    state(request: { project: string; feature: string }): Promise<BuildStateResult>;
+    /** Calls `cb` with the project and feature when a build changed. Returns a function that removes this listener. */
+    onChanged(cb: (event: BuildChanged) => void): () => void;
   };
   /**
    * The chat sessions (p5-chat-sessions, D51). Main checks the sender and the request of each call; a send is not a
