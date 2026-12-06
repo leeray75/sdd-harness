@@ -2,8 +2,10 @@ import {
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
+  useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -12,10 +14,14 @@ import {
   type DocId,
   type DocTab,
   DOC_TEXTS,
+  PANE_MIN_BODY,
+  type PaneBody,
   STORY_NOTE,
   type StorySource,
+  capInForce,
   changedLinesOf,
   docTabsOf,
+  docsBodyCap,
   specChecksOf,
   stageDocOf,
   taskRowsOf,
@@ -54,8 +60,13 @@ export interface DocumentsPaneProps {
 
 const STORAGE_HEIGHT = 'harness.docsPane.height';
 const STORAGE_COLLAPSED = 'harness.docsPane.collapsed';
-const MIN_HEIGHT = 120;
+const MIN_HEIGHT = PANE_MIN_BODY;
 const DEFAULT_HEIGHT = 210;
+/**
+ * The pane's chrome when it has never been open in this run: the head, the tabs, the preview's head, the separator and
+ * the padding (about 195 px measured). The measured value replaces it as soon as the pane is open once.
+ */
+const CHROME_FALLBACK = 200;
 const KEY_STEP = 16;
 /** Below this window height the pane starts collapsed (Design §11). */
 const COLLAPSE_BELOW = 800;
@@ -112,6 +123,49 @@ function maxHeight(): number {
 /** A height kept inside the range. */
 function clampHeight(value: number): number {
   return Math.min(maxHeight(), Math.max(MIN_HEIGHT, Math.round(value)));
+}
+
+/** A CSS length as a number, 0 when it is not one. */
+function px(value: string): number {
+  const number = Number.parseFloat(value);
+  return Number.isFinite(number) ? number : 0;
+}
+
+/**
+ * The free height of the pane (docsBodyCap, Design §6 "The chat keeps room"): the main column less its padding, the other
+ * regions and their gaps, the pane's chrome, and the chat's own bar and message box. The chat's flexible child (the chat
+ * or the start screen) is the one part not counted. `body` is the rendered preview body, or null when collapsed; the
+ * chrome is then the last measured value. Returns null when the pane is not laid out.
+ */
+function measurePane(
+  pane: HTMLElement,
+  body: HTMLElement | null,
+  chromeLast: number,
+): { free: number; chrome: number } | null {
+  const main = pane.parentElement;
+  if (main === null) return null;
+  const chrome = body === null ? chromeLast : pane.offsetHeight - body.offsetHeight;
+  const mainStyle = window.getComputedStyle(main);
+  const inner = main.clientHeight - px(mainStyle.paddingTop) - px(mainStyle.paddingBottom);
+  const siblings = Array.from(main.children) as HTMLElement[];
+  let others = px(mainStyle.rowGap) * Math.max(0, siblings.length - 1);
+  for (const sibling of siblings) {
+    if (sibling === pane) continue;
+    if (!sibling.classList.contains('workspace__chat')) {
+      others += sibling.offsetHeight;
+      continue;
+    }
+    // The chat region: its bar and message box stay, and its flexible child is left out.
+    const parts = Array.from(sibling.children) as HTMLElement[];
+    const flexible = parts.find(
+      (part) => part.classList.contains('chat') || part.classList.contains('start-view'),
+    );
+    for (const part of parts) {
+      if (part !== flexible) others += part.offsetHeight;
+    }
+    others += px(window.getComputedStyle(sibling).rowGap) * Math.max(0, parts.length - 1);
+  }
+  return { free: inner - others - chrome, chrome };
 }
 
 /** The saved height, or the default. A bad value is ignored. */
@@ -304,6 +358,38 @@ export function DocumentsPane({ selection, sessionsVersion }: DocumentsPaneProps
   const [reading, setReading] = useState(false);
   const [height, setHeight] = useState<number>(readHeight);
   const [collapsed, setCollapsed] = useState<boolean>(readCollapsed);
+  // The user opened the pane in this window (an Expand or a drag). It is not stored: after a reload the automatic cap
+  // decides again (Design §6 "The chat keeps room").
+  const [userOpened, setUserOpened] = useState(false);
+  // The free height, measured after each render and on each window resize; null until the first measure.
+  const [free, setFree] = useState<number | null>(null);
+  const paneRef = useRef<HTMLElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const chromeRef = useRef(CHROME_FALLBACK);
+  const measure = useCallback(() => {
+    const pane = paneRef.current;
+    if (pane === null) return;
+    const measured = measurePane(pane, bodyRef.current, chromeRef.current);
+    if (measured === null) return;
+    chromeRef.current = measured.chrome;
+    setFree((prev) => (prev === measured.free ? prev : measured.free));
+  }, []);
+  // Measured before each paint, so the first frame already has the cap (no polling: resize is the only other trigger).
+  useLayoutEffect(() => {
+    measure();
+  });
+  useEffect(() => {
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [measure]);
+  // The body the pane shows now: the automatic cap until the user opens it, then the user's cap. Only the app's own
+  // choice collapses the pane, and that never changes the saved collapsed state or the saved height.
+  const choice: PaneBody =
+    free === null ? { kind: 'body', height } : docsBodyCap({ free, chosen: height, userOpened });
+  const shownCollapsed = collapsed || choice.kind === 'collapsed';
+  const bodyHeight = choice.kind === 'body' ? choice.height : height;
+  // The highest body the separator may take now (its aria-valuemax).
+  const cap = free === null ? maxHeight() : capInForce({ free, userOpened });
   const dragStart = useRef<{ y: number; height: number } | null>(null);
   const tabRefs = useRef<Partial<Record<DocId, HTMLButtonElement | null>>>({});
   const openRef = useRef<HTMLButtonElement | null>(null);
@@ -521,28 +607,34 @@ export function DocumentsPane({ selection, sessionsVersion }: DocumentsPaneProps
     tabRefs.current[next]?.focus();
   }
 
+  /** Expand is an explicit action: the pane is user-opened from now on. Collapse ends that. Both save the state. */
   function toggleCollapsed(): void {
-    const next = !collapsed;
+    const next = !shownCollapsed;
+    setUserOpened(next ? false : true);
     setCollapsed(next);
     saveItem(STORAGE_COLLAPSED, next ? '1' : '0');
   }
 
-  function setSavedHeight(value: number): void {
-    const next = clampHeight(value);
+  /** Saves the chosen height, kept in range and not above `limit`. A cap never changes what is saved. */
+  function setSavedHeight(value: number, limit: number = maxHeight()): void {
+    const next = Math.min(clampHeight(value), Math.max(MIN_HEIGHT, limit));
     setHeight(next);
     saveItem(STORAGE_HEIGHT, String(next));
   }
 
   function onSeparatorDown(event: PointerEvent<HTMLDivElement>): void {
     if (event.button !== 0) return;
-    dragStart.current = { y: event.clientY, height };
+    // A drag is an explicit action: the pane is user-opened, and its drag stops at the cap in force.
+    setUserOpened(true);
+    // The drag starts from the body the user sees under the pointer, not the saved height (a cap may show less).
+    dragStart.current = { y: event.clientY, height: bodyHeight };
     event.currentTarget.setPointerCapture(event.pointerId);
   }
 
   function onSeparatorMove(event: PointerEvent<HTMLDivElement>): void {
     const start = dragStart.current;
     if (start === null) return;
-    setSavedHeight(start.height + (event.clientY - start.y));
+    setSavedHeight(start.height + (event.clientY - start.y), cap);
   }
 
   function onSeparatorUp(event: PointerEvent<HTMLDivElement>): void {
@@ -589,7 +681,7 @@ export function DocumentsPane({ selection, sessionsVersion }: DocumentsPaneProps
     tab.id === 'tasks' && shownText !== null && tab.enabled ? taskRowsOf(shownText) : null;
 
   return (
-    <section aria-label="Feature documents" className="docs-pane">
+    <section ref={paneRef} aria-label="Feature documents" className="docs-pane">
       <div className="docs-head">
         <h2 className="docs-head__label">Documents</h2>
         <span className="docs-head__note">always here · updates live</span>
@@ -597,11 +689,11 @@ export function DocumentsPane({ selection, sessionsVersion }: DocumentsPaneProps
         <button
           type="button"
           className="docs-button"
-          aria-expanded={!collapsed}
-          aria-controls={collapsed ? undefined : panelId}
+          aria-expanded={!shownCollapsed}
+          aria-controls={shownCollapsed ? undefined : panelId}
           onClick={toggleCollapsed}
         >
-          {collapsed ? 'Expand' : 'Collapse'}
+          {shownCollapsed ? 'Expand' : 'Collapse'}
         </button>
       </div>
 
@@ -628,7 +720,7 @@ export function DocumentsPane({ selection, sessionsVersion }: DocumentsPaneProps
               role="tab"
               className={classes}
               aria-selected={isSelected}
-              aria-controls={collapsed ? undefined : panelId}
+              aria-controls={shownCollapsed ? undefined : panelId}
               aria-disabled={candidate.enabled ? undefined : true}
               disabled={!candidate.enabled}
               tabIndex={isSelected ? 0 : -1}
@@ -644,7 +736,7 @@ export function DocumentsPane({ selection, sessionsVersion }: DocumentsPaneProps
         })}
       </div>
 
-      {collapsed ? null : (
+      {shownCollapsed ? null : (
         <div
           id={panelId}
           role="tabpanel"
@@ -677,8 +769,9 @@ export function DocumentsPane({ selection, sessionsVersion }: DocumentsPaneProps
               </button>
             </div>
             <div
+              ref={bodyRef}
               className="docs-preview__body"
-              style={{ height }}
+              style={{ height: bodyHeight }}
               tabIndex={0}
               aria-label={`${tab.name} preview`}
             >
@@ -717,14 +810,14 @@ export function DocumentsPane({ selection, sessionsVersion }: DocumentsPaneProps
         </div>
       )}
 
-      {collapsed ? null : (
+      {shownCollapsed ? null : (
         <div
           role="separator"
           aria-orientation="horizontal"
           aria-label="Resize documents"
           aria-valuenow={height}
           aria-valuemin={MIN_HEIGHT}
-          aria-valuemax={maxHeight()}
+          aria-valuemax={cap}
           tabIndex={0}
           className="docs-separator"
           onPointerDown={onSeparatorDown}

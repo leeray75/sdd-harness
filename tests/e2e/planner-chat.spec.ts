@@ -159,7 +159,12 @@ test.describe('planner chat with the fake model server', () => {
       await expect(page.locator('.chat-msg--live .chat-msg__card')).toContainText('Word1');
       await expect(message(page)).toBeDisabled();
 
-      const stop = page.getByRole('button', { name: 'Stop', exact: true });
+      // Stop is on the Next bar above the box (p6-next-bar, D58), and the box has none.
+      const nextBar = page.getByRole('region', { name: 'Next', exact: true });
+      const stop = nextBar.getByRole('button', { name: 'Stop', exact: true });
+      await expect(page.locator('.message-box').getByRole('button', { name: 'Stop' })).toHaveCount(
+        0,
+      );
       await stop.click();
       const stopped = page.locator('.chat-msg__meta--stopped', { hasText: 'Stopped' });
       await expect(stopped).toBeVisible({ timeout: 2000 });

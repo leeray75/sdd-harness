@@ -1,0 +1,253 @@
+// The Next bar's derivation (p6-next-bar, D58): the one next action of a feature or of a chat, from the node and the
+// chat's state. Pure: it imports only from src/shared/, with no Node, Electron or DOM API. The renderer shows what
+// it gives (src/renderer/workspace/NextBar.tsx); the buttons that act are wired there and in main.
+//
+// The buttons of rows 4 to 6 (the build, the review and the ship) are not here: those nodes give no buttons yet.
+
+import { CHAT_RUN_REASONS } from './chat-run';
+import { CHAT_REASONS, type ChatParse } from './chat-sessions';
+import { isProjectId } from './human-actions';
+import { isFeatureSlug } from './spec-docs';
+import { READ_ONLY_TEXT } from './workspace-sidebar';
+import type { PathId } from './workflow';
+
+export type NextBarStyle = 'amber' | 'blue' | 'working' | 'green';
+export type NextBarAction = 'stop' | 'approve-plan' | 'approve-spec' | 'ask-for-changes';
+export type NextBarVariant = 'gate' | 'primary' | 'secondary' | 'ghost';
+
+export interface NextBarButton {
+  action: NextBarAction;
+  label: string;
+  variant: NextBarVariant;
+  /** The fixed reason the button is disabled, or null when it is enabled. */
+  disabledReason: string | null;
+}
+
+export interface NextBar {
+  style: NextBarStyle;
+  sentence: string;
+  explanation: string;
+  buttons: NextBarButton[];
+}
+
+export interface NextBarInput {
+  /** The New feature screen, a chat-only session, or a feature. */
+  screen: 'start' | 'chat' | 'feature';
+  /** The feature's node; null unless screen is 'feature'. */
+  node: PathId | null;
+  /** A reply is being written in the open session. */
+  running: boolean;
+  /** The open session has an open question card. */
+  questionOpen: boolean;
+  /** The feature has a chat session. */
+  hasSession: boolean;
+  /** The project is unreachable. */
+  readOnly: boolean;
+  /** No model is connected. */
+  noModel: boolean;
+}
+
+/** The texts of the Next bar. The tests and the e2e tests read them from here. */
+export const NEXT_BAR_TEXTS = {
+  label: 'Next',
+  working: {
+    sentence: 'Claude is working',
+    explanation: "Replies appear in the chat as they're written. Stop ends this reply.",
+  },
+  startScreen: {
+    sentence: 'Pick how to start the feature',
+    explanation: 'Choose a ticket, a spec you already have, or describe it.',
+  },
+  chatOnly: {
+    sentence: 'Tell Claude what to build',
+    explanation: 'Claude asks its questions here, then writes a plan.',
+  },
+  nodes: {
+    idle: {
+      sentence: 'Tell Claude what to build',
+      explanation: 'Claude asks its questions here, then writes a plan.',
+    },
+    planningQuestion: {
+      sentence: "Answer Claude's question",
+      explanation: 'Pick an option in the chat, or type your own answer.',
+    },
+    planning: {
+      sentence: 'Approve the plan so Claude can write the spec',
+      explanation:
+        'Read it in the Plan tab. Claude then writes the spec, the tasks and the ticket draft.',
+    },
+    'plan-approved': {
+      sentence: 'Claude writes the spec next',
+      explanation: 'It appears in the Spec tab, with new lines highlighted.',
+    },
+    'spec-drafted': {
+      sentence: 'Approve the spec so Claude can start coding',
+      explanation: 'Only you can approve. It locks this version; any later edit asks you again.',
+    },
+    'spec-approved': {
+      sentence: 'Start the build',
+      explanation: 'Up to 3 review rounds. You approve the result before anything is committed.',
+    },
+    'spec-changed': {
+      sentence: 'Approve the changed spec',
+      explanation: 'It changed after approval, so the build waits for you.',
+    },
+    implementing: {
+      sentence: 'Building',
+      explanation: "Keep chatting; you'll be notified when it needs you.",
+    },
+    reviewing: {
+      sentence: 'Building',
+      explanation: "Keep chatting; you'll be notified when it needs you.",
+    },
+    paused: {
+      sentence: 'The build is paused on a spec problem',
+      explanation: 'The choices come in the chat.',
+    },
+    'build-done': {
+      sentence: 'Review the result',
+      explanation: 'Nothing is committed until you approve it.',
+    },
+    closed: {
+      sentence: 'Shipped. Start the next feature?',
+      explanation: 'Starts fresh with a short summary of this one.',
+    },
+  },
+  buttons: {
+    stop: 'Stop',
+    approvePlan: 'Approve plan',
+    approveSpec: 'Approve spec',
+    askForChanges: 'Ask for changes',
+  },
+  /** The placeholder the message box shows after Ask for changes, until the next send or a change of selection. */
+  changePlaceholder: 'Say what to change',
+  /** The alert line when an action's call fails without a reason from main. */
+  failed: 'Something went wrong. Try again.',
+  reasons: {
+    readOnly: READ_ONLY_TEXT,
+    noModel: CHAT_RUN_REASONS.noModel,
+    noSession: 'This feature has no chat to continue in',
+  },
+} as const;
+
+/** The reason a non-stop button is disabled, checked in order: read-only, no model, no session (Design §2). */
+function reasonOf(action: Exclude<NextBarAction, 'stop'>, input: NextBarInput): string | null {
+  if (input.readOnly) return NEXT_BAR_TEXTS.reasons.readOnly;
+  if (action === 'approve-spec') return null;
+  if (input.noModel) return NEXT_BAR_TEXTS.reasons.noModel;
+  if (action === 'approve-plan' && !input.hasSession) return NEXT_BAR_TEXTS.reasons.noSession;
+  return null;
+}
+
+/** A button of the bar, with its label and its disabled reason for the input. */
+function actionButton(
+  action: Exclude<NextBarAction, 'stop'>,
+  variant: NextBarVariant,
+  input: NextBarInput,
+): NextBarButton {
+  const labels = {
+    'approve-plan': NEXT_BAR_TEXTS.buttons.approvePlan,
+    'approve-spec': NEXT_BAR_TEXTS.buttons.approveSpec,
+    'ask-for-changes': NEXT_BAR_TEXTS.buttons.askForChanges,
+  } as const;
+  return { action, label: labels[action], variant, disabledReason: reasonOf(action, input) };
+}
+
+/** The Stop button: always enabled (Design §2, rule 1). */
+const STOP_BUTTON: NextBarButton = {
+  action: 'stop',
+  label: NEXT_BAR_TEXTS.buttons.stop,
+  variant: 'secondary',
+  disabledReason: null,
+};
+
+/** The bar of a feature's node, for the states that are not a reply being written. */
+function nodeBar(node: PathId, input: NextBarInput): NextBar {
+  const text = NEXT_BAR_TEXTS.nodes;
+  switch (node) {
+    case 'idle':
+      return { style: 'blue', ...text.idle, buttons: [] };
+    case 'planning':
+      if (input.questionOpen) {
+        return { style: 'blue', ...text.planningQuestion, buttons: [] };
+      }
+      return {
+        style: 'blue',
+        ...text.planning,
+        buttons: [
+          actionButton('approve-plan', 'primary', input),
+          actionButton('ask-for-changes', 'secondary', input),
+        ],
+      };
+    case 'plan-approved':
+      return { style: 'blue', ...text['plan-approved'], buttons: [] };
+    case 'spec-drafted':
+      return {
+        style: 'amber',
+        ...text['spec-drafted'],
+        buttons: [
+          actionButton('approve-spec', 'gate', input),
+          actionButton('ask-for-changes', 'secondary', input),
+        ],
+      };
+    case 'spec-approved':
+      return { style: 'blue', ...text['spec-approved'], buttons: [] };
+    case 'spec-changed':
+      return {
+        style: 'amber',
+        ...text['spec-changed'],
+        buttons: [actionButton('approve-spec', 'gate', input)],
+      };
+    case 'implementing':
+      return { style: 'working', ...text.implementing, buttons: [] };
+    case 'reviewing':
+      return { style: 'working', ...text.reviewing, buttons: [] };
+    case 'paused':
+      return { style: 'amber', ...text.paused, buttons: [] };
+    case 'build-done':
+      return { style: 'amber', ...text['build-done'], buttons: [] };
+    case 'closed':
+      return { style: 'green', ...text.closed, buttons: [] };
+  }
+}
+
+/**
+ * The Next bar of the input (Design §2), applied in order: a reply being written gives the working bar with Stop; the
+ * start screen and a chat-only session give their blue bars; a feature gives its node's bar. A feature with no node
+ * (the input never has one) shows the idle bar.
+ */
+export function nextBarOf(input: NextBarInput): NextBar {
+  if (input.running) {
+    return {
+      style: 'working',
+      sentence: NEXT_BAR_TEXTS.working.sentence,
+      explanation: NEXT_BAR_TEXTS.working.explanation,
+      buttons: [STOP_BUTTON],
+    };
+  }
+  if (input.screen === 'start') {
+    return { style: 'blue', ...NEXT_BAR_TEXTS.startScreen, buttons: [] };
+  }
+  if (input.screen === 'chat') {
+    return { style: 'blue', ...NEXT_BAR_TEXTS.chatOnly, buttons: [] };
+  }
+  return nodeBar(input.node ?? 'idle', input);
+}
+
+/** `{ project, feature }`: the Approve plan request, with exactly those keys (D58). */
+export function parseApprovePlanRequest(
+  value: unknown,
+): ChatParse<{ project: string; feature: string }> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return { ok: false, reason: CHAT_REASONS.request };
+  }
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record).sort();
+  if (keys.length !== 2 || keys[0] !== 'feature' || keys[1] !== 'project') {
+    return { ok: false, reason: CHAT_REASONS.request };
+  }
+  if (!isProjectId(record['project']) || !isFeatureSlug(record['feature'])) {
+    return { ok: false, reason: CHAT_REASONS.request };
+  }
+  return { ok: true, value: { project: record['project'], feature: record['feature'] } };
+}

@@ -22,7 +22,9 @@ import {
   parseEventLine,
   parseHeaderLine,
   parseLinkLine,
+  isReceiptKey,
   parseMessageLine,
+  parseReceiptLine,
   parseStepsValue,
   parseWorkspaceFile,
   parseWorkspaceView,
@@ -34,6 +36,7 @@ import {
   type ChatStep,
   type EventName,
   type HeaderLine,
+  type ReceiptKey,
   type SendRequest,
   type SendResult,
   type SessionSummary,
@@ -113,6 +116,15 @@ export interface SessionStore {
     project: string,
     session: string,
     event: { event: EventName; feature: string },
+  ): Promise<StoreResult>;
+  /**
+   * Appends one receipt line (D58): `approved-plan` or `approved-spec`, for a feature slug. Refuses with `noSession`
+   * for an unknown session, and with `save` for a bad key or feature or a failed write.
+   */
+  receipt(
+    project: string,
+    session: string,
+    receipt: { receipt: ReceiptKey; feature: string },
   ): Promise<StoreResult>;
   /** The saved view. A missing or invalid file reads as an empty view. */
   getView(): WorkspaceView;
@@ -210,6 +222,11 @@ function answerLine(answer: CardAnswer, at: number): string {
 /** The JSON line of an event (D53), with the newline that ends it. */
 function eventLine(event: EventName, feature: string, at: number): string {
   return `${JSON.stringify({ kind: 'event', event, feature, at })}\n`;
+}
+
+/** The JSON line of a receipt (D58), with the newline that ends it. */
+function receiptLine(receipt: ReceiptKey, feature: string, at: number): string {
+  return `${JSON.stringify({ kind: 'receipt', receipt, feature, at })}\n`;
 }
 
 /** The JSON line of a start (D55), with the newline that ends it: the keys of its way, and nothing else. */
@@ -410,6 +427,16 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
           continue;
         }
         items.push({ kind: 'event', ...event.value });
+        continue;
+      }
+      if (kind === 'receipt') {
+        // A receipt (D58) is a fixed key, a slug and a time; anything else is skipped and counted, as the others are.
+        const receipt = valid ? parseReceiptLine(parsed) : null;
+        if (receipt === null || !receipt.ok) {
+          skipped++;
+          continue;
+        }
+        items.push({ kind: 'receipt', ...receipt.value });
         continue;
       }
       const message = valid ? parseMessageLine(parsed) : null;
@@ -954,6 +981,37 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
           });
           if (!saved) {
             logger.error(`chat: an event for session ${entry.id} could not be saved`);
+            return fail(CHAT_REASONS.save);
+          }
+          return { ok: true };
+        } catch {
+          return fail(CHAT_REASONS.save);
+        }
+      }),
+
+    receipt: (project, session, receipt) =>
+      enqueue(SENDS_KEY, async (): Promise<StoreResult> => {
+        try {
+          const entry = owned(project, session);
+          if (entry === undefined) return fail(CHAT_REASONS.noSession);
+          if (!isReceiptKey(receipt.receipt) || !isFeatureSlug(receipt.feature)) {
+            return fail(CHAT_REASONS.save);
+          }
+          const at = now();
+          const line = receiptLine(receipt.receipt, receipt.feature, at);
+          const bytesFull = entry.bytes + Buffer.byteLength(line, 'utf8') > MAX_SESSION_BYTES;
+          if (bytesFull) return fail(CHAT_REASONS.full);
+          const saved = await appendLine(entry, line, () => {
+            entry.items.push({
+              kind: 'receipt',
+              receipt: receipt.receipt,
+              feature: receipt.feature,
+              at,
+            });
+            entry.bytes += Buffer.byteLength(line, 'utf8');
+          });
+          if (!saved) {
+            logger.error(`chat: a receipt for session ${entry.id} could not be saved`);
             return fail(CHAT_REASONS.save);
           }
           return { ok: true };

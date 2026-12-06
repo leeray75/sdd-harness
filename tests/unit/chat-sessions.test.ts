@@ -9,6 +9,9 @@ import {
   parseLinkLine,
   parseMessageLine,
   parseReadRequest,
+  parseReceiptLine,
+  planApprovedPrompt,
+  RECEIPT_TEXTS,
   parseSendRequest,
   parseWorkspaceFile,
   parseWorkspaceView,
@@ -366,5 +369,54 @@ describe('sessionItem', () => {
       isNew: false,
       session: SESSION,
     });
+  });
+});
+
+// The receipt lines (p6-next-bar, D58, Design §3 and AC7): the exact shape, the fixed keys, the texts and tones, and
+// the planner's prompt.
+describe('receipt lines (D58)', () => {
+  const at = 1_700_000_000_000;
+
+  it('accepts a receipt line of each known key with exactly its four keys', () => {
+    expect(
+      parseReceiptLine({ kind: 'receipt', receipt: 'approved-plan', feature: 'p6-next-bar', at }),
+    ).toEqual({ ok: true, value: { receipt: 'approved-plan', feature: 'p6-next-bar', at } });
+    expect(
+      parseReceiptLine({ kind: 'receipt', receipt: 'approved-spec', feature: 'p6-next-bar', at }),
+    ).toEqual({ ok: true, value: { receipt: 'approved-spec', feature: 'p6-next-bar', at } });
+  });
+
+  it.each([
+    ['an unknown key', { kind: 'receipt', receipt: 'approved-build', feature: 'p6-next-bar', at }],
+    ['a missing key', { kind: 'receipt', receipt: 'approved-plan', feature: 'p6-next-bar' }],
+    [
+      'an extra key',
+      { kind: 'receipt', receipt: 'approved-plan', feature: 'p6-next-bar', at, x: 1 },
+    ],
+    ['a bad slug', { kind: 'receipt', receipt: 'approved-plan', feature: 'Bad Slug', at }],
+    [
+      'a negative time',
+      { kind: 'receipt', receipt: 'approved-plan', feature: 'p6-next-bar', at: -1 },
+    ],
+    [
+      'a fractional time',
+      { kind: 'receipt', receipt: 'approved-plan', feature: 'p6-next-bar', at: 1.5 },
+    ],
+    ['another kind', { kind: 'event', receipt: 'approved-plan', feature: 'p6-next-bar', at }],
+    ['an array', ['receipt']],
+    ['null', null],
+  ])('refuses %s with the fixed request text', (_name, value) => {
+    expect(parseReceiptLine(value)).toEqual({ ok: false, reason: CHAT_REASONS.request });
+  });
+
+  it('gives the plan receipt the green text and the spec receipt the amber one', () => {
+    expect(RECEIPT_TEXTS['approved-plan']).toEqual({ text: 'Approved the plan', tone: 'green' });
+    expect(RECEIPT_TEXTS['approved-spec']).toEqual({ text: 'Approved the spec', tone: 'amber' });
+  });
+
+  it('builds the planner prompt with the feature slug', () => {
+    expect(planApprovedPrompt('p6-next-bar')).toBe(
+      'I approved the plan. Following it, write docs/specs/p6-next-bar/SPECS.md, tasks.md and SUBTASK.md (the child-ticket draft), using the sdd templates.',
+    );
   });
 });

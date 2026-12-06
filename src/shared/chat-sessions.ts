@@ -103,6 +103,23 @@ export interface EventLine {
   at: number;
 }
 
+/** The keys of a receipt: the approvals the app saves in a session (D58). */
+export type ReceiptKey = 'approved-plan' | 'approved-spec';
+
+/** A `receipt` line (D58): a fixed receipt of a feature. Its text and tone come from RECEIPT_TEXTS, never the line. */
+export interface ReceiptLine {
+  receipt: ReceiptKey;
+  feature: string;
+  /** Milliseconds since the epoch. */
+  at: number;
+}
+
+/** The text and the tone of each receipt (D58): green for the plan, amber for the spec (the gate). */
+export const RECEIPT_TEXTS: Record<ReceiptKey, { text: string; tone: 'green' | 'amber' }> = {
+  'approved-plan': { text: 'Approved the plan', tone: 'green' },
+  'approved-spec': { text: 'Approved the spec', tone: 'amber' },
+};
+
 /**
  * One line of a session in file order, as the view gives it (D53). A `start` line (D55) is the first item of a
  * session started from the New feature screen, and only the first.
@@ -111,6 +128,7 @@ export type ChatItem =
   | { kind: 'message'; message: ChatMessage }
   | ({ kind: 'answer' } & AnswerLine)
   | ({ kind: 'event' } & EventLine)
+  | ({ kind: 'receipt' } & ReceiptLine)
   | { kind: 'start'; line: StartLine };
 
 export interface SessionSummary {
@@ -599,6 +617,27 @@ export function parseEventLine(value: unknown): ChatParse<EventLine> {
   return { ok: true, value: { event, feature: record['feature'], at: record['at'] } };
 }
 
+/** A `receipt` line (D58): exactly kind, receipt, feature and at; a known key, a slug and a whole time. */
+export function parseReceiptLine(value: unknown): ChatParse<ReceiptLine> {
+  const record = plainRecord(value);
+  if (record === null || !hasExactKeys(record, ['kind', 'receipt', 'feature', 'at'])) {
+    return refuse(CHAT_REASONS.request);
+  }
+  const receipt = record['receipt'];
+  if (record['kind'] !== 'receipt' || !isReceiptKey(receipt)) {
+    return refuse(CHAT_REASONS.request);
+  }
+  if (!isFeatureSlug(record['feature']) || !isTime(record['at'])) {
+    return refuse(CHAT_REASONS.request);
+  }
+  return { ok: true, value: { receipt, feature: record['feature'], at: record['at'] } };
+}
+
+/** True for one of the receipt keys of RECEIPT_TEXTS. */
+export function isReceiptKey(value: unknown): value is ReceiptKey {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(RECEIPT_TEXTS, value);
+}
+
 /** The request of an answer (D53): `{ project, session, card, choice }`, with exactly those keys. */
 export function parseAnswerRequest(
   value: unknown,
@@ -650,6 +689,14 @@ export function cardHistoryText(text: string, card: AskCard): string {
   const question = `Question: ${card.question}`;
   const body = [question, ...lines].join('\n');
   return text === '' ? body : `${text}\n\n${body}`;
+}
+
+/**
+ * The planner's prompt after Approve plan (D58): the fixed text with the feature's slug. The run starts with it, and
+ * the history maps an `approved-plan` receipt to it (D58).
+ */
+export function planApprovedPrompt(feature: string): string {
+  return `I approved the plan. Following it, write docs/specs/${feature}/SPECS.md, tasks.md and SUBTASK.md (the child-ticket draft), using the sdd templates.`;
 }
 
 /** The prompt of a click answer (D53): `Answer to "<question>": <label>`, the label of the option chosen. */

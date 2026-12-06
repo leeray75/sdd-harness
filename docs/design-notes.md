@@ -171,6 +171,8 @@ Monospace is reserved for file paths, branch names, model ids, URLs, hashes, tas
 
 **Built so far (p5-chat-blocks, D53).** The chat blocks are built in `src/renderer/workspace/`: the progress steps above a reply (a check for a done step, a muted cross for a refused one, and a spinner on the current step while the reply is written); the question card, a blue-outlined fieldset with its question, "Question n of m", and one radio per option with its detail line and the Recommended mark; the Picker, a search field over the labels, radio rows and a Confirm button; the receipt, a right-aligned blue pill with a check; and the event line between two rules. Every model-given string is plain text.
 
+**The amber and green receipts are used (p6-next-bar, D58).** Approve spec saves the amber "Approved the spec" receipt, and Approve plan saves the green "Approved the plan" receipt. Both are saved session lines with a fixed key, so they survive a restart, and their text and tone come from `RECEIPT_TEXTS` in `src/shared/chat-sessions.ts`. `ChatView` draws them with `Receipt`, right-aligned with the time, as the blue receipts are.
+
 ### Stage stepper
 
 A row of six numbered dots with labels and a one-line status under each ("waiting on you", "in progress"), joined by short lines that turn green as stages finish. The current dot is blue, or amber when the stage waits on the user. It sits under the feature name; the Build view repeats it, and project cards show a six-segment mini bar.
@@ -183,11 +185,15 @@ A "Documents" label with Collapse, a row of tabs, then a preview. Each tab shows
 
 In v1 the Ticket tab holds the child ticket as a draft ("draft · copy to Jira") with a Copy action; creating it in the tracker comes in v1.1 (PRD D8).
 
-**Built so far (p6-documents-pane, D57).** The pane sits under the stepper and above the chat, with the six tabs, their statuses and texts from `docTabsOf` (`src/shared/documents-pane.ts`), and the stage's tab from `stageDocOf`. The Ticket tab says "draft · copy to GitHub", because the tracker is GitHub (D54). The preview is drawn from `parseMarkdown` (`src/shared/markdown-lite.ts`) as plain elements, so raw HTML, links and images show as text. A change on disk shows within 2 seconds, and the changed lines are highlighted with a "new" label until the document changes again. Open full is a dialog over the main column. The height is remembered, and the pane starts collapsed under 800 px of window height (§11).
+**Built so far (p6-documents-pane, D57).** The pane sits under the stepper and above the chat, with the six tabs, their statuses and texts from `docTabsOf` (`src/shared/documents-pane.ts`), and the stage's tab from `stageDocOf`. The Ticket tab says "draft · copy to GitHub", because the tracker is GitHub (D54). The preview is drawn from `parseMarkdown` (`src/shared/markdown-lite.ts`) as plain elements, so raw HTML, links and images show as text. A change on disk shows within 2 seconds, and the changed lines are highlighted with a "new" label until the document changes again. Open full is a dialog over the main column. The height is remembered. The default is collapsed under 800 px of window height, else 210 px (§11), and the height cap below can collapse it too.
+
+**The height cap (p6-next-bar, revisions 1 and 2; D57 amended).** The chat keeps room beside the pane and the Next bar. The app's own choice (the default, a stored height, or a resize, until the user opens the pane) caps the body at the free height less 160 px; when that is under 120 px the pane shows collapsed, without changing the saved state. An Expand or a drag is the user's choice: the body is at least 120 px, the chat may shrink, and the message box stays inside the window. A drag stops at the free height. At 1280 by 800 and 1440 by 900 the pane starts collapsed, and a stored open state alone does not count as the user's choice after a reload.
 
 ### Next bar
 
 A rounded bar directly above the message box (or at the bottom of Build and wizard pages): icon tile, a small "Next" label, the action as a sentence, an optional one-line explanation, and up to three buttons (primary first). Four styles: amber (human-only decision), blue (normal next step), blue with a spinner (agents working; offers Pause or See every step), green (finished). It never disappears; when there is nothing to do it offers the next feature.
+
+**Built so far (p6-next-bar, D58).** The bar is built in `src/renderer/workspace/NextBar.tsx` (styles in `NextBar.css`, tokens only), derived by `nextBarOf` in `src/shared/next-bar.ts`. It is a labelled region with `aria-live="polite"`, and sits in the message box's 800 px column. The four styles use the design's tokens: amber (the gate button and the lock tile), blue, working (the spinner tile with Stop) and green (the check tile). The texts are the table of `NEXT_BAR_TEXTS`. A disabled button shows its reason as its title and in a visually hidden description, and a refusal shows in an alert line under the bar. Approve plan, Approve spec, Ask for changes and Stop are wired; the build, review and ship buttons wait for rows 4 to 6 (§7).
 
 ### Choice cards and wizards
 
@@ -232,7 +238,7 @@ Labels above fields (12px, `text/muted`). Inputs 38–40px, `bg/app` fill, `bord
 
 **Built so far (p5-chat-sessions, D51).** The chat of `Main.dc.html` is built in the main column's chat region: the date separators, the user bubbles with `You · <time>`, the assistant cards with their avatar, `Claude · <time>` and Copy, the empty and skipped lines, and the message box with its disabled "+" and Send. The list is the centred 800 px column. An unreachable project's history shows, and its message box is disabled with the reason.
 
-**Built so far (p5-planner-chat, D52).** A reply streams into a live card with the `writing` pill beside the `Claude · <time>` header, outside the announced list, and the text fills in as it arrives. When the reply is saved, the card shows its token count as `<n> tokens` (`1 token`, or `1.2k tokens` from 1,000), with Copy. A reply that was stopped shows `Stopped` in place of the count and keeps its partial text; a failed reply shows a red error card with a fixed sentence and no count. While a reply is written, Send in the message box becomes a square Stop button. Without a connected model, the message box is disabled with its reason, and the No providers banner shows above the pages. Stop sits in the message box for now, and it stays there until the phase 6 Next bar and the documents pane arrive.
+**Built so far (p5-planner-chat, D52).** A reply streams into a live card with the `writing` pill beside the `Claude · <time>` header, outside the announced list, and the text fills in as it arrives. When the reply is saved, the card shows its token count as `<n> tokens` (`1 token`, or `1.2k tokens` from 1,000), with Copy. A reply that was stopped shows `Stopped` in place of the count and keeps its partial text; a failed reply shows a red error card with a fixed sentence and no count. While a reply is written, the message box is disabled, and Stop is on the Next bar above it (moved there in p6-next-bar, D58). Without a connected model, the message box is disabled with its reason, and the No providers banner shows above the pages.
 
 **Built so far (p5-new-feature-flow, D55).** Steps 1 and 2 are built. Step 1 is the start screen of Flow0Empty: the heading "What are we building?", the readiness chips, the three cards (Start from a ticket marked Recommended, I already have a spec, and Describe an idea), and Or continue, with the message box below. Step 2 is the ticket picker of Flow1Start, on the start screen and not in a reply: a search field, radio rows with the issue number, title and age, Use this ticket, and the loading, empty and error states. The file and paste path of "I already have a spec" and the focus of the message box for Describe an idea are built as well.
 
@@ -241,7 +247,7 @@ Labels above fields (12px, `text/muted`). Inputs 38–40px, `bg/app` fill, `bord
 ### Kept differences from the planner chat design (p5-planner-chat, AC5 and AC6)
 
 - **No cost figure.** The design's `$` figure under the card is not built: the chat shows the token count only, because no price table or price source is in the app (D52 leaves a price out, and the spec's alternatives record why).
-- **Stop is in the message box,** not in the Next bar, until phase 6 moves the run controls there.
+- **Stop is on the Next bar,** not in the message box. p6-next-bar (D58) moved it there, and Send is disabled while a reply is written.
 - **The No providers banner is above the pages,** in the app shell, not on each screen's own header, so one banner covers every page while no model is connected.
 - **The banner and the error card use the amber and red tokens of §2,** with no new hex value.
 
@@ -306,7 +312,7 @@ The capture at 1440 by 900 was compared with `docs/design/png/Projects.png`, `Pr
 The sidebar was compared with `docs/design/screens/Flow0Empty.dc.html` and `docs/design/png/Flow0Empty.png` at 1440 by 900. The differences that are kept, and why:
 
 - **The switcher's initial tile** uses `accent/selected` (`#22324D`) with `accent/soft-text`, not the design's `#1F3150`. The design's value is not a token, and a new token is not allowed in this subtask.
-- **The header had the feature's name only at p5.** Its chips and stage stepper came in p6-stepper-and-header (D56); the documents pane came in p6-documents-pane (D57); the Next bar still comes in phase 6, and the Models button in phase 8.
+- **The header had the feature's name only at p5.** Its chips and stage stepper came in p6-stepper-and-header (D56); the documents pane came in p6-documents-pane (D57); the Next bar came in p6-next-bar (D58), and the Models button comes in phase 8.
 - **The main column's chat region is filled by `p5-chat-sessions`** (see below). The documents pane above it came in p6-documents-pane (D57).
 - **No Chat-only History items and no Ctrl/Cmd+K action menu.** Both are later work (D50).
 - **The Workspace is not the page the app opens on.** Projects stays first, as the phase plan has it (D50).
@@ -317,7 +323,7 @@ The chat was compared with `docs/design/screens/Main.dc.html` and `docs/design/p
 
 - **No "writing…" pill, cost or Stop, and no streaming.** Nothing in this subtask writes an assistant message; the planner comes in `p5-planner-chat`.
 - **No receipts, event lines, progress steps, question cards or pickers.** Their blocks come in `p5-chat-blocks`, so an assistant card holds plain text only.
-- **No Next bar,** and the header has the feature's or session's name only, with no chips. The Next bar comes in phase 6, and the documents pane came in p6-documents-pane (D57).
+- **No Next bar,** and the header has the feature's or session's name only, with no chips. The Next bar came in p6-next-bar (D58), and the documents pane came in p6-documents-pane (D57).
 - **The "+" is disabled,** with the title and the description "Attachments come later". Attachments are later work.
 - **The message box's placeholder is "Message Claude",** and the composer is a plain textarea that grows to about eight lines.
 - **Copy's labels** are `Copied` for 2 s, and `Couldn't copy` on a failure. The button is the ghost button of the design system, not the design's text button.
@@ -335,7 +341,7 @@ The chat was compared with `docs/design/screens/Main.dc.html` and `docs/design/p
 
 ### Kept differences from the start screen design (p5-new-feature-flow)
 
-- **No Next bar.** It comes in phase 6. The documents pane came in p6-documents-pane (D57), above the chat. The start screen sits in the chat region, and the message box is below it.
+- **No Next bar.** It came in p6-next-bar (D58). The documents pane came in p6-documents-pane (D57), above the chat. The start screen sits in the chat region, and the message box is below it.
 - **Chips for the model, GitHub and the project,** in place of the design's "Workflow rules on" and "N models ready". The texts are "Model ready" or "No model connected", "GitHub connected · owner/name" or "GitHub not connected", and "Project reachable" or the read-only text. The two design chips wait for the Models page (phase 8).
 - **GitHub in place of Jira,** as D54 decided. The copy names GitHub issues, and the picker shows the issue number and title, with no priority.
 - **The picker is on the start screen, not in a reply.** The pick is a start line, and its receipt `Picked #n · title` (blue, right-aligned, with its time) replaces the generated user bubble (D55).
@@ -368,6 +374,15 @@ The pane was compared with the documents section of `docs/design/screens/Main.dc
 - **Every status icon is decorative.** The status text carries the meaning, so a status is never only a colour (WCAG 2.2 AA, AC9).
 - **The facts column's "Checks" line** counts the acceptance criteria of SPECS.md (`**ACn:**` items), and shows a cross for a missing goal or an empty criteria list.
 - **A document read through an unreachable project** keeps the last text read, with the unreachable text above it, and nothing can be edited.
+
+### Kept differences from the Next bar design (p6-next-bar, D58)
+
+The bar was compared with Main (the amber gate on a spec) and Flow1Start (the working bar), at 1440 by 900. The saved captures are `test-results/next-bar/scenario-d-amber-spec.png` and `scenario-c-working.png`, from the e2e run. The differences that are kept, and why:
+
+- **The bar's texts that the design does not draw are this row's own.** Those are the sentences and explanations of the planning, plan-approved, spec-changed, paused, build-done and closed nodes, the start screen and the chat-only session, and the working bar's "Claude is working". They are the table in `src/shared/next-bar.ts`, written from the spec's Design §2; the design shows only the amber and working bars.
+- **The buttons for rows 4 to 6 are not drawn yet.** Start build, Not now, Pause, See every step, Approve and push, Mark as done, Start next feature, Open pull request and Copy ticket, and Ask for changes after the build, come with those rows. Until then, their nodes show their style, sentence and explanation with no button.
+- **The blue style's tile shows a dot,** because no design capture draws a blue tile icon; the working tile is a spinner, as drawn in Flow1Start, and the amber tile is the gate's lock, as drawn in Main. The green tile is a check.
+- **Each button is disabled with its reason,** shown as its title and in a visually hidden description. The design does not draw a disabled Next bar.
 
 ## 8. Rules the app enforces (and the UI must show)
 
@@ -408,4 +423,6 @@ The pane was compared with the documents section of `docs/design/screens/Main.dc
 Settled: dark only in v1; no typed commands, buttons only (PRD D10, D11).
 
 - [x] Documents pane default height on small screens: collapsed under 800 px of window height, else 210 px (p6-documents-pane, D57).
+- [x] Height of the documents pane beside the chat (p6-next-bar, revisions 1 and 2; D57 amended): the app's own choice keeps the chat at 160 px or collapses the pane; the user's Expand or drag opens it with a body of at least 120 px, and the chat may then shrink (§6 "Documents pane").
+- [x] Focus when the Next bar turns amber (p6-next-bar, D58): the bar takes focus once per change to amber, so a spec waiting on the user is not missed. It does not take focus while the message box holds text, and a first render into amber counts as a change.
 - [ ] Notifications outside the app (OS notifications, email) when a project needs the user?

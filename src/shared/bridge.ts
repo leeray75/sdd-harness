@@ -135,7 +135,11 @@ export const IPC_CHANNELS = {
   featureDocs: 'harness:feature-docs',
   featureDocsWatch: 'harness:feature-docs-watch',
   storySource: 'harness:story-source',
+  approvePlan: 'harness:approve-plan',
 } as const;
+
+/** The result of Approve plan (D58): done, or the fixed reason it was refused. */
+export type ApprovePlanResult = { ok: true } | { ok: false; reason: string };
 
 /** Event channel names. Main sends these to the renderer; each one must also be sent from src/main. */
 export const EVENT_CHANNELS = {
@@ -174,6 +178,11 @@ export interface HarnessBridge {
    * right after a user gesture.
    */
   humanAction(request: HumanRequest): Promise<HumanActionResult>;
+  /**
+   * Approve plan (p6-next-bar, D58): sets the feature's PLAN.md to approved and starts the planner for the spec. Not a
+   * human-only action; main checks the sender and the exact request. A refusal names its fixed reason, and nothing changes.
+   */
+  approvePlan(request: { project: string; feature: string }): Promise<ApprovePlanResult>;
   /**
    * The add-project wizard (p4-add-project-wizard, D47). Main checks the sender and the request of each call. Browse and
    * add also need a user gesture. No secret, host key, host name or server address crosses this member.

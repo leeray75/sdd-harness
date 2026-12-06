@@ -24,9 +24,11 @@ import {
   type SidebarItem,
 } from '../../shared/workspace-sidebar';
 import { CHAT_RUN_REASONS, type ChatRunEvent, type RunState } from '../../shared/chat-run';
+import { nextBarOf, NEXT_BAR_TEXTS, type NextBarInput } from '../../shared/next-bar';
 import { ChatView, type LiveReply } from './ChatView';
 import { LockChip, TicketChip } from './HeaderChips';
-import { MessageBox, type SendOutcome } from './MessageBox';
+import { MessageBox, type MessageBoxHandle, type SendOutcome } from './MessageBox';
+import { NextBarView, type NextBarOutcome } from './NextBar';
 import { StageStepper } from './StageStepper';
 import { DocumentsPane, type DocsSelection } from './DocumentsPane';
 import { Sidebar, type Selection } from './Sidebar';
@@ -202,6 +204,12 @@ export function WorkspaceScreen({
   const [busy, setBusy] = useState(false);
   // Counts each Describe an idea press, so the message box takes focus (D55).
   const [ideaFocus, setIdeaFocus] = useState(0);
+  // The message box's focus handle (Ask for changes, D58), and whether its draft holds text (the amber focus rule).
+  const messageBox = useRef<MessageBoxHandle>(null);
+  const [draftHasText, setDraftHasText] = useState(false);
+  // The view key (persistedKey) on which Ask for changes was pressed: the placeholder shows until the next send or a
+  // change of selection, which changes the key (D58).
+  const [changeAsk, setChangeAsk] = useState<string | null>(null);
   const gate = useRef(createLatestGate());
 
   // The saved view (D51): read once at mount, and applied once when the overview has also arrived.
@@ -439,6 +447,7 @@ export function WorkspaceScreen({
     if (activeId === null || target === null) return { ok: false, reason: CHAT_REASONS.request };
     const result = await window.harness.sessions.send({ project: activeId, target, text });
     if (!result.ok) return { ok: false, reason: result.reason };
+    setChangeAsk(null);
     if (selection?.kind === 'new' && sameProject) {
       // The new session is added to the list in the same batch as the selection, so the selection never resolves to
       // nothing while main's list is fetched again (the list is listed again below as well).
@@ -611,6 +620,95 @@ export function WorkspaceScreen({
     docsSelection = { kind: 'new' };
   }
 
+  // The Next bar (p6-next-bar, D58, Design §2): the screen, the node and the chat's state, derived by nextBarOf. A chat
+  // linked to a feature reads as that feature's bar; a chat-only session reads as the chat bar.
+  let barInput: NextBarInput | null = null;
+  if (selection?.kind === 'new') {
+    barInput = {
+      screen: 'start',
+      node: null,
+      running: false,
+      questionOpen: false,
+      hasSession: true,
+      readOnly: unreachable,
+      noModel,
+    };
+  } else if (selection?.kind === 'session' && linkedFeature === null) {
+    barInput = {
+      screen: 'chat',
+      node: null,
+      running: liveReply !== null,
+      questionOpen: chatQuestion,
+      hasSession: true,
+      readOnly: unreachable,
+      noModel,
+    };
+  } else if (selection !== null) {
+    barInput = {
+      screen: 'feature',
+      node: featureNode,
+      running: liveReply !== null,
+      questionOpen: chatQuestion,
+      hasSession: featureName !== null && sessionForFeature(projectSessions, featureName) !== null,
+      readOnly: unreachable,
+      noModel,
+    };
+  }
+  const bar = barInput === null ? null : nextBarOf(barInput);
+
+  /** After an action, the session list and the shown chat are read again, and the overview (the node) too. */
+  function afterAction() {
+    load();
+    setSessionsVersion((n) => n + 1);
+  }
+
+  /** Approve plan (D58): main writes the plan's Status line and starts the planner for the spec. */
+  function approvePlanNow(): Promise<NextBarOutcome> {
+    if (activeId === null || featureName === null) {
+      return Promise.resolve({ ok: false, reason: CHAT_REASONS.request });
+    }
+    return window.harness
+      .approvePlan({ project: activeId, feature: featureName })
+      .then((result) => {
+        afterAction();
+        return result;
+      });
+  }
+
+  /**
+   * Approve spec (D3, D36): the click calls the human-only channel at once, so the click is the user's gesture. A refusal
+   * is returned with main's reason.
+   */
+  function approveSpecNow(): Promise<NextBarOutcome> {
+    if (activeId === null || featureName === null) {
+      return Promise.resolve({ ok: false, reason: CHAT_REASONS.request });
+    }
+    return window.harness
+      .humanAction({ action: 'approve-spec', project: activeId, feature: featureName })
+      .then((result) => {
+        afterAction();
+        return result.ok ? { ok: true } : { ok: false, reason: result.reason };
+      });
+  }
+
+  /** Ask for changes (D58): focuses the message box and asks for the changes in it, until the next send or a change. */
+  function askForChanges() {
+    setChangeAsk(persistedKey);
+    messageBox.current?.focus();
+  }
+
+  const nextBarNode =
+    bar === null ? null : (
+      <NextBarView
+        bar={bar}
+        focusOnAmber={!draftHasText}
+        onStop={stopReply}
+        onApprovePlan={approvePlanNow}
+        onApproveSpec={approveSpecNow}
+        onAskForChanges={askForChanges}
+      />
+    );
+
   const title =
     selection === null
       ? 'Pick a feature or start a new one'
@@ -704,13 +802,15 @@ export function WorkspaceScreen({
                     onStarted={startedWith}
                     onIdea={() => setIdeaFocus((n) => n + 1)}
                   />
+                  {nextBarNode}
                   <MessageBox
+                    ref={messageBox}
                     readOnly={unreachable}
                     noModel={noModel}
                     running={false}
                     onSend={sendMessage}
-                    onStop={stopReply}
                     focusKey={ideaFocus}
+                    onDraftChange={setDraftHasText}
                   />
                 </>
               ) : (
@@ -724,15 +824,20 @@ export function WorkspaceScreen({
                     openCard={shownView?.openCard ?? null}
                     onAnswer={answerCard}
                   />
+                  {nextBarNode}
                   <MessageBox
+                    ref={messageBox}
                     readOnly={unreachable}
                     noModel={noModel}
                     running={liveReply !== null}
                     placeholder={
                       shownView?.openCard ? 'Answer the question, or type your own' : undefined
                     }
+                    placeholderOverride={
+                      changeAsk === persistedKey ? NEXT_BAR_TEXTS.changePlaceholder : undefined
+                    }
                     onSend={sendMessage}
-                    onStop={stopReply}
+                    onDraftChange={setDraftHasText}
                   />
                 </>
               )}

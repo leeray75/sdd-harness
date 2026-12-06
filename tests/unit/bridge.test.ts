@@ -58,6 +58,7 @@ describe('the preload bridge', () => {
     const harness = electron.exposed.get('harness') as Record<string, unknown>;
     expect(Object.keys(harness).sort()).toEqual([
       'addProject',
+      'approvePlan',
       'featureDocs',
       'getVersion',
       'humanAction',
@@ -156,5 +157,19 @@ describe('the preload bridge', () => {
     const request = { action: 'approve-spec' as const, project: 'dev', feature: 'demo' };
     await expect(harness.humanAction(request)).resolves.toEqual({ ok: true });
     expect(electron.invoke).toHaveBeenCalledWith('harness:human-action', request);
+  });
+
+  it('names the approve-plan channel and sends only its project and feature (D58)', async () => {
+    expect(IPC_CHANNELS.approvePlan).toBe('harness:approve-plan');
+    const harness = electron.exposed.get('harness') as HarnessBridge;
+    const request = { project: 'dev', feature: 'p6-next-bar', extra: 'x' } as {
+      project: string;
+      feature: string;
+    };
+    await expect(harness.approvePlan(request)).resolves.toEqual({ ok: true });
+    expect(electron.invoke).toHaveBeenLastCalledWith('harness:approve-plan', {
+      project: 'dev',
+      feature: 'p6-next-bar',
+    });
   });
 });

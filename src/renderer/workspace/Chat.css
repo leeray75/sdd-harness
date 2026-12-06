@@ -276,12 +276,6 @@
   cursor: not-allowed;
 }
 
-/* Send becomes Stop while a reply is written (D52): the same square, in the chip colour, so it reads as a control. */
-.message-box__send--stop {
-  background: var(--bg-chip);
-  color: var(--text-primary);
-}
-
 .message-box__attach:disabled {
   color: var(--text-faint);
 }
