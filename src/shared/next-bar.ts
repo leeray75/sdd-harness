@@ -2,8 +2,10 @@
 // chat's state. Pure: it imports only from src/shared/, with no Node, Electron or DOM API. The renderer shows what
 // it gives (src/renderer/workspace/NextBar.tsx); the buttons that act are wired there and in main.
 //
-// The buttons of rows 4 to 6 (the build, the review and the ship) are not here: those nodes give no buttons yet.
+// The buttons of the build (p6-build-start, D59) are here too: Start build, Not now, See every step, Pause, the paused
+// choices. The buttons of the review and the ship (rows 5 and 6) are not here: those nodes give no buttons yet.
 
+import { MAX_REVISIONS } from './build-run';
 import { CHAT_RUN_REASONS } from './chat-run';
 import { CHAT_REASONS, type ChatParse } from './chat-sessions';
 import { isProjectId } from './human-actions';
@@ -12,7 +14,18 @@ import { READ_ONLY_TEXT } from './workspace-sidebar';
 import type { PathId } from './workflow';
 
 export type NextBarStyle = 'amber' | 'blue' | 'working' | 'green';
-export type NextBarAction = 'stop' | 'approve-plan' | 'approve-spec' | 'ask-for-changes';
+export type NextBarAction =
+  | 'stop'
+  | 'approve-plan'
+  | 'approve-spec'
+  | 'ask-for-changes'
+  | 'start-build'
+  | 'not-now'
+  | 'see-every-step'
+  | 'pause'
+  | 'continue'
+  | 'revise'
+  | 'stop-build';
 export type NextBarVariant = 'gate' | 'primary' | 'secondary' | 'ghost';
 
 export interface NextBarButton {
@@ -30,6 +43,24 @@ export interface NextBar {
   buttons: NextBarButton[];
 }
 
+/** What the build of a feature shows the bar (D59): from the live controller and the ledger on disk. */
+export interface NextBarBuild {
+  /** A controller is in memory for the feature. */
+  live: boolean;
+  /** The ledger says a build was running or paused, and no controller is live (the app closed mid-build). */
+  interrupted: boolean;
+  /** Who paused the build; null when it is not paused by a user pause or a spec problem. */
+  pausedBy: 'you' | 'spec problem' | null;
+  /** A user pause is requested and waits for the current step. */
+  pauseRequested: boolean;
+  /** The revisions the build may still make. */
+  revisionsLeft: number;
+  /** The current review round, null when unknown. */
+  round: number | null;
+  /** The review round limit, null when unknown. */
+  limit: number | null;
+}
+
 export interface NextBarInput {
   /** The New feature screen, a chat-only session, or a feature. */
   screen: 'start' | 'chat' | 'feature';
@@ -45,6 +76,8 @@ export interface NextBarInput {
   readOnly: boolean;
   /** No model is connected. */
   noModel: boolean;
+  /** The feature's build, or null when it has none (D59). */
+  build: NextBarBuild | null;
 }
 
 /** The texts of the Next bar. The tests and the e2e tests read them from here. */
@@ -102,7 +135,7 @@ export const NEXT_BAR_TEXTS = {
     },
     paused: {
       sentence: 'The build is paused on a spec problem',
-      explanation: 'The choices come in the chat.',
+      explanation: 'Choose in the chat: revise the spec, continue, or stop.',
     },
     'build-done': {
       sentence: 'Review the result',
@@ -118,6 +151,14 @@ export const NEXT_BAR_TEXTS = {
     approvePlan: 'Approve plan',
     approveSpec: 'Approve spec',
     askForChanges: 'Ask for changes',
+    startBuild: 'Start build',
+    notNow: 'Not now',
+    seeEverySteps: 'See every step',
+    pause: 'Pause',
+    continue: 'Continue',
+    continueDeviation: 'Continue as a deviation',
+    reviseSpec: 'Revise the spec',
+    stopBuild: 'Stop the build',
   },
   /** The placeholder the message box shows after Ask for changes, until the next send or a change of selection. */
   changePlaceholder: 'Say what to change',
@@ -127,15 +168,48 @@ export const NEXT_BAR_TEXTS = {
     readOnly: READ_ONLY_TEXT,
     noModel: CHAT_RUN_REASONS.noModel,
     noSession: 'This feature has no chat to continue in',
+    /** Pause while the current step finishes (D59). */
+    pausing: 'Pausing after this step',
+    /** Revise with no revisions left (D59). */
+    revisionLimit: 'The spec has been revised twice, which is the limit',
+  },
+  /** The build's bars (D59). The round line is "Building · review round n of m" when both are known. */
+  build: {
+    startExplanation: (limit: number | null) =>
+      `Up to ${limit ?? 3} review rounds. You approve the result before anything is committed.`,
+    interrupted: {
+      sentence: 'The build stopped when the app closed',
+      explanation: 'Start it again; it begins from the first step, on the code as it is.',
+    },
+    building: 'Building',
+    buildingRound: (round: number, limit: number) => `Building · review round ${round} of ${limit}`,
+    buildingExplanation: "Keep chatting; you'll be notified when it needs you.",
+    pausedByYou: {
+      sentence: 'The build is paused',
+      explanation: 'It stopped after the last step. Continue, or stop the build.',
+    },
+    pausedBySpecProblem: {
+      sentence: 'The build is paused on a spec problem',
+      explanation: 'Choose in the chat: revise the spec, continue, or stop.',
+    },
   },
 } as const;
 
-/** The reason a non-stop button is disabled, checked in order: read-only, no model, no session (Design §2). */
+/** The reason a button is disabled, checked in order (Design §2, D59): read-only; no model (Start build and the chat's own actions); then the build's own reasons. */
 function reasonOf(action: Exclude<NextBarAction, 'stop'>, input: NextBarInput): string | null {
   if (input.readOnly) return NEXT_BAR_TEXTS.reasons.readOnly;
   if (action === 'approve-spec') return null;
-  if (input.noModel) return NEXT_BAR_TEXTS.reasons.noModel;
+  if (
+    input.noModel &&
+    (action === 'approve-plan' || action === 'ask-for-changes' || action === 'start-build')
+  ) {
+    return NEXT_BAR_TEXTS.reasons.noModel;
+  }
   if (action === 'approve-plan' && !input.hasSession) return NEXT_BAR_TEXTS.reasons.noSession;
+  if (action === 'pause' && input.build?.pauseRequested) return NEXT_BAR_TEXTS.reasons.pausing;
+  if (action === 'revise' && (input.build?.revisionsLeft ?? MAX_REVISIONS) <= 0) {
+    return NEXT_BAR_TEXTS.reasons.revisionLimit;
+  }
   return null;
 }
 
@@ -144,13 +218,26 @@ function actionButton(
   action: Exclude<NextBarAction, 'stop'>,
   variant: NextBarVariant,
   input: NextBarInput,
+  labelOverride?: string,
 ): NextBarButton {
-  const labels = {
+  const labels: Record<Exclude<NextBarAction, 'stop'>, string> = {
     'approve-plan': NEXT_BAR_TEXTS.buttons.approvePlan,
     'approve-spec': NEXT_BAR_TEXTS.buttons.approveSpec,
     'ask-for-changes': NEXT_BAR_TEXTS.buttons.askForChanges,
-  } as const;
-  return { action, label: labels[action], variant, disabledReason: reasonOf(action, input) };
+    'start-build': NEXT_BAR_TEXTS.buttons.startBuild,
+    'not-now': NEXT_BAR_TEXTS.buttons.notNow,
+    'see-every-step': NEXT_BAR_TEXTS.buttons.seeEverySteps,
+    pause: NEXT_BAR_TEXTS.buttons.pause,
+    continue: NEXT_BAR_TEXTS.buttons.continue,
+    revise: NEXT_BAR_TEXTS.buttons.reviseSpec,
+    'stop-build': NEXT_BAR_TEXTS.buttons.stopBuild,
+  };
+  return {
+    action,
+    label: labelOverride ?? labels[action],
+    variant,
+    disabledReason: reasonOf(action, input),
+  };
 }
 
 /** The Stop button: always enabled (Design §2, rule 1). */
@@ -160,6 +247,71 @@ const STOP_BUTTON: NextBarButton = {
   variant: 'secondary',
   disabledReason: null,
 };
+
+/** The amber bar of a build the app closed on (D59): Start build starts it again from the first step. */
+function interruptedBar(input: NextBarInput): NextBar {
+  return {
+    style: 'amber',
+    ...NEXT_BAR_TEXTS.build.interrupted,
+    buttons: [actionButton('start-build', 'primary', input)],
+  };
+}
+
+/** The working bar of a live build at implementing or reviewing (D59). */
+function buildingBar(input: NextBarInput): NextBar {
+  const build = input.build;
+  if (build?.interrupted) return interruptedBar(input);
+  if (build === null || !build.live) {
+    // A build the bar cannot follow: the plain working text with no buttons, as before.
+    return {
+      style: 'working',
+      sentence: NEXT_BAR_TEXTS.build.building,
+      explanation: NEXT_BAR_TEXTS.build.buildingExplanation,
+      buttons: [],
+    };
+  }
+  const known = build.round !== null && build.round >= 1 && build.limit !== null;
+  const sentence = known
+    ? NEXT_BAR_TEXTS.build.buildingRound(build.round ?? 0, build.limit ?? 0)
+    : NEXT_BAR_TEXTS.build.building;
+  return {
+    style: 'working',
+    sentence,
+    explanation: NEXT_BAR_TEXTS.build.buildingExplanation,
+    buttons: [
+      actionButton('see-every-step', 'secondary', input),
+      actionButton('pause', 'ghost', input),
+    ],
+  };
+}
+
+/** The amber bar of a paused build: by the person (Continue, Stop) or by a spec problem (the three choices). */
+function pausedBar(input: NextBarInput): NextBar {
+  const build = input.build;
+  if (build === null) {
+    return { style: 'amber', ...NEXT_BAR_TEXTS.build.pausedBySpecProblem, buttons: [] };
+  }
+  if (build.interrupted) return interruptedBar(input);
+  if (build.pausedBy === 'you') {
+    return {
+      style: 'amber',
+      ...NEXT_BAR_TEXTS.build.pausedByYou,
+      buttons: [
+        actionButton('continue', 'primary', input),
+        actionButton('stop-build', 'ghost', input),
+      ],
+    };
+  }
+  return {
+    style: 'amber',
+    ...NEXT_BAR_TEXTS.build.pausedBySpecProblem,
+    buttons: [
+      actionButton('revise', 'primary', input),
+      actionButton('continue', 'secondary', input, NEXT_BAR_TEXTS.buttons.continueDeviation),
+      actionButton('stop-build', 'ghost', input),
+    ],
+  };
+}
 
 /** The bar of a feature's node, for the states that are not a reply being written. */
 function nodeBar(node: PathId, input: NextBarInput): NextBar {
@@ -191,7 +343,15 @@ function nodeBar(node: PathId, input: NextBarInput): NextBar {
         ],
       };
     case 'spec-approved':
-      return { style: 'blue', ...text['spec-approved'], buttons: [] };
+      return {
+        style: 'blue',
+        sentence: text['spec-approved'].sentence,
+        explanation: NEXT_BAR_TEXTS.build.startExplanation(input.build?.limit ?? null),
+        buttons: [
+          actionButton('start-build', 'primary', input),
+          actionButton('not-now', 'ghost', input),
+        ],
+      };
     case 'spec-changed':
       return {
         style: 'amber',
@@ -199,11 +359,10 @@ function nodeBar(node: PathId, input: NextBarInput): NextBar {
         buttons: [actionButton('approve-spec', 'gate', input)],
       };
     case 'implementing':
-      return { style: 'working', ...text.implementing, buttons: [] };
     case 'reviewing':
-      return { style: 'working', ...text.reviewing, buttons: [] };
+      return buildingBar(input);
     case 'paused':
-      return { style: 'amber', ...text.paused, buttons: [] };
+      return pausedBar(input);
     case 'build-done':
       return { style: 'amber', ...text['build-done'], buttons: [] };
     case 'closed':

@@ -173,6 +173,8 @@ Monospace is reserved for file paths, branch names, model ids, URLs, hashes, tas
 
 **The amber and green receipts are used (p6-next-bar, D58).** Approve spec saves the amber "Approved the spec" receipt, and Approve plan saves the green "Approved the plan" receipt. Both are saved session lines with a fixed key, so they survive a restart, and their text and tone come from `RECEIPT_TEXTS` in `src/shared/chat-sessions.ts`. `ChatView` draws them with `Receipt`, right-aligned with the time, as the blue receipts are.
 
+**Built so far (p6-build-start, D59).** The build's cards are drawn in the chat from the feature's build state and documents: the "Who does what" card at spec-approved (not saved), the build card under the latest "Started the build" receipt (saved as a receipt, the card drawn live), and the paused choices at a pause (not saved). The build events "The build stopped when the app closed" and "The build could not finish. Its report is in the Report tab." are saved event lines, drawn with the event line.
+
 ### Stage stepper
 
 A row of six numbered dots with labels and a one-line status under each ("waiting on you", "in progress"), joined by short lines that turn green as stages finish. The current dot is blue, or amber when the stage waits on the user. It sits under the feature name; the Build view repeats it, and project cards show a six-segment mini bar.
@@ -198,6 +200,8 @@ A rounded bar directly above the message box (or at the bottom of Build and wiza
 ### Choice cards and wizards
 
 Decisions with consequences (spec problem, round limit) use large radio cards with a title and a two-line explanation, the recommended one outlined in blue, mirrored by the Next bar buttons. Wizards show steps as pills (done green, current blue, future dashed).
+
+**Built so far (p6-build-start, D59).** The paused choices are built in `src/renderer/workspace/BuildChoiceCards.tsx` (styles in `BuildChoiceCards.css`, tokens only): one radio card per choice with its title and a two-line explanation, Revise the spec recommended and outlined in blue at a spec problem (Continue as a deviation and Stop the build beside it), or Continue recommended and Stop the build at a user pause. The spec problem's text comes first, as plain text. One Confirm button does what the matching bar button does, and the bar's buttons stay in step with the cards. Revise is disabled with the limit's text when no revisions are left.
 
 ### Tasks panel
 
@@ -256,6 +260,8 @@ Labels above fields (12px, `text/muted`). Inputs 38–40px, `bg/app` fill, `bord
 - **Running.** A to-do style Tasks panel tops the side panel: a progress bar, done tasks checked and struck through, the current task in a highlighted card with a Now chip and who is working on it, then the tasks still to do. Paused or problem tasks turn amber; tasks a spec change would add appear dashed as "proposed". Below that: review rounds, agent cards with model and tool chips, issues table, files changed (checked against git), and an activity log filtered by All, Files, Tests and Rules. Rule lines are red and name what was blocked and why.
 - **Paused for a spec problem.** Amber banner, the spec text and the conflicting rule side by side, three choice cards, and a suggested spec diff in the side panel. Updating the spec reopens approval; the build resumes from the paused round.
 - **Round limit reached.** All rounds shown, the open issue with measured value and limit, and three choices: Ask for changes (one extra round, counted separately), Approve as it is (issue goes in the report and a follow-up is drafted), Not yet.
+
+**Built so far (p6-build-start, D59): steps 4 and 5.** Step 4 (the spec is approved, and Start build) is built: the Next bar's Start build and Not now, and the "Who does what" card in the chat, with its Change disabled until phase 8. Step 5 (the build runs) is built: the "Started the build" receipt with the build card (the rounds, the tasks' progress and See every step), the working bar with See every step and Pause, the Tasks tab counting up as tasks.md is ticked, and the paused choices. The Build view and the Tasks panel's states (phase 7) and the review (row 5) are not built yet.
 
 ### Models and agents (page 3)
 
@@ -375,6 +381,8 @@ The pane was compared with the documents section of `docs/design/screens/Main.dc
 - **The facts column's "Checks" line** counts the acceptance criteria of SPECS.md (`**ACn:**` items), and shows a cross for a missing goal or an empty criteria list.
 - **A document read through an unreachable project** keeps the last text read, with the unreachable text above it, and nothing can be edited.
 
+**Built so far (p6-build-start, D59).** The bar's build rows are built: at spec-approved Start build and Not now; while a build runs the working bar "Building · review round n of m" with See every step and Pause; at a pause, the amber "The build is paused" with Continue and Stop the build, or "The build is paused on a spec problem" with the three choices; an interrupted build with Start build. The bar and the chat's cards read the same build state. See the kept differences of the build design below.
+
 ### Kept differences from the Next bar design (p6-next-bar, D58)
 
 The bar was compared with Main (the amber gate on a spec) and Flow1Start (the working bar), at 1440 by 900. The saved captures are `test-results/next-bar/scenario-d-amber-spec.png` and `scenario-c-working.png`, from the e2e run. The differences that are kept, and why:
@@ -383,6 +391,17 @@ The bar was compared with Main (the amber gate on a spec) and Flow1Start (the wo
 - **The buttons for rows 4 to 6 are not drawn yet.** Start build, Not now, Pause, See every step, Approve and push, Mark as done, Start next feature, Open pull request and Copy ticket, and Ask for changes after the build, come with those rows. Until then, their nodes show their style, sentence and explanation with no button.
 - **The blue style's tile shows a dot,** because no design capture draws a blue tile icon; the working tile is a spinner, as drawn in Flow1Start, and the amber tile is the gate's lock, as drawn in Main. The green tile is a check.
 - **Each button is disabled with its reason,** shown as its title and in a visually hidden description. The design does not draw a disabled Next bar.
+
+### Kept differences from the build design (p6-build-start, D59)
+
+The build's cards and bar were compared with Flow3Approved (the "Who does what" card at approval) and Flow4Building (the build card and the working bar), at 1440 by 900. The captures are `test-results/build-start/who-does-what.png` and `build-card.png`, from the e2e run. The differences that are kept, and why:
+
+- **The "Who does what" card's subtitle is "from the app's dev model",** not "from your project defaults". The project defaults and the model settings come with phase 8; until then every job uses the dev spike model.
+- **Change is disabled, with its reason shown in the card** ("Choosing models comes with Models and settings"). The design's Change opens the model picker, which is phase 8.
+- **The card has no estimate line,** and each row shows the model name only, not the model's detail line (its server and its cost). The cost and the estimate need the models and settings, and the app has no cost figure until then.
+- **The build card has no time and no cost line** ("6 min 40 s · $0.31" in Flow4Building). The app does not time or price a build yet; the round cards, the tasks' progress and the outcome are the part it shows.
+- **The round cards show "Writing code" or "Reviewing"** for the live round, as the ledger's phase says, and "Round n only if needed" for the later rounds while the build runs. No round card shows a per-step detail, such as "Fixed both issues", because the ledger does not record one.
+- **The choice cards show a plain one-line text per choice** (two lines in the design), and the confirm button is one button for the choice that is selected, not a button per card.
 
 ## 8. Rules the app enforces (and the UI must show)
 

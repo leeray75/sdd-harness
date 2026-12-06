@@ -63,6 +63,7 @@ test('shell boots with the bridge and no Node access in the renderer', async () 
     expect(harnessKeys).toEqual([
       'addProject',
       'approvePlan',
+      'build',
       'featureDocs',
       'getVersion',
       'humanAction',

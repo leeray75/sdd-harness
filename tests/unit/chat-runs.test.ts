@@ -13,7 +13,7 @@ import {
   CLAIM_REASON,
   type ChatRunEvent,
 } from '../../src/shared/chat-run';
-import { CHAT_REASONS, planApprovedPrompt } from '../../src/shared/chat-sessions';
+import { CHAT_REASONS, planApprovedPrompt, specRevisePrompt } from '../../src/shared/chat-sessions';
 import type { Environment } from '../../src/main/env/types';
 import { PLAN_APPROVE_REASONS } from '../../src/main/workflow/plan-approve';
 import { createScriptedProvider, type ScriptedTurn } from '../support/scripted-provider';
@@ -880,5 +880,68 @@ describe('Approve plan (D58)', () => {
     });
     expect(await planText()).toBe('# Plan\nStatus: approved\n\nSteps.\n');
     expect(runs.isRunning(PROJECT, session.session.id)).toBe(false);
+  });
+});
+
+// Revise in the runs (p6-build-start, D59): the planner starts in the linked session with the revise prompt, after the
+// refusals in their order; a refusal starts nothing and saves no line.
+describe('Revise (D59)', () => {
+  const FEATURE = 'p6-build-start';
+  const PROBLEM = 'the limit is\n3 or 4';
+
+  /** A chat linked to a feature of its own: each harness shares the app data, so each link needs its own slug. */
+  async function linkedChat(made: Harness, feature: string): Promise<string> {
+    const session = await newChat(made.store, 'Build the feature.');
+    expect(await made.store.link(PROJECT, session, feature)).toEqual({ ok: true });
+    return session;
+  }
+
+  it('refuses with no model, while a run goes on, for an unknown project, or an unlinked session', async () => {
+    const none = await harness({ planner: [{ text: 'never' }] }, {}, false);
+    const noModelSession = await linkedChat(none, 'p6-build-none');
+    expect(await none.runs.revise(PROJECT, noModelSession, 'p6-build-none', PROBLEM)).toEqual({
+      ok: false,
+      reason: CHAT_RUN_REASONS.noModel,
+    });
+
+    const made = await harness({ planner: [{ text: 'partial ', hold: true }] });
+    const session = await linkedChat(made, 'p6-build-run');
+    made.runs.start(PROJECT, session);
+    await until(() => textOf(made, session) === 'partial ');
+    expect(await made.runs.revise(PROJECT, session, 'p6-build-run', PROBLEM)).toEqual({
+      ok: false,
+      reason: CHAT_RUN_REASONS.running,
+    });
+    made.runs.stop(PROJECT, session);
+    await until(() => !made.runs.isRunning(PROJECT, session));
+
+    const unknown = await harness({ planner: [{ text: 'never' }] }, { environmentOf: () => null });
+    const unknownSession = await linkedChat(unknown, 'p6-build-unknown');
+    expect(await unknown.runs.revise(PROJECT, unknownSession, 'p6-build-unknown', PROBLEM)).toEqual(
+      { ok: false, reason: CHAT_REASONS.unreachable },
+    );
+
+    const plain = await harness({ planner: [{ text: 'never' }] });
+    const unlinked = await newChat(plain.store, 'Unlinked.');
+    expect(await plain.runs.revise(PROJECT, unlinked, FEATURE, PROBLEM)).toEqual({
+      ok: false,
+      reason: CHAT_REASONS.noSession,
+    });
+    expect(plain.provider.requests).toHaveLength(0);
+  });
+
+  it('starts the planner with the revise prompt, and saves no line', async () => {
+    const made = await harness({ planner: [{ text: 'Settle the limit first.' }] });
+    const session = await linkedChat(made, FEATURE);
+    expect(await made.runs.revise(PROJECT, session, FEATURE, PROBLEM)).toEqual({ ok: true });
+    await until(() => !made.runs.isRunning(PROJECT, session));
+    expect(made.provider.requests[0]?.messages.at(-1)).toEqual({
+      role: 'user',
+      text: specRevisePrompt(FEATURE, PROBLEM),
+    });
+    const view = made.store.read(PROJECT, session);
+    if (!('summary' in view)) throw new Error('expected a view');
+    expect(view.items.map((item) => item.kind)).toEqual(['message', 'message']);
+    expect(made.rule).toContain('spec revise: started');
   });
 });

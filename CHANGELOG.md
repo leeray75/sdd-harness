@@ -6,6 +6,13 @@ All notable changes to SDD Harness are recorded here. The format follows [Keep a
 
 ### Added
 
+- **Build from the Workspace** (`p6-build-start`, D59): Start build on the Next bar runs the feature's build in the app, with the dev spike model for both the writer and the reviewer.
+  - The "Who does what" card shows at approval, with the model and a Change button that is disabled until the models settings come (phase 8). Not now focuses the message box.
+  - The chat shows a "Started the build" receipt with a build card: one card per review round up to the limit, the live round outlined with its phase, the tasks' progress, and See every step, which opens `build-ledger.md` in the reader. The Tasks tab counts up as the writer ticks `tasks.md`.
+  - Pause stops the build after its current step, and at a pause the choices (Revise the spec, Continue, Stop the build) answer it in the chat and on the bar. Revise asks the planner to settle the spec problem, and Approve spec resumes the build.
+  - A build cut off by a restart shows "The build stopped when the app closed" with Start build; starting again writes a fresh ledger.
+  - The workflow gets a `PAUSE` event (`implementing` and `reviewing` to `paused`); the ledger writes and reads `paused by:`, the round limit, the rounds and the outcome.
+
 - **Next bar** (`p6-next-bar`, D58): a bar above the message box shows the one next action of the feature or the chat, from the engine's node, in four styles: blue, working (with Stop), amber for a human-only decision, and green when shipped.
   - Approve plan sets the plan's `Status:` line to approved through the project's environment, saves a green "Approved the plan" receipt in the chat, and starts the planner for the spec. Ask for changes focuses the message box.
   - Approve spec goes through the human-only channel from the click, and saves an amber "Approved the spec" receipt beside the "Spec locked" line. A refusal shows its reason under the bar.

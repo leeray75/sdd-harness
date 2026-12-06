@@ -5,6 +5,9 @@ import {
   IPC_CHANNELS,
   toHarnessPlatform,
   type ApprovePlanResult,
+  type BuildChanged,
+  type BuildResult,
+  type BuildStateResult,
   type FeatureDocsChanged,
   type FeatureDocsResult,
   type HarnessBridge,
@@ -107,6 +110,44 @@ const harness: HarnessBridge = {
     // The project's Markdown files for "I already have a spec" (D55). Only the project id is passed.
     specFiles: (projectId: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.specFiles, { project: projectId }) as Promise<SpecFileList>,
+  },
+  // The build of a feature (D59). Each call passes only its own fields; main checks the sender and the exact request.
+  build: {
+    start: (request: { project: string; feature: string }) =>
+      ipcRenderer.invoke(IPC_CHANNELS.buildStart, {
+        project: request.project,
+        feature: request.feature,
+      }) as Promise<BuildResult>,
+    pause: (request: { project: string; feature: string }) =>
+      ipcRenderer.invoke(IPC_CHANNELS.buildPause, {
+        project: request.project,
+        feature: request.feature,
+      }) as Promise<BuildResult>,
+    resume: (request: {
+      project: string;
+      feature: string;
+      choice: 'continue' | 'revise' | 'stop';
+    }) =>
+      ipcRenderer.invoke(IPC_CHANNELS.buildResume, {
+        project: request.project,
+        feature: request.feature,
+        choice: request.choice,
+      }) as Promise<BuildResult>,
+    state: (request: { project: string; feature: string }) =>
+      ipcRenderer.invoke(IPC_CHANNELS.buildState, {
+        project: request.project,
+        feature: request.feature,
+      }) as Promise<BuildStateResult>,
+    onChanged: (cb: (event: BuildChanged) => void) => {
+      // The callback gets only the payload, so the IPC event object never reaches the renderer.
+      const listener = (_event: IpcRendererEvent, payload: BuildChanged) => {
+        cb(payload);
+      };
+      ipcRenderer.on(EVENT_CHANNELS.buildChanged, listener);
+      return () => {
+        ipcRenderer.removeListener(EVENT_CHANNELS.buildChanged, listener);
+      };
+    },
   },
   // The chat sessions (D51). Each call passes only its own fields; main checks the sender and the request.
   sessions: {

@@ -3,6 +3,7 @@ import { Button } from '../components/Button';
 import { SPEC_LOCKED_TEXT, featureStartedText, tokensText } from '../../shared/chat-run';
 import { startReceiptText } from '../../shared/start-flow';
 import {
+  BUILD_EVENT_TEXTS,
   RECEIPT_TEXTS,
   separatorText,
   timeText,
@@ -11,11 +12,18 @@ import {
   type ChatMessage,
   type ChatStep,
 } from '../../shared/chat-sessions';
+import { specProblemOf, type BuildChoice } from '../../shared/build-run';
+import type { FeatureBuild } from '../../shared/bridge';
+import type { PathId } from '../../shared/workflow';
+import { BuildCard } from './BuildCard';
+import { BuildChoiceCards } from './BuildChoiceCards';
 import { EventLine } from './EventLine';
 import { Picker } from './Picker';
 import { ProgressSteps } from './ProgressSteps';
 import { QuestionCard, type CardAnswer } from './QuestionCard';
 import { Receipt } from './Receipt';
+import type { NextBarOutcome } from './NextBar';
+import { WhoDoesWhatCard } from './WhoDoesWhatCard';
 import './Chat.css';
 
 // The chat list of the Workspace (p5-chat-sessions, D51, Design §6; the live card, the token line and the stopped and
@@ -31,9 +39,32 @@ export interface LiveReply {
   steps: ChatStep[];
 }
 
+/**
+ * The build of the chat's linked feature (p6-build-start, D59): the cards drawn in the chat. The Who does what card shows
+ * at spec-approved, the build card under the latest "Started the build" receipt, and the choice cards at a pause.
+ */
+export interface ChatBuildView {
+  feature: string;
+  /** The feature's node: spec-approved, paused, or another node that shows no card. */
+  node: PathId | null;
+  /** The build was cut off by a restart: no card shows its choices. */
+  interrupted: boolean;
+  /** The build's documents read, or null until it has come. */
+  docs: FeatureBuild | null;
+  pausedBy: 'you' | 'spec problem' | null;
+  revisionsLeft: number;
+  modelName: string | null;
+  noModel: boolean;
+  onSeeEverySteps: () => void;
+  /** The paused choice, through the same call as the bar's button for it. */
+  onChoice: (choice: BuildChoice) => Promise<NextBarOutcome>;
+}
+
 export interface ChatViewProps {
   /** The session's messages, answers and events, in file order. Empty for an empty or a new chat. */
   items: readonly ChatItem[];
+  /** The linked feature's build cards, or null for a chat with no feature (D59). */
+  build?: ChatBuildView | null;
   /** Lines of the file that main skipped when it read the session. */
   skipped: number;
   /** True when the project is unreachable: every input of every block is disabled, and the empty line is the shorter one. */
@@ -227,11 +258,16 @@ function LiveCard({ live }: { live: LiveReply }) {
 
 /** The text of an event line (D53): the fixed texts of shared/chat-run.ts. */
 function eventText(item: Extract<ChatItem, { kind: 'event' }>): string {
-  return item.event === 'spec-locked' ? SPEC_LOCKED_TEXT : featureStartedText(item.feature);
+  if (item.event === 'spec-locked') return SPEC_LOCKED_TEXT;
+  if (item.event === 'build-interrupted' || item.event === 'build-failed') {
+    return BUILD_EVENT_TEXTS[item.event];
+  }
+  return featureStartedText(item.feature);
 }
 
 export function ChatView({
   items,
+  build = null,
   skipped,
   readOnly,
   sessionKey,
@@ -264,6 +300,8 @@ export function ChatView({
       if (atBottom.current) el.scrollTop = el.scrollHeight;
     });
     observer.observe(el);
+    // The list's own size grows when a card is drawn after the last line (D59), so the latest line stays in view.
+    if (el.firstElementChild !== null) observer.observe(el.firstElementChild);
     return () => {
       observer.disconnect();
     };
@@ -290,6 +328,11 @@ export function ChatView({
 
   const rows: ReactNode[] = [];
   let previousAt: number | null = null;
+  // The latest "Started the build" receipt of the linked feature carries the build card; earlier ones show none (D59).
+  let latestBuildAt = -1;
+  items.forEach((item, at) => {
+    if (item.kind === 'receipt' && item.receipt === 'started-build') latestBuildAt = at;
+  });
   items.forEach((item, at) => {
     if (item.kind === 'message') {
       const message = item.message;
@@ -336,6 +379,15 @@ export function ChatView({
           <span className="chat-msg__time">· {timeText(item.at)}</span>
         </li>,
       );
+      if (build !== null && item.receipt === 'started-build' && at === latestBuildAt) {
+        if (build.docs !== null && build.feature === item.feature) {
+          rows.push(
+            <li key={`build-${at}`} className="chat__card">
+              <BuildCard build={build.docs} onSeeEverySteps={build.onSeeEverySteps} />
+            </li>,
+          );
+        }
+      }
       return;
     }
     rows.push(
@@ -344,6 +396,30 @@ export function ChatView({
       </li>,
     );
   });
+
+  // The cards of the linked feature after the last line (D59): the Who does what card at spec-approved, and the paused
+  // choices at a pause. Neither is saved; both are drawn from the node and the build.
+  if (build !== null && !build.interrupted) {
+    if (build.node === 'spec-approved') {
+      rows.push(
+        <li key="who-does-what" className="chat__card">
+          <WhoDoesWhatCard modelName={build.modelName} noModel={build.noModel} />
+        </li>,
+      );
+    } else if (build.node === 'paused') {
+      rows.push(
+        <li key="choices" className="chat__card">
+          <BuildChoiceCards
+            pausedBy={build.pausedBy}
+            problem={specProblemOf(build.docs?.ledgerText ?? null)}
+            revisionsLeft={build.revisionsLeft}
+            readOnly={readOnly}
+            onChoice={build.onChoice}
+          />
+        </li>,
+      );
+    }
+  }
 
   return (
     <div className="chat">

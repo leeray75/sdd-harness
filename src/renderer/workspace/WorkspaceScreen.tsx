@@ -24,8 +24,15 @@ import {
   type SidebarItem,
 } from '../../shared/workspace-sidebar';
 import { CHAT_RUN_REASONS, type ChatRunEvent, type RunState } from '../../shared/chat-run';
-import { nextBarOf, NEXT_BAR_TEXTS, type NextBarInput } from '../../shared/next-bar';
-import { ChatView, type LiveReply } from './ChatView';
+import {
+  nextBarOf,
+  NEXT_BAR_TEXTS,
+  type NextBarBuild,
+  type NextBarInput,
+} from '../../shared/next-bar';
+import type { BuildStateResult, FeatureBuild } from '../../shared/bridge';
+import { ChatView, type ChatBuildView, type LiveReply } from './ChatView';
+import { DocReader } from './DocReader';
 import { LockChip, TicketChip } from './HeaderChips';
 import { MessageBox, type MessageBoxHandle, type SendOutcome } from './MessageBox';
 import { NextBarView, type NextBarOutcome } from './NextBar';
@@ -176,11 +183,16 @@ export type WorkspaceCommand =
   | { kind: 'new-feature' }
   | { kind: 'open'; projectId: string; feature: string | null };
 
+/** The reader of the build ledger has no changed lines: the ledger is not diffed (D59). */
+const NO_CHANGED_LINES: ReadonlySet<number> = new Set<number>();
+
 export interface WorkspaceScreenProps {
   /** Switches the page: All projects opens Projects, Models & settings opens Models. */
   onNavigate: (page: Page) => void;
   /** True when no chat model is connected (D52): the message box is disabled with its reason. */
   noModel: boolean;
+  /** The chat model's name, or null when none is connected (the Who does what card shows it, D59). */
+  modelName: string | null;
   /** Opens the Add project wizard on the Projects page. */
   onAddProject: () => void;
   /** Reports the title bar's breadcrumb: the project's name and location, or `Workspace` with no project. */
@@ -195,6 +207,7 @@ export function WorkspaceScreen({
   onLocation,
   command,
   noModel,
+  modelName,
 }: WorkspaceScreenProps) {
   const [overview, setOverview] = useState<ProjectsOverview | null>(null);
   const [view, setView] = useState<ViewState>({ projectId: null, selection: null, newItem: false });
@@ -620,6 +633,71 @@ export function WorkspaceScreen({
     docsSelection = { kind: 'new' };
   }
 
+  // The build (p6-build-start, D59): the feature's documents read (its build facts) and its build state, read on selection
+  // and again when the window is told the build or the feature's folder changed.
+  const [buildRead, setBuildRead] = useState<{
+    key: string;
+    docs: FeatureBuild | null;
+    state: BuildStateResult | null;
+  } | null>(null);
+  const [buildVersion, setBuildVersion] = useState(0);
+  const [ledgerOpen, setLedgerOpen] = useState(false);
+  const buildKey = activeId !== null && featureName !== null ? `${activeId}/${featureName}` : null;
+  useEffect(() => {
+    if (activeId === null || featureName === null) return;
+    const key = `${activeId}/${featureName}`;
+    let current = true;
+    void Promise.all([
+      window.harness.featureDocs.read(activeId, featureName),
+      window.harness.build.state({ project: activeId, feature: featureName }),
+    ]).then(
+      ([read, state]) => {
+        if (current) {
+          setBuildRead({
+            key,
+            docs: read.ok && read.docs !== null ? read.docs.build : null,
+            state,
+          });
+        }
+      },
+      () => {
+        if (current) setBuildRead({ key, docs: null, state: null });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [activeId, featureName, buildVersion]);
+  useEffect(() => {
+    if (activeId === null || featureName === null) return;
+    const again = (project: string, feature: string) => {
+      if (project === activeId && feature === featureName) setBuildVersion((n) => n + 1);
+    };
+    const offBuild = window.harness.build.onChanged((event) => again(event.project, event.feature));
+    const offDocs = window.harness.featureDocs.onChanged((event) =>
+      again(event.projectId, event.feature),
+    );
+    return () => {
+      offBuild();
+      offDocs();
+    };
+  }, [activeId, featureName]);
+  const buildView = buildRead !== null && buildRead.key === buildKey ? buildRead : null;
+  const buildDocs = buildView?.docs ?? null;
+  const buildState = buildView?.state ?? null;
+  const nextBuild: NextBarBuild | null =
+    buildView === null
+      ? null
+      : {
+          live: buildState?.live ?? buildDocs?.live ?? false,
+          interrupted: buildDocs?.interrupted ?? false,
+          pausedBy: buildState?.pausedBy ?? (buildDocs?.ledger.pausedBy || null),
+          pauseRequested: buildState?.pauseRequested ?? false,
+          revisionsLeft: buildState?.revisionsLeft ?? 2,
+          round: buildDocs?.ledger.currentRound ?? null,
+          limit: buildDocs?.ledger.limit ?? null,
+        };
+
   // The Next bar (p6-next-bar, D58, Design §2): the screen, the node and the chat's state, derived by nextBarOf. A chat
   // linked to a feature reads as that feature's bar; a chat-only session reads as the chat bar.
   let barInput: NextBarInput | null = null;
@@ -632,6 +710,7 @@ export function WorkspaceScreen({
       hasSession: true,
       readOnly: unreachable,
       noModel,
+      build: null,
     };
   } else if (selection?.kind === 'session' && linkedFeature === null) {
     barInput = {
@@ -642,6 +721,7 @@ export function WorkspaceScreen({
       hasSession: true,
       readOnly: unreachable,
       noModel,
+      build: null,
     };
   } else if (selection !== null) {
     barInput = {
@@ -652,6 +732,7 @@ export function WorkspaceScreen({
       hasSession: featureName !== null && sessionForFeature(projectSessions, featureName) !== null,
       readOnly: unreachable,
       noModel,
+      build: nextBuild,
     };
   }
   const bar = barInput === null ? null : nextBarOf(barInput);
@@ -697,16 +778,119 @@ export function WorkspaceScreen({
     messageBox.current?.focus();
   }
 
+  /** The build's calls (D59): each one reads the build state and the documents again after it. */
+  function afterBuild() {
+    setBuildVersion((n) => n + 1);
+    afterAction();
+  }
+
+  /** Runs one build call for the selected feature, and reads the build again after it. */
+  function buildCall<T extends { ok: boolean; reason?: string }>(
+    call: (project: string, feature: string) => Promise<T>,
+  ): Promise<NextBarOutcome> {
+    if (activeId === null || featureName === null) {
+      return Promise.resolve({ ok: false, reason: CHAT_REASONS.request });
+    }
+    return call(activeId, featureName).then((result) => {
+      afterBuild();
+      return result.ok
+        ? { ok: true }
+        : { ok: false, reason: result.reason ?? NEXT_BAR_TEXTS.failed };
+    });
+  }
+
+  /** Start build (D59): main starts the build in the background and returns once it has started. */
+  function startBuildNow(): Promise<NextBarOutcome> {
+    return buildCall((project, feature) => window.harness.build.start({ project, feature }));
+  }
+
+  /** Pause (D59): the build pauses after its current step. */
+  function pauseNow(): Promise<NextBarOutcome> {
+    return buildCall((project, feature) => window.harness.build.pause({ project, feature }));
+  }
+
+  /** Continue or Stop the build at a pause (D59). */
+  function resumeNow(choice: 'continue' | 'stop'): Promise<NextBarOutcome> {
+    return buildCall((project, feature) =>
+      window.harness.build.resume({ project, feature, choice }),
+    );
+  }
+
+  /**
+   * Revise the spec (D59): the build's revise, then the human-only edit from the same click (D3). The planner's revise run
+   * starts in main when the edit goes through.
+   */
+  async function reviseNow(): Promise<NextBarOutcome> {
+    if (activeId === null || featureName === null) {
+      return { ok: false, reason: CHAT_REASONS.request };
+    }
+    const resumed = await window.harness.build.resume({
+      project: activeId,
+      feature: featureName,
+      choice: 'revise',
+    });
+    if (!resumed.ok) {
+      afterBuild();
+      return resumed;
+    }
+    const edited = await window.harness.humanAction({
+      action: 'edit-approved-spec',
+      project: activeId,
+      feature: featureName,
+    });
+    afterBuild();
+    return edited.ok ? { ok: true } : { ok: false, reason: edited.reason };
+  }
+
+  // The build's cards in the chat (D59): the feature's node, its build and the choices. Null for a chat with no feature.
+  const chatBuild: ChatBuildView | null =
+    featureName === null || featureNode === null || buildView === null
+      ? null
+      : {
+          feature: featureName,
+          node: featureNode,
+          interrupted: buildDocs?.interrupted ?? false,
+          docs: buildDocs,
+          pausedBy: nextBuild?.pausedBy ?? null,
+          revisionsLeft: nextBuild?.revisionsLeft ?? 2,
+          modelName,
+          noModel,
+          onSeeEverySteps: () => setLedgerOpen(true),
+          onChoice: (choice) => (choice === 'revise' ? reviseNow() : resumeNow(choice)),
+        };
+
+  // The build ledger, in the reader (See every step, D59): titled and pathed as the file is, and read again as it changes.
+  const ledgerReader =
+    ledgerOpen && buildDocs !== null && featureName !== null ? (
+      <DocReader
+        title="Build ledger"
+        path={`docs/specs/${featureName}/build-ledger.md`}
+        text={buildDocs.ledgerText ?? ''}
+        changed={NO_CHANGED_LINES}
+        onClose={() => setLedgerOpen(false)}
+      />
+    ) : null;
+
   const nextBarNode =
     bar === null ? null : (
-      <NextBarView
-        bar={bar}
-        focusOnAmber={!draftHasText}
-        onStop={stopReply}
-        onApprovePlan={approvePlanNow}
-        onApproveSpec={approveSpecNow}
-        onAskForChanges={askForChanges}
-      />
+      <>
+        <NextBarView
+          bar={bar}
+          focusOnAmber={!draftHasText}
+          onStop={stopReply}
+          onApprovePlan={approvePlanNow}
+          onApproveSpec={approveSpecNow}
+          onAskForChanges={askForChanges}
+          onStartBuild={startBuildNow}
+          onNotNow={() => messageBox.current?.focus()}
+          onSeeEverySteps={() => setLedgerOpen(true)}
+          onPause={pauseNow}
+          onContinue={() => resumeNow('continue')}
+          onRevise={reviseNow}
+          onStopBuild={() => resumeNow('stop')}
+        />
+        {ledgerReader}
+      </>
     );
 
   const title =
@@ -817,6 +1001,7 @@ export function WorkspaceScreen({
                 <>
                   <ChatView
                     items={shownView?.items ?? []}
+                    build={chatBuild}
                     skipped={shownView?.skipped ?? 0}
                     readOnly={unreachable}
                     sessionKey={shownSession}

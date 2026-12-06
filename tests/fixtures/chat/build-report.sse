@@ -1,0 +1,8 @@
+data: {"id":"build-report","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{"role":"assistant","content":"## Implementation report\n- Tasks completed: T1   - Tasks not completed: none\n- Changes file: docs/specs/build-demo/changes.md; rows: 1 (created 1, edited 0, deleted 0, moved 0)\n- Checks run: pnpm test -> pass\n- Deviations or concerns: none\n"},"finish_reason":null}]}
+
+data: {"id":"build-report","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: {"id":"build-report","object":"chat.completion.chunk","created":1,"model":"fake","choices":[],"usage":{"prompt_tokens":120,"total_tokens":154,"completion_tokens":34}}
+
+data: [DONE]
+

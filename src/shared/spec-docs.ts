@@ -253,6 +253,16 @@ export interface TasksFile {
   problems: string[];
 }
 
+/** Who paused a build: the person (`you`) or a spec problem; '' when the build is not paused (D59). */
+export type PausedBy = 'you' | 'spec problem' | '';
+
+/** A review round heading of the ledger: `## Revision <r>, round <n> (<verdict>)`. */
+export interface LedgerRoundRef {
+  revision: number;
+  round: number;
+  verdict: 'PASS' | 'ISSUES';
+}
+
 export interface LedgerFile {
   present: boolean;
   /** The `state:` word, '' when absent. */
@@ -263,7 +273,15 @@ export interface LedgerFile {
   resumeOnApprove: boolean;
   /** The `current round:` number, null when absent or not a number. */
   currentRound: number | null;
+  /** The `of <m>` after the current round, the round limit; null when absent or not a number. */
+  limit: number | null;
   phase: Phase;
+  /** The `paused by:` value; '' when absent, `none`, or malformed (a malformed one is a problem). */
+  pausedBy: PausedBy;
+  /** One item per `## Revision <r>, round <n> (<verdict>)` heading, in the ledger's order. */
+  rounds: LedgerRoundRef[];
+  /** The `Outcome:` line, when the ledger has one; null otherwise. */
+  outcome: 'Clean' | 'Open issues remain' | 'Stopped by the user' | null;
   problems: string[];
 }
 
@@ -369,8 +387,10 @@ export function parseTasks(text: string | null): TasksFile {
 
 /**
  * Parses build-ledger.md: `state:`, `revision:`, `resume on approve:` (yes or no), `current round:`
- * and `phase:` (implementing, reviewing or empty). A value that is present but malformed is
- * reported in `problems` and read as absent.
+ * (with its `of <m>` limit), `phase:` (implementing, reviewing or empty), `paused by:` (you, spec
+ * problem or none), the `## Revision <r>, round <n> (<verdict>)` headings and an `Outcome:` line
+ * when there is one. A value that is present but malformed is reported in `problems` and read as
+ * absent.
  */
 export function parseLedger(text: string | null): LedgerFile {
   if (typeof text !== 'string') {
@@ -380,7 +400,11 @@ export function parseLedger(text: string | null): LedgerFile {
       revision: null,
       resumeOnApprove: false,
       currentRound: null,
+      limit: null,
       phase: '',
+      pausedBy: '',
+      rounds: [],
+      outcome: null,
       problems: [],
     };
   }
@@ -408,5 +432,49 @@ export function parseLedger(text: string | null): LedgerFile {
   if (phaseWord === 'implementing' || phaseWord === 'reviewing') phase = phaseWord;
   else if (phaseWord !== '') problems.push('the phase is not implementing or reviewing');
 
-  return { present: true, state, revision, resumeOnApprove, currentRound, phase, problems };
+  // The limit is the number after `of` on the current round line ("2 of 3, in revision 1").
+  let limit: number | null = null;
+  const roundValue = firstValue(body, /^current round:[ \t]*(.*)$/m);
+  const ofValue = roundValue === null ? null : /\bof[ \t]+([^\s,]+)/.exec(roundValue);
+  if (ofValue) {
+    const number = /^\d+$/.test(ofValue[1] ?? '') ? Number(ofValue[1]) : null;
+    if (number === null) problems.push('the round limit is not a number');
+    limit = number;
+  }
+
+  let pausedBy: PausedBy = '';
+  const pausedValue = firstValue(body, /^paused by:[ \t]*(.*?)[ \t]*$/m);
+  if (pausedValue === 'you' || pausedValue === 'spec problem') pausedBy = pausedValue;
+  else if (pausedValue !== null && pausedValue !== '' && pausedValue !== 'none') {
+    problems.push('paused by is not you, spec problem or none');
+  }
+
+  const rounds: LedgerRoundRef[] = [];
+  for (const match of body.matchAll(/^## Revision (\d+), round (\d+) \((PASS|ISSUES)\)[ \t]*$/gm)) {
+    rounds.push({
+      revision: Number(match[1]),
+      round: Number(match[2]),
+      verdict: match[3] === 'PASS' ? 'PASS' : 'ISSUES',
+    });
+  }
+
+  let outcome: LedgerFile['outcome'] = null;
+  const outcomeValue = firstValue(body, /^Outcome:[ \t]*(.*?)[ \t]*$/m);
+  if (outcomeValue === 'Clean' || outcomeValue === 'Open issues remain') outcome = outcomeValue;
+  else if (outcomeValue === 'Stopped by the user') outcome = outcomeValue;
+  else if (outcomeValue !== null) problems.push('the outcome is not one of the three outcomes');
+
+  return {
+    present: true,
+    state,
+    revision,
+    resumeOnApprove,
+    currentRound,
+    limit,
+    phase,
+    pausedBy,
+    rounds,
+    outcome,
+    problems,
+  };
 }

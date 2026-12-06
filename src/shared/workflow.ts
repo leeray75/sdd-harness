@@ -1,6 +1,7 @@
 // The sdd workflow table (D34): the twelve nodes, the twenty-one events and the transitions between
 // them, ported by hand from the sdd plugin's hooks/machine.ts (v0.18.0). The last three events,
-// CONTINUE, STOP_BUILD and END_BUILD, are the app's additions for the build loop (D37). Shared code, so it
+// CONTINUE, STOP_BUILD and END_BUILD, are the app's additions for the build loop (D37), and PAUSE is
+// the app's addition for a user pause (D59). Shared code, so it
 // imports only from src/shared/ and no Node, Electron or DOM API. It holds plain data and pure
 // functions; it has no state-machine dependency and changes nothing at run time.
 //
@@ -40,8 +41,8 @@ export const PATH_IDS: readonly PathId[] = NODE_IDS.filter(
 );
 
 /**
- * The twenty-one event ids: the plugin's eighteen in the plugin's order (the documented flow's
- * order), then CONTINUE, STOP_BUILD and END_BUILD (D37).
+ * The twenty-two event ids: the plugin's eighteen in the plugin's order (the documented flow's
+ * order), then CONTINUE, STOP_BUILD and END_BUILD (D37), then PAUSE (D59).
  */
 export const EVENT_IDS = [
   'START',
@@ -65,6 +66,7 @@ export const EVENT_IDS = [
   'CONTINUE',
   'STOP_BUILD',
   'END_BUILD',
+  'PAUSE',
 ] as const;
 
 export type EventId = (typeof EVENT_IDS)[number];
@@ -74,7 +76,7 @@ export function isNodeId(value: unknown): value is NodeId {
   return typeof value === 'string' && (NODE_IDS as readonly string[]).includes(value);
 }
 
-/** True when `value` is one of the twenty-one event ids. */
+/** True when `value` is one of the twenty-two event ids. */
 export function isEventId(value: unknown): value is EventId {
   return typeof value === 'string' && (EVENT_IDS as readonly string[]).includes(value);
 }
@@ -102,12 +104,14 @@ export const TRANSITIONS: Readonly<Record<NodeId, Readonly<Partial<Record<EventI
     SPEC_PROBLEM: 'paused',
     DATA_START: 'data-agent',
     END_BUILD: 'build-done',
+    PAUSE: 'paused',
   },
   reviewing: {
     REVIEW_ISSUES: 'implementing',
     REVIEW_PASSED: 'build-done',
     SPEC_PROBLEM: 'paused',
     END_BUILD: 'build-done',
+    PAUSE: 'paused',
   },
   paused: {
     REVISE: 'spec-changed',
@@ -241,6 +245,7 @@ export const EVENT_KINDS: Readonly<Record<EventId, EventKind>> = {
   CONTINUE: 'user',
   STOP_BUILD: 'user',
   END_BUILD: 'app',
+  PAUSE: 'user',
 };
 
 /** The human-only events, which are the keys of HUMAN_EVENT_ACTIONS. */

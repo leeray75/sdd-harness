@@ -8,24 +8,24 @@ The table is plain data with pure functions. It imports nothing outside `src/sha
 
 There are twelve nodes (`NODE_IDS`). Eleven are the steps of one feature's path (`PATH_IDS`). The twelfth, `data-agent`, is an overlay: the read-only data agent runs beside planning and implementing and never moves the path.
 
-| Node            | Path | Stage         | Meaning                                                 |
-| --------------- | ---- | ------------- | ------------------------------------------------------- |
-| `idle`          | yes  | Start         | No work yet. The initial node (`INITIAL_NODE`).         |
-| `planning`      | yes  | Plan          | The plan is being written with the user.                |
-| `plan-approved` | yes  | Plan          | The user approved the plan. The spec is next.           |
-| `spec-drafted`  | yes  | Spec          | The spec is drafted and waiting for approval.           |
-| `spec-approved` | yes  | Build         | The spec is approved and locked. The build can start.   |
-| `spec-changed`  | yes  | Spec          | The approved spec was edited, and needs approval again. |
-| `implementing`  | yes  | Build         | The writer is changing the code.                        |
-| `reviewing`     | yes  | Build         | The reviewer is checking the code.                      |
-| `paused`        | yes  | Build, paused | The build stopped for a spec problem. The user decides. |
-| `build-done`    | yes  | Review        | The build and review are done. The user decides.        |
-| `closed`        | yes  | Done          | The feature is closed.                                  |
-| `data-agent`    | no   | none          | The read-only data agent is running (overlay).          |
+| Node            | Path | Stage         | Meaning                                                                               |
+| --------------- | ---- | ------------- | ------------------------------------------------------------------------------------- |
+| `idle`          | yes  | Start         | No work yet. The initial node (`INITIAL_NODE`).                                       |
+| `planning`      | yes  | Plan          | The plan is being written with the user.                                              |
+| `plan-approved` | yes  | Plan          | The user approved the plan. The spec is next.                                         |
+| `spec-drafted`  | yes  | Spec          | The spec is drafted and waiting for approval.                                         |
+| `spec-approved` | yes  | Build         | The spec is approved and locked. The build can start.                                 |
+| `spec-changed`  | yes  | Spec          | The approved spec was edited, and needs approval again.                               |
+| `implementing`  | yes  | Build         | The writer is changing the code.                                                      |
+| `reviewing`     | yes  | Build         | The reviewer is checking the code.                                                    |
+| `paused`        | yes  | Build, paused | The build stopped for a spec problem or for the user's pause (D59). The user decides. |
+| `build-done`    | yes  | Review        | The build and review are done. The user decides.                                      |
+| `closed`        | yes  | Done          | The feature is closed.                                                                |
+| `data-agent`    | no   | none          | The read-only data agent is running (overlay).                                        |
 
 ## Events
 
-There are twenty-one events (`EVENT_IDS`): the plugin's eighteen, in the plugin's order, then `CONTINUE`, `STOP_BUILD` and `END_BUILD`, which the build loop adds (D37).
+There are twenty-two events (`EVENT_IDS`): the plugin's eighteen, in the plugin's order, then `CONTINUE`, `STOP_BUILD` and `END_BUILD`, which the build loop adds (D37), then `PAUSE`, which the Workspace build adds (D59).
 
 | Event             | Kind       | Meaning                                             |
 | ----------------- | ---------- | --------------------------------------------------- |
@@ -49,11 +49,12 @@ There are twenty-one events (`EVENT_IDS`): the plugin's eighteen, in the plugin'
 | `DATA_STOP_BUILD` | app        | The data agent stops, back to implementing.         |
 | `CONTINUE`        | user       | Continue the paused build from its step (D37).      |
 | `STOP_BUILD`      | user       | Stop the paused build; the build ends (D37).        |
+| `PAUSE`           | user       | Pause the build after its current step (D59).       |
 | `END_BUILD`       | app        | The build ends without a verdict (D37).             |
 
 ## Transitions
 
-There are 26 legal transitions. Five of them were added by D37: `CONTINUE`, `STOP_BUILD` and `END_BUILD` from `paused`, and `END_BUILD` from `implementing` and `reviewing`. Any other (node, event) pair is illegal. The table holds them as `TRANSITIONS`: for each node, the events it accepts and the node each one leads to.
+There are 28 legal transitions. Five of them were added by D37: `CONTINUE`, `STOP_BUILD` and `END_BUILD` from `paused`, and `END_BUILD` from `implementing` and `reviewing`. Two more were added by D59: `PAUSE` from `implementing` and from `reviewing`, to `paused`. Any other (node, event) pair is illegal. The table holds them as `TRANSITIONS`: for each node, the events it accepts and the node each one leads to.
 
 | From            | Event             | To              |
 | --------------- | ----------------- | --------------- |
@@ -68,9 +69,11 @@ There are 26 legal transitions. Five of them were added by D37: `CONTINUE`, `STO
 | `implementing`  | `IMPLEMENTED`     | `reviewing`     |
 | `implementing`  | `SPEC_PROBLEM`    | `paused`        |
 | `implementing`  | `DATA_START`      | `data-agent`    |
+| `implementing`  | `PAUSE`           | `paused`        |
 | `reviewing`     | `REVIEW_ISSUES`   | `implementing`  |
 | `reviewing`     | `REVIEW_PASSED`   | `build-done`    |
 | `reviewing`     | `SPEC_PROBLEM`    | `paused`        |
+| `reviewing`     | `PAUSE`           | `paused`        |
 | `paused`        | `REVISE`          | `spec-changed`  |
 | `paused`        | `REAPPROVE`       | `implementing`  |
 | `build-done`    | `CLOSE`           | `closed`        |
@@ -117,7 +120,7 @@ The six stage labels never equal or contain an internal node or event id, and a 
 Every event has one kind (`EVENT_KINDS`):
 
 - **human-only:** only a person may trigger it, through a D33 human action in the app's window: `APPROVE_SPEC`, `REAPPROVE`, `CLOSE`.
-- **user:** a person's choice in the UI: `START`, `APPROVE_PLAN`, `START_BUILD`, `REVISE`, `REQUEST_CHANGES`, `START_NEXT`, `CONTINUE`, `STOP_BUILD`.
+- **user:** a person's choice in the UI: `START`, `APPROVE_PLAN`, `START_BUILD`, `REVISE`, `REQUEST_CHANGES`, `START_NEXT`, `CONTINUE`, `STOP_BUILD`, `PAUSE` (D59).
 - **app:** the app's own work or an agent's report: the other ten events.
 
 No human-only event is classified as app.
@@ -132,7 +135,7 @@ No human-only event is classified as app.
 | `REAPPROVE`    | `approve-spec` |
 | `CLOSE`        | `mark-done`    |
 
-Two D33 actions have no event here. `approve-result` does not change the table: the feature stays in `build-done`, and the shipping subtask (`p3-ship`) handles it. `edit-approved-spec` and `change-rules` raise no event themselves: a saved spec change is seen as `EDIT_SPEC`.
+Two D33 actions have no event here. `approve-result` does not change the table: the feature stays in `build-done`, and the shipping subtask (`p3-ship`) handles it. `edit-approved-spec` and `change-rules` raise no event themselves: a saved spec change is seen as `EDIT_SPEC`. At spec-changed, while a revision is awaited, `edit-approved-spec` is also accepted (D59): `requestEdit` returns ok without an event, because the node is already spec-changed. Revise sends it from the same click as the build's REVISE.
 
 ## Document layer
 
@@ -259,6 +262,16 @@ When the spec is approved again (`approved()`, called by main after `approve-spe
 
 **Refusals.** Every call is checked against the node first. An illegal call, or one made while a step runs, is refused with a fixed reason and changes nothing. `requestEdit()` is the EDIT_SPEC hook for `edit-approved-spec` (`src/main/human/spec-handlers.ts`): it moves spec-approved to spec-changed, and it refuses once the build has started.
 
+**The Workspace build (D59, `p6-build-start`).** The app runs the controller from the Workspace, in the main process, through `createAppJobRunner` with the chat model for both jobs (`src/main/workflow/build-calls.ts`). The calls are user events, each with its own check of the sender and the exact request (`src/shared/build-run.ts`):
+
+- `harness:build-start` `{ project, feature }` refuses in order: an unknown project, an unreachable one (the read-only text), no model, a live build for the feature, and a spec that is not approved (the controller's own reason). On success it saves the `build-interrupted` line first when the ledger was running or paused with the lock approved, creates the controller, keeps it in the map, saves the `started-build` receipt, and runs `start()` in the background.
+- `harness:build-pause` `{ project, feature }` calls `pause()`. The controller takes the pause after the current job step: `drive()` checks the flag before each next stage, raises `PAUSE`, keeps the stage, and writes `paused by: you`. A pause requested while no step runs is refused.
+- `harness:build-resume` `{ project, feature, choice }`. Continue raises `CONTINUE` (and `IMPLEMENTED` first when the kept stage is a review) and runs the kept stage again. Stop raises `STOP_BUILD` and ends the build as Stopped by the user, with no open issue for a user pause. Revise is refused at a user pause ("There is no spec problem to revise"); at a spec problem it moves to spec-changed and returns before any planner run.
+- Revise, in the renderer, sends the human-only `edit-approved-spec` from the same click. Main then starts the planner's revise run in the linked session (`ChatRuns.revise`, the prompt `specRevisePrompt`) when the controller awaits its revision. The approval after the revision resumes the build in Mode 3 through `approved()`, which the `approve-spec` wrapper calls in the background.
+- `harness:build-state` `{ project, feature }` returns `live`, `pausedBy`, `revisionsLeft` and `pauseRequested`. A feature with no controller reads as not live, with two revisions left.
+
+A build is live only while its controller is in memory. The revision cap is `MAX_REVISIONS`, two. A ledger left `running` or `paused-for-revision` with no live controller and the lock at `approved` is interrupted: the Next bar says so, and Start build begins again from Mode 1 and writes a fresh ledger. A background failure is logged in one line and saved as the `build-failed` event line. The documents read carries the build's facts (`FeatureBuild`: the parsed ledger with its rounds, limit and `pausedBy`, the ledger text for See every step, the tasks, `live` and `interrupted`), and the window reads them again on each `harness:build-changed` push.
+
 ## Ship and close
 
 The ship step commits the approved work and closes the feature (D38). The git module is `src/main/git/git.ts`, the two steps are `src/main/workflow/ship.ts`, and the two handlers are `src/main/human/ship-handlers.ts`. Nothing outside `src/main/git/` runs git, and no agent has a git tool.
@@ -300,7 +313,7 @@ The headless walk (`p3-headless-e2e`, D39) runs one feature through every part o
 - the build controller (D37), with the app's job runner from `createAppJobRunner` (`src/main/workflow/app-runner.ts`), the scripted provider in `tests/support/scripted-provider.ts`, and the real gate and tools in the temp root;
 - the lock, read from the registry's watcher for each call through the live supplier (D36).
 
-The walk checks the node after each step (`scanSpecFoldersWithLock` for the folder, `controller.node()` while a controller exists). The steps are: the planning files (planning, plan-approved, spec-drafted); approve-spec (spec-approved), and a refused call with no gesture; the build, with a denied write to the approved SPECS.md, an ISSUES round and its fix, and a spec-problem pause (paused); resume with revise, where edit-approved-spec is refused at spec-changed, SPECS.md is edited directly, approve-spec re-approves it and `approved()` resumes in Mode 3 (build-done); one change round (build-done); approve-result (one commit, pushed); and mark-done (the close commit, pushed, closed).
+The walk checks the node after each step (`scanSpecFoldersWithLock` for the folder, `controller.node()` while a controller exists). The steps are: the planning files (planning, plan-approved, spec-drafted); approve-spec (spec-approved), and a refused call with no gesture; the build, with a denied write to the approved SPECS.md, an ISSUES round and its fix, and a spec-problem pause (paused); resume with revise, where edit-approved-spec is accepted at spec-changed (D59), the lock reads changed, SPECS.md is edited directly, approve-spec re-approves it and `approved()` resumes in Mode 3 (build-done); one change round (build-done); approve-result (one commit, pushed); and mark-done (the close commit, pushed, closed).
 
 Before approve-result, the git state (HEAD, the commit count and the remote's branch refs) must not change. After approve-result there is one new commit on the remote with the commit-format message and only allowed paths. After mark-done there is one more. The gate's decisions reach the recording logger as `rule allowed` and `rule blocked` lines, and no line holds file content.
 
@@ -308,7 +321,7 @@ Before approve-result, the git state (HEAD, the commit count and the remote's br
 
 **Where the job runner runs (D39).** Build jobs run in the main process, through `createInProcessJobRunner`, for v1. The agent utility process keeps the spike loop. The app builds its runners only through `createAppJobRunner`, so every rule event is logged. No IPC message is added.
 
-**What the walk shows about revisions.** `edit-approved-spec` is accepted only while the spec is approved and no build has started, because `EDIT_SPEC` is legal only from spec-approved (`src/shared/workflow.ts`). After a pause, the walk asserts that the channel refuses the edit at spec-changed. It then edits SPECS.md directly, and the lock reads the file as changed by its hash (D36). `approve-spec` re-approves it, and `approved()` resumes the build in Mode 3. Until that approval, the controller reads `spec-changed` once the revise is chosen, while the folder still reads `paused`, because the ledger keeps its pause until the build resumes.
+**What the walk shows about revisions.** `edit-approved-spec` is accepted while the spec is approved and no build has started (`EDIT_SPEC` is legal only from spec-approved, `src/shared/workflow.ts`), and, since D59, also while a paused build awaits its revision (`requestEdit` is ok there). After a spec-problem pause and resume with revise, the walk asserts that the channel accepts the edit and that the lock reads the file as changed. It then edits SPECS.md directly, and the lock reads the file as changed by its hash (D36). `approve-spec` re-approves it, and `approved()` resumes the build in Mode 3. Until that approval, the controller reads `spec-changed` once the revise is chosen, while the folder still reads `paused`, because the ledger keeps its pause until the build resumes.
 
 ## Projects
 
@@ -424,6 +437,7 @@ The Next bar (D58, `p6-next-bar`) is one derivation, two calls and two receipts.
 - **Receipts.** A `receipt` line is `{ kind, receipt, feature, at }`, with `receipt` one of `approved-plan` and `approved-spec` (`ReceiptKey`). `parseReceiptLine` takes exactly those keys, and a bad line is skipped and counted as the others are. `RECEIPT_TEXTS` gives the text and tone (green for the plan, amber for the spec). The store's `receipt` appends one with the queue and the refusals of `event`. The planner's history maps `approved-plan` to the plan prompt and skips `approved-spec`.
 - **Approve spec.** The `approve-spec` registration in `src/main/index.ts` is unchanged in its handler. It is wrapped so that a successful result saves the `approved-spec` receipt in the feature's session. An approval made outside the app (the plugin's CLI) gets the spec-locked event line and no receipt.
 - **The window.** `NextBarView` (`src/renderer/workspace/NextBar.tsx`, styles in `NextBar.css`) draws the bar. `WorkspaceScreen` derives its input from the screen, the node and the chat's state. Approve spec is called from the click, so the click is the gesture the channel checks (D3).
+- **The build rows (D59, `p6-build-start`).** The input has a `build` (`NextBarBuild`: live, interrupted, who paused, whether a pause is requested, the revisions left, the round and the limit, or null). At spec-approved the bar offers Start build and Not now, with the limit in its text. An interrupted build (implementing, reviewing or paused) is the amber "The build stopped when the app closed" with Start build. A live build is the working bar "Building · review round n of m" (or "Building" while the round is unknown), with See every step and Pause. A pause by the person is the amber "The build is paused" with Continue and Stop the build; a spec problem is "The build is paused on a spec problem" with Revise the spec, Continue as a deviation and Stop the build. Pause is disabled with "Pausing after this step" while a pause waits; Revise is disabled with the revision limit's text when none are left. Read-only comes first for every button.
 
 ## Where the code is
 

@@ -65,7 +65,8 @@ import { createElectronSecretStore } from './secrets/electron';
 import { readSecretFromPipe } from './secrets/pipe';
 import { applyNavigationGuards, isTrustedSender } from './security';
 import { specStateOf } from './policy/context';
-import type { BuildController } from './workflow/build-loop';
+import { createBuildCalls, type BuildCalls } from './workflow/build-calls';
+import { readFeatureDocs } from './workflow/feature-docs';
 import { approvalOf, scanSpecFoldersWithLock } from './workflow/spec-lock';
 import { createSpecLockWatcher, type SpecLockWatcher } from './workflow/spec-watch';
 import { createFeatureDocsCalls, type FeatureDocsCalls } from './workflow/feature-docs-calls';
@@ -176,6 +177,8 @@ interface ChatCalls {
   runs: ChatRuns;
   /** True when a chat model was resolved at start (D52). */
   modelConfigured: boolean;
+  /** The resolved model's name, or null when there is none (the Who does what card shows it, D59). */
+  modelName: string | null;
   /** The project's environment and root for the file list and the start (D55); null when unknown or unreachable. */
   environmentOf: (projectId: string) => Environment | null;
   rootOf: (projectId: string) => string | null;
@@ -478,6 +481,25 @@ function registerIpcHandlers(): void {
     );
   });
 
+  // The Workspace build (p6-build-start, D59). Each call is a user event: it checks the sender and the exact request
+  // itself, and a refusal is a fixed text. None is a human-only action (D3), so none takes a gesture.
+  const buildSender = (event: IpcMainInvokeEvent) => ({
+    senderId: event.sender.id,
+    frameUrl: event.senderFrame?.url,
+  });
+  ipcMain.handle(IPC_CHANNELS.buildStart, (event: IpcMainInvokeEvent, raw: unknown) =>
+    buildCallsOrThrow().start(buildSender(event), raw),
+  );
+  ipcMain.handle(IPC_CHANNELS.buildPause, (event: IpcMainInvokeEvent, raw: unknown) =>
+    buildCallsOrThrow().pause(buildSender(event), raw),
+  );
+  ipcMain.handle(IPC_CHANNELS.buildResume, (event: IpcMainInvokeEvent, raw: unknown) =>
+    buildCallsOrThrow().resume(buildSender(event), raw),
+  );
+  ipcMain.handle(IPC_CHANNELS.buildState, (event: IpcMainInvokeEvent, raw: unknown) =>
+    buildCallsOrThrow().state(buildSender(event), raw),
+  );
+
   // The documents pane (p6-documents-pane, D57). Each handler checks the sender and the exact request shape itself.
   ipcMain.handle(IPC_CHANNELS.featureDocs, (event: IpcMainInvokeEvent, raw: unknown) => {
     return featureDocsCallsOrThrow().read(
@@ -553,7 +575,8 @@ function registerIpcHandlers(): void {
   // The planner chat (D52). Stop is not gesture-checked: it is not a human-only action (D3).
   ipcMain.handle(IPC_CHANNELS.sessionsModelState, (event: IpcMainInvokeEvent): ModelState => {
     assertTrustedSender(event);
-    return { configured: chatCallsOrThrow().modelConfigured };
+    const calls = chatCallsOrThrow();
+    return { configured: calls.modelConfigured, model: calls.modelName };
   });
 
   ipcMain.handle(IPC_CHANNELS.sessionsStop, (event: IpcMainInvokeEvent, raw: unknown) => {
@@ -681,12 +704,15 @@ function registerIpcHandlers(): void {
  */
 const devProjectRoot = app.isPackaged ? undefined : process.env['HARNESS_SPIKE_ROOT'] || undefined;
 
-/** The build controller of each feature of each project that has a build (D37, D40). */
-const buildControllers = new Map<string, BuildController>();
+/**
+ * The Workspace build's calls (D59), set up with the projects. They own the build controller of each feature of each
+ * project (D37, D40); a build is live only while its controller is in this map.
+ */
+let buildCalls: BuildCalls | null = null;
 
-/** The key of a build controller: its project id and its feature. Neither can contain a slash. */
-function controllerKey(projectId: string, feature: string): string {
-  return `${projectId}/${feature}`;
+function buildCallsOrThrow(): BuildCalls {
+  if (buildCalls === null) throw new Error('the projects are not set up yet');
+  return buildCalls;
 }
 
 /** The spike agent's live context reads the dev project's watcher (D36), set up with the registry. */
@@ -814,7 +840,7 @@ async function setUpProjects(): Promise<void> {
         // The build controller of the feature allows or refuses the edit (D37). None exists
         // until a build starts, so an edit is allowed as before.
         onEditRequested: (feature) => {
-          const controller = buildControllers.get(controllerKey(project.id, feature));
+          const controller = buildCalls?.controllerOf(project.id, feature);
           return controller ? controller.requestEdit() : { ok: true };
         },
       }),
@@ -827,7 +853,7 @@ async function setUpProjects(): Promise<void> {
         commitFormat: project.rules.commitFormat,
       }),
     controllerNode: (projectId, feature) =>
-      buildControllers.get(controllerKey(projectId, feature))?.node() ?? null,
+      buildCalls?.controllerOf(projectId, feature)?.node() ?? null,
   });
   // The planner chat (D52): the model is worked out once, here. The runs save through a store that tells the window
   // after each saved reply or link, and an unreachable project's runs end with its fixed text.
@@ -856,6 +882,11 @@ async function setUpProjects(): Promise<void> {
     },
     event: async (project, session, event) => {
       const result = await sessionStore.event(project, session, event);
+      if (result.ok) notifySessionsChanged();
+      return result;
+    },
+    receipt: async (project, session, receipt) => {
+      const result = await sessionStore.receipt(project, session, receipt);
       if (result.ok) notifySessionsChanged();
       return result;
     },
@@ -911,6 +942,9 @@ async function setUpProjects(): Promise<void> {
         mainWindow.webContents.send(EVENT_CHANNELS.featureDocsChanged, event);
       }
     },
+    // The read's build.live follows the controller in memory (D59); a change is pushed by changed() below.
+    buildLive: (projectId, feature) =>
+      buildCalls?.controllerOf(projectId, feature)?.isLive() ?? false,
     logger: log,
   });
   createdRegistry.onStateChange((event) => {
@@ -938,17 +972,10 @@ async function setUpProjects(): Promise<void> {
     stateOf: (projectId) => createdRegistry.stateOf(projectId),
     runs: chatRuns,
     modelConfigured: chatModel.ok,
+    modelName: chatModel.ok ? chatModel.model : null,
     environmentOf: (projectId) => createdRegistry.environmentOf(projectId),
     rootOf: (projectId) => createdRegistry.buildOptionsFor(projectId)?.root ?? null,
   };
-  // The approve-spec handler is unchanged; after it succeeds, the amber receipt is saved (D58, D53 for the event line).
-  const approveSpec = createdRegistry.handlerFor('approve-spec');
-  humanActions.register('approve-spec', async (request) => {
-    const result = await approveSpec(request);
-    if (result.ok) await appendApprovedSpecReceipt(request.project, request.feature);
-    return result;
-  });
-  humanActions.register('edit-approved-spec', createdRegistry.handlerFor('edit-approved-spec'));
   humanActions.register('approve-result', createdRegistry.handlerFor('approve-result'));
   humanActions.register('mark-done', createdRegistry.handlerFor('mark-done'));
 
@@ -980,6 +1007,63 @@ async function setUpProjects(): Promise<void> {
       },
     },
     overview,
+  });
+
+  // The Workspace build (D59): the calls and their controllers. A change of a build tells the overview (the node shows)
+  // and the window, and the documents pane reads the feature again.
+  buildCalls = createBuildCalls({
+    isTrustedSender: senderOf,
+    stateOf: (projectId) => createdRegistry.stateOf(projectId),
+    environmentOf: (projectId) => createdRegistry.environmentOf(projectId),
+    rootOf: (projectId) => createdRegistry.buildOptionsFor(projectId)?.root ?? null,
+    roundLimitOf: (projectId) => createdRegistry.buildOptionsFor(projectId)?.roundLimit,
+    model: chatModel.ok ? { provider: chatModel.provider, model: chatModel.model } : null,
+    approvalOf: (env, root, feature) => approvalOf(env, root, feature),
+    interruptedOf: async (env, root, feature) => {
+      try {
+        const approval = await approvalOf(env, root, feature);
+        const docs = await readFeatureDocs(env, root, feature, approval, false);
+        return docs?.build.interrupted === true;
+      } catch {
+        return false;
+      }
+    },
+    ticketSourceOf: (projectId) => trackerService.ticketSource(projectId),
+    sessions: runStore,
+    log,
+    changed: (projectId, feature) => {
+      overview.invalidate(projectId);
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(EVENT_CHANNELS.buildChanged, { project: projectId, feature });
+      }
+      featureDocsCalls?.buildChanged(projectId, feature);
+    },
+    now: () => new Date(),
+  });
+  // approve-spec: the amber receipt as before (D58), then a build waiting for its revision resumes with Mode 3 (D59).
+  const approveSpec = createdRegistry.handlerFor('approve-spec');
+  humanActions.register('approve-spec', async (request) => {
+    const result = await approveSpec(request);
+    if (result.ok) {
+      await appendApprovedSpecReceipt(request.project, request.feature);
+      buildCallsOrThrow().resumeAfterApproval(request.project, request.feature);
+    }
+    return result;
+  });
+  // edit-approved-spec: after the edit, a build waiting for its revision starts the planner's revise run (D59). The run
+  // is in the feature's linked session; a refusal is logged by the runs and changes nothing else.
+  const editApprovedSpec = createdRegistry.handlerFor('edit-approved-spec');
+  humanActions.register('edit-approved-spec', async (request) => {
+    const result = await editApprovedSpec(request);
+    if (!result.ok) return result;
+    const controller = buildCallsOrThrow().controllerOf(request.project, request.feature);
+    const problem = controller?.awaitingRevision() ? controller.lastProblem() : null;
+    const linked = sessionStore.findByFeature(request.project, request.feature);
+    if (problem !== null && linked !== null) {
+      await chatRuns.revise(request.project, linked.id, request.feature, problem);
+      notifySessionsChanged();
+    }
+    return result;
   });
 
   // The rules change (D47): the one change-rules handler. It is refused for the dev project and an unknown id.

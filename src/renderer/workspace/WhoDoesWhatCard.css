@@ -1,0 +1,53 @@
+/* The "Who does what" card (p6-build-start, D59): tokens only (design-notes §7). */
+
+.who-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-16);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--bg-surface);
+  max-width: 520px;
+}
+
+.who-card__title {
+  margin: 0;
+  font-size: var(--size-body);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+.who-card__sub,
+.who-card__reason {
+  margin: 0;
+  font-size: var(--size-meta);
+  color: var(--text-muted);
+}
+
+.who-card__rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.who-card__row {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr auto;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.who-card__job {
+  font-size: var(--size-body);
+  color: var(--text-primary);
+}
+
+.who-card__model {
+  font-size: var(--size-meta);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}

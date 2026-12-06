@@ -54,11 +54,11 @@ const PLUGIN_EVENT_IDS = [
 ];
 
 // The app's two additions for the build loop (D37, amends D34). They come after the plugin's list.
-const HARNESS_EVENT_IDS = ['CONTINUE', 'STOP_BUILD', 'END_BUILD'];
+const HARNESS_EVENT_IDS = ['CONTINUE', 'STOP_BUILD', 'END_BUILD', 'PAUSE'];
 
 const HARNESS_STATES: Record<string, Record<string, string>> = {
-  implementing: { END_BUILD: 'build-done' },
-  reviewing: { END_BUILD: 'build-done' },
+  implementing: { END_BUILD: 'build-done', PAUSE: 'paused' },
+  reviewing: { END_BUILD: 'build-done', PAUSE: 'paused' },
   paused: { CONTINUE: 'implementing', STOP_BUILD: 'build-done', END_BUILD: 'build-done' },
 };
 
@@ -98,9 +98,9 @@ describe('workflow ids match the plugin v0.18.0 (AC1)', () => {
     expect(PATH_IDS).toHaveLength(11);
   });
 
-  it('EVENT_IDS equals the plugin list, then the two build-loop events, order included', () => {
+  it('EVENT_IDS equals the plugin list, then the build-loop events and PAUSE, order included', () => {
     expect([...EVENT_IDS]).toEqual([...PLUGIN_EVENT_IDS, ...HARNESS_EVENT_IDS]);
-    expect(EVENT_IDS).toHaveLength(21);
+    expect(EVENT_IDS).toHaveLength(22);
   });
 
   it('INITIAL_NODE is idle', () => {
@@ -125,7 +125,7 @@ describe('workflow ids match the plugin v0.18.0 (AC1)', () => {
 });
 
 describe('TRANSITIONS match the plugin config for every (node, event) pair (AC2)', () => {
-  it('walks all 12 x 21 pairs: each plugin or build-loop transition is present, nothing else is legal', () => {
+  it('walks all 12 x 22 pairs: each plugin or build-loop transition is present, nothing else is legal', () => {
     let legal = 0;
     const table: Record<string, Record<string, string | undefined>> = TRANSITIONS;
     for (const node of PLUGIN_NODE_IDS) {
@@ -138,7 +138,16 @@ describe('TRANSITIONS match the plugin config for every (node, event) pair (AC2)
         }
       }
     }
-    expect(legal).toBe(26);
+    expect(legal).toBe(28);
+  });
+
+  it('PAUSE is legal only from implementing and reviewing, and leads to paused', () => {
+    const takers = NODE_IDS.filter((node) => TRANSITIONS[node].PAUSE !== undefined);
+    expect(takers).toEqual(['implementing', 'reviewing']);
+    expect(transition('implementing', 'PAUSE')).toEqual({ ok: true, node: 'paused' });
+    expect(transition('reviewing', 'PAUSE')).toEqual({ ok: true, node: 'paused' });
+    expect(transition('paused', 'PAUSE').ok).toBe(false);
+    expect(transition('spec-approved', 'PAUSE').ok).toBe(false);
   });
 
   it('has the same keys as the plugin states, one entry per node', () => {
@@ -156,12 +165,14 @@ describe('legalEvents, nextNode and transition (AC3)', () => {
       'SPEC_PROBLEM',
       'DATA_START',
       'END_BUILD',
+      'PAUSE',
     ]);
     expect(legalEvents('reviewing')).toEqual([
       'REVIEW_ISSUES',
       'REVIEW_PASSED',
       'SPEC_PROBLEM',
       'END_BUILD',
+      'PAUSE',
     ]);
     expect(legalEvents('paused')).toEqual([
       'REVISE',

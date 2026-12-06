@@ -44,6 +44,8 @@ export interface FeatureDocsCallsDeps {
   ) => SessionView | { ok: false; reason: string };
   /** Tells the window that a watched folder changed. */
   push: (event: FeatureDocsChanged) => void;
+  /** True while a build controller is live for the feature (D59): the read's `build.live`. Unset means false. */
+  buildLive?: (projectId: string, feature: string) => boolean;
   logger: Pick<Logger, 'info' | 'error'>;
   /** The watcher factory (the default is createFeatureDocsWatcher). */
   createWatcher?: typeof createFeatureDocsWatcher;
@@ -62,6 +64,8 @@ export interface FeatureDocsCalls {
   stateChanged(projectId: string, state: ProjectConnection): void;
   /** The project was removed: its watch closes. */
   projectRemoved(projectId: string): void;
+  /** A feature's build changed (D59): the watched feature's documents are read again by the window. */
+  buildChanged(projectId: string, feature: string): void;
   /** The window closed: its watch closes. */
   close(): void;
 }
@@ -157,7 +161,8 @@ export function createFeatureDocsCalls(deps: FeatureDocsCallsDeps): FeatureDocsC
       }
       try {
         const approval = await approvalFor(env, root, request.feature);
-        const docs = await readFeatureDocs(env, root, request.feature, approval);
+        const live = deps.buildLive?.(request.projectId, request.feature) ?? false;
+        const docs = await readFeatureDocs(env, root, request.feature, approval, live);
         deps.logger.info(`feature docs read: ${docs === null ? 'absent' : 'ok'}`);
         return { ok: true, docs };
       } catch {
@@ -224,6 +229,11 @@ export function createFeatureDocsCalls(deps: FeatureDocsCallsDeps): FeatureDocsC
       if (wanted === null || wanted.projectId !== projectId) return;
       wanted = null;
       stopWatcher();
+    },
+
+    buildChanged(projectId, feature) {
+      if (wanted === null || wanted.projectId !== projectId || wanted.feature !== feature) return;
+      deps.push({ projectId, feature });
     },
 
     close() {

@@ -38,12 +38,17 @@ export function App() {
   const [command, setCommand] = useState<WorkspaceCommand | null>(null);
   // Whether a chat model is connected (D52). Read once; null until the answer arrives. A failed read reads as none.
   const [modelConfigured, setModelConfigured] = useState<boolean | null>(null);
+  // The model's name, for the Who does what card (D59). Null when none is connected or the read failed.
+  const [modelName, setModelName] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
     window.harness.sessions.modelState().then(
       (state) => {
-        if (active) setModelConfigured(state.configured);
+        if (active) {
+          setModelConfigured(state.configured);
+          setModelName(state.model);
+        }
       },
       () => {
         if (active) setModelConfigured(false);
@@ -135,6 +140,7 @@ export function App() {
               onLocation={setWorkspaceLocation}
               command={command}
               noModel={modelConfigured === false}
+              modelName={modelName}
             />
           </div>
           {page === 'builds' ? <PlaceholderPage title="Builds" /> : null}

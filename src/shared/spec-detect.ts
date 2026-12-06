@@ -4,6 +4,7 @@
 // which the harness does not have (D35). Pure: it imports only from ./workflow, and no Node,
 // Electron or DOM API. docs/workflow-engine.md ("Detecting a folder's node") is the reference.
 
+import type { PausedBy } from './spec-docs';
 import { type PathId, type StageView, stageOf } from './workflow';
 
 /** The approval state of a feature: `none` with no lock, else approved, changed, or unchecked. */
@@ -31,6 +32,8 @@ export interface DetectInput {
   currentRound: number | null;
   /** The ledger's phase, '' when absent or not a step. */
   phase: Phase;
+  /** The ledger's `paused by:` value, passed through to the detection (D59); '' when absent. */
+  pausedBy?: PausedBy;
 }
 
 /** Where a running build's node came from: its `phase:` line, or the ledger's fallback. */
@@ -43,6 +46,8 @@ export interface FolderDetection {
   round: number | null;
   /** Null unless the build is running. */
   source: DetectionSource;
+  /** Who paused the build, from the ledger: 'you', 'spec problem', or '' (D59). */
+  pausedBy: PausedBy;
 }
 
 /**
@@ -86,5 +91,6 @@ function result(node: PathId, input: DetectInput, source: DetectionSource): Fold
     stage: stageOf(node),
     round: building ? input.currentRound : null,
     source,
+    pausedBy: input.pausedBy ?? '',
   };
 }
