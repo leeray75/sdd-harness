@@ -425,18 +425,41 @@ test.describe('the Next bar with the fake model server', () => {
           };
         });
 
-      // Stored open, at 1280 by 800: the app's own choice collapses the pane, so the chat keeps 160 px.
-      await expect(docs.getByRole('tabpanel')).toHaveCount(0);
-      const collapsed = await layout();
-      expect(collapsed.chat).toBeGreaterThanOrEqual(160);
-      expect(collapsed.boxBottom).toBeLessThanOrEqual(collapsed.innerHeight);
+      // Ask for 1280 by 800 and read the content height the window really got: a runner's display may give less.
+      const reachedHeight = await app.evaluate(({ BrowserWindow }) => {
+        const main = BrowserWindow.getAllWindows()[0];
+        main?.setContentSize(1280, 800);
+        return main?.getContentSize()[1] ?? 0;
+      });
+      const at800 = reachedHeight >= 800;
+      // The 800 px checks below need a window that really is 800 px tall. Where it is not, they are not run, and the
+      // reason is recorded on the test; nothing is lowered (160 px and 120 px stay as they are).
+      const short = `the window reached ${reachedHeight} px of content height, not 800 px, so the 800 px checks are not run`;
+      if (!at800) test.info().annotations.push({ type: 'not checked', description: short });
+      await expect
+        .poll(async () => (await layout()).innerHeight, { timeout: 5000 })
+        .toBeLessThanOrEqual(reachedHeight);
 
-      // Expand is the user's choice: the pane opens with a body of at least 120 px, and the box stays in the window.
+      if (at800) {
+        // Stored open, at 1280 by 800: the app's own choice collapses the pane, so the chat keeps 160 px.
+        await expect(docs.getByRole('tabpanel')).toHaveCount(0);
+        const collapsed = await layout();
+        expect(collapsed.chat).toBeGreaterThanOrEqual(160);
+        expect(collapsed.boxBottom).toBeLessThanOrEqual(collapsed.innerHeight);
+      }
+
+      // Expand is the user's choice: the pane opens with a body of at least 120 px at any height (the user's cap is never
+      // below 120 px). The box stays in the window only at 800 px, where the free height is known to be enough.
       await docs.getByRole('button', { name: 'Expand', exact: true }).click();
       await expect(docs.getByRole('tabpanel')).toBeVisible();
       const opened = await layout();
       expect(opened.body).toBeGreaterThanOrEqual(120);
-      expect(opened.boxBottom).toBeLessThanOrEqual(opened.innerHeight);
+      if (at800) expect(opened.boxBottom).toBeLessThanOrEqual(opened.innerHeight);
+      else
+        test.info().annotations.push({
+          type: 'not checked',
+          description: `box inside the window: ${short}`,
+        });
       // Expand does not lower the stored height.
       expect(
         await page.evaluate(() =>
@@ -477,7 +500,12 @@ test.describe('the Next bar with the fake model server', () => {
       await expect(separator).toHaveAttribute('aria-valuenow', String(max));
       expect(max).toBeLessThan(300);
       const dragged = await layout();
-      expect(dragged.boxBottom).toBeLessThanOrEqual(dragged.innerHeight);
+      if (at800) expect(dragged.boxBottom).toBeLessThanOrEqual(dragged.innerHeight);
+      else
+        test.info().annotations.push({
+          type: 'not checked',
+          description: `box inside the window after the drag: ${short}`,
+        });
     } finally {
       await app.close();
     }

@@ -2,7 +2,7 @@
 
 Ticket: none Date: 2026-12-05
 Outcome: Clean
-Review rounds: 2 of 3 in revision 2 (no review ran in revisions 0 and 1); revisions: 2 of 2
+Review rounds: 2 of 3 in revision 2 (no review ran in revisions 0 and 1), plus user round U1 (CI fix); revisions: 2 of 2
 Models: implementor haiku; reviewer sonnet; data agent not used (all chosen by the user); respawns: none
 
 ## What was built
@@ -116,6 +116,11 @@ Covers every revision, copied from `docs/specs/p6-next-bar/build-ledger.md`. No 
 | Finding | Severity | Location | Implementor decision | Reasoning | Action |
 | --- | --- | --- | --- | --- | --- |
 | none | | | | Both fixes verified; the (h) change is timing only | |
+
+### User-requested round U1 (after result approval; not counted against the cap)  (PASS)
+| Finding | Severity | Location | Implementor decision | Reasoning | Action |
+| --- | --- | --- | --- | --- | --- |
+| U1-1: CI run 47622524688 (PR #51): windows-latest and macos-latest fail next-bar e2e (h) at line 431, with the chat at 126.36 and 86.36 px against the 160 px floor; the runners' windows can't reach 800 px of content height | major (CI red) | tests/e2e/next-bar.spec.ts (h) | ACCEPT (test-side cause) | The product holds the spec (floor kept or pane collapsed); the test assumed an 800 px window | Test only: (h) reads the content height with getContentSize after asking for 1280x800; the 800 px checks run only when it reached 800 and are otherwise skipped with a "not checked" annotation; Expand ≥ 120 and the drag's valuenow == valuemax and max < 300 hold at any height and stay; 160 and 120 not lowered; the 1100 px part unchanged. Local: typecheck, lint, format:check pass; next-bar + documents-pane e2e 16 passed. Reviewer: PASS, no findings (note: the skip path runs only on CI) |
 
 ## Spec revisions
 
