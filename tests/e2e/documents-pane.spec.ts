@@ -185,6 +185,37 @@ async function openFeature(page: Page): Promise<void> {
   await sidebar(page).locator('.ws-item', { hasText: FEATURE }).click();
 }
 
+/** The renderer's localStorage, typed for this Node-side file. */
+interface RendererStorage {
+  localStorage: {
+    setItem(key: string, value: string): void;
+    removeItem(key: string): void;
+    clear(): void;
+  };
+}
+
+/** Reloads the window, and opens the Workspace on the feature again. */
+async function reopen(page: Page): Promise<void> {
+  await page.reload();
+  await openWorkspace(page);
+  await openFeature(page);
+}
+
+/**
+ * Makes the pane's saved state explicit before a test reads the preview: open, at the default height. The default
+ * collapses the pane under 800 px of window height (Design §11), which a runner's display can give, so no test relies on
+ * the default; (h) checks the default on its own.
+ */
+async function openPanel(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const storage = (globalThis as unknown as RendererStorage).localStorage;
+    storage.setItem('harness.docsPane.collapsed', '0');
+    storage.removeItem('harness.docsPane.height');
+  });
+  await reopen(page);
+  await expect(pane(page).getByRole('tabpanel')).toBeVisible();
+}
+
 test('(a) the New item shows six dashed tabs; a chat-only session shows the Story from its message; a feature shows Spec selected, needing approval', async () => {
   const fixture = makeFixture();
   seedStore(fixture);
@@ -224,8 +255,7 @@ test('(b) a SPECS.md line written on disk shows in the pane within 2 s', async (
   const app = await launchApp(fixture.userData);
   try {
     const page = await openPage(app);
-    await openWorkspace(page);
-    await openFeature(page);
+    await openPanel(page);
     await expect(preview(page, 'Spec')).toContainText('Feature docs');
     appendFileSync(
       join(fixture.project, 'docs', 'specs', FEATURE, 'SPECS.md'),
@@ -247,8 +277,7 @@ test('(c) the block of the new line carries the "new" label after the change', a
   const app = await launchApp(fixture.userData);
   try {
     const page = await openPage(app);
-    await openWorkspace(page);
-    await openFeature(page);
+    await openPanel(page);
     await expect(preview(page, 'Spec')).toContainText('Feature docs');
     appendFileSync(
       join(fixture.project, 'docs', 'specs', FEATURE, 'SPECS.md'),
@@ -292,9 +321,7 @@ test('(e) collapse hides the panel and keeps the tabs; expand restores it; the s
   const app = await launchApp(fixture.userData);
   try {
     const page = await openPage(app);
-    await openWorkspace(page);
-    await openFeature(page);
-    await expect(pane(page).getByRole('tabpanel')).toBeVisible();
+    await openPanel(page);
 
     await pane(page).getByRole('button', { name: 'Collapse', exact: true }).click();
     await expect(pane(page).getByRole('tabpanel')).toHaveCount(0);
@@ -330,8 +357,7 @@ test('(f) the Ticket tab copies SUBTASK.md exactly to the clipboard', async () =
   const app = await launchApp(fixture.userData);
   try {
     const page = await openPage(app);
-    await openWorkspace(page);
-    await openFeature(page);
+    await openPanel(page);
     await pane(page)
       .getByRole('tab', { name: /^Ticket/ })
       .click();
@@ -359,10 +385,66 @@ test('(f) the Ticket tab copies SUBTASK.md exactly to the clipboard', async () =
       () => (globalThis as unknown as { __handedToClipboard: string[] }).__handedToClipboard,
     );
     expect(handed).toEqual([SUBTASK_TEXT]);
-    // The copy is async, so the main-process read is polled, as the chat Copy test does.
+    // The copy is async, so the main-process read is polled, as the chat Copy test does. Windows stores a copied text
+    // with CRLF line endings (Chromium's web clipboard converts the newlines), so the read is compared with LF.
     await expect
-      .poll(() => app.evaluate(({ clipboard }) => clipboard.readText()))
+      .poll(async () =>
+        (await app.evaluate(({ clipboard }) => clipboard.readText())).replace(/\r\n/g, '\n'),
+      )
       .toBe(SUBTASK_TEXT);
+  } finally {
+    await app.close();
+    fixture.cleanup();
+  }
+});
+
+test('(h) with nothing saved, the pane starts collapsed under 800 px of window height and expanded at 800 px or more', async () => {
+  const fixture = makeFixture();
+  seedStore(fixture);
+  seedFeature(fixture);
+  const app = await launchApp(fixture.userData);
+  try {
+    const page = await openPage(app);
+    await openWorkspace(page);
+    await openFeature(page);
+    const setContentHeight = async (height: number): Promise<void> => {
+      await app.evaluate(
+        ({ BrowserWindow }, size) => {
+          BrowserWindow.getAllWindows()[0]?.setContentSize(size.width, size.height);
+        },
+        { width: 1280, height },
+      );
+    };
+    const clearSaved = async (): Promise<void> => {
+      await page.evaluate(() => (globalThis as unknown as RendererStorage).localStorage.clear());
+    };
+    const innerHeight = (): Promise<number> =>
+      page.evaluate(() => (globalThis as unknown as { innerHeight: number }).innerHeight);
+
+    // Under 800 px: nothing saved, so the pane starts collapsed, with its tabs and no panel.
+    await clearSaved();
+    await setContentHeight(700);
+    await reopen(page);
+    expect(await innerHeight()).toBeLessThan(800);
+    await expect(tabs(page)).toHaveCount(6);
+    await expect(pane(page).getByRole('tabpanel')).toHaveCount(0);
+    await expect(pane(page).getByRole('button', { name: 'Expand', exact: true })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+
+    // At 800 px or more: nothing saved, so the pane starts expanded at the default height of 210 px.
+    await clearSaved();
+    await setContentHeight(820);
+    await reopen(page);
+    if ((await innerHeight()) < 800) {
+      test.skip(true, 'this display cannot give the window a content height of 800 px');
+    }
+    await expect(pane(page).getByRole('tabpanel')).toBeVisible();
+    await expect(pane(page).getByRole('separator', { name: 'Resize documents' })).toHaveAttribute(
+      'aria-valuenow',
+      '210',
+    );
   } finally {
     await app.close();
     fixture.cleanup();

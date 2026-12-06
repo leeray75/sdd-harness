@@ -31,7 +31,7 @@ Work in order. After each task, run its check, then tick the box.
 
   **Check:** `pnpm test -- markdown-view-render` passes; `pnpm typecheck` and `pnpm lint` pass; no hex in `DocumentsPane.css`.
 
-- [ ] **T5: The e2e tests and the design comparison.**
+- [x] **T5: The e2e tests and the design comparison.**
   - Add `tests/e2e/documents-pane.spec.ts`, scenarios (a) to (g) (Design §6).
   - Fix any existing e2e test that the taller main column affects, without weakening what it checks.
   - Compare the screenshot with Main and Flow3–Flow6.
@@ -45,7 +45,7 @@ Work in order. After each task, run its check, then tick the box.
 
   **Check:** each named doc is in `git diff --name-only`; `pnpm format:check` passes.
 
-- [ ] **T7: The full check.**
+- [x] **T7: The full check.**
   - Run `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, `pnpm test` and `pnpm e2e`.
   - (AC10)
 

@@ -1,7 +1,7 @@
 # Summary Report: p6-documents-pane
 
 Ticket: none   Date: 2026-12-05
-Outcome: Open issues remain (the review passed; T5 and T7 wait for a green e2e run, see Open issues)
+Outcome: Clean (2 review rounds, then a user-requested round U1 for the CI failures; the new CI run is still to come)
 Review rounds: 2 of 3 per revision; revisions: 0 of 2
 Models: implementor haiku; reviewer sonnet; data agent not used (all chosen by the user); respawns: none
 
@@ -43,7 +43,7 @@ Product files (group 1):
 | tests/unit/markdown-view-render.test.ts | created | Hostile HTML, scripts, links and images render as text, with no a, img, script or iframe element. | T4 |
 | tsconfig.web.json | edited | Includes the render test. | T4 |
 | tsconfig.node.json | edited | Excludes the render test. | T4 |
-| tests/e2e/documents-pane.spec.ts | created | Scenarios (a) to (g). The clipboard read in (f) is polled after round 1 (R1-1). | T5; R1-1 |
+| tests/e2e/documents-pane.spec.ts | created | Scenarios (a) to (h). The clipboard read in (f) is polled after round 1 (R1-1). Round U1 added openPanel(), scenario (h) for the small-window default, and the CRLF normalisation of the readback. | T5; R1-1; U1-1 |
 | tests/e2e/smoke.spec.ts | edited | The bridge member list gains featureDocs. | T5 |
 | tests/e2e/design-tokens.spec.ts | edited | The chat column's centre is measured against the scroll box's visible width, since the pane brings in a scrollbar. The check means the same; the reviewer confirmed it. | T5 |
 | CHANGELOG.md | edited | An entry under Unreleased. | T6 |
@@ -60,7 +60,7 @@ Workflow files (group 2):
 | docs/specs/p6-documents-pane/PLAN.md | created | The approved plan. | planning |
 | docs/specs/p6-documents-pane/SPECS.md | created | The approved spec. | planning |
 | docs/specs/p6-documents-pane/SUBTASK.md | created | The child-ticket draft, not published (tracker none). | planning |
-| docs/specs/p6-documents-pane/tasks.md | created | T1–T4 and T6 ticked; T5 and T7 open. | T1–T7 |
+| docs/specs/p6-documents-pane/tasks.md | created | T1–T7 ticked (T5 and T7 in round U1). | T1–T7 |
 | docs/specs/p6-documents-pane/build-ledger.md | created | The review ledger. | build |
 | docs/specs/p6-documents-pane/changes.md | created | The implementor's file list. | build |
 | docs/specs/p6-documents-pane/SUMMARY.md | created | This report. | build |
@@ -78,15 +78,15 @@ README.md and docs/workflow.md are unchanged. The implementor found neither stal
 | AC4 | Met | changedLinesOf with its size guard, unit-tested; e2e (c) passes. |
 | AC5 | Met | stageDocOf covers all eleven nodes and null; e2e (d) passes. |
 | AC6 | Met | Collapse, the separator's ARIA and keys, localStorage, the default under 800 px, and the pulse with reduced motion (reviewer); e2e (e) passes, including the reload. |
-| AC7 | Partly verified | taskRowsOf is unit-tested. The Copy writes SUBTASK.md's exact text: the renderer-side record in e2e (f) passes. The main-process clipboard readback in (f) reads "" on this machine, so it is not green yet (see Open issues). |
+| AC7 | Met locally | taskRowsOf is unit-tested. In e2e (f), the renderer-side record shows the exact SUBTASK.md text was handed to the clipboard, and the system readback matches after CRLF normalisation (U1). |
 | AC8 | Met | Sender and exact-shape checks, fixed DOC_TEXTS refusals, the path checked inside the root, no path or text in logs, and the watch closed on removal and state change; feature-docs-calls.test.ts. env-boundary.test.ts passes unchanged. |
 | AC9 | Met, visual match needs your check | Tablist and tab roles with keys, tokens only, status in words. The screenshot is test-results/documents-pane/spec-stage-1440x900.png; the kept differences are in design-notes §7. |
-| AC10 | Not yet | typecheck, lint, format:check and test pass (2931 passed). e2e: 71 passed, 2 skipped, 2 failed, both clipboard readbacks (see Open issues). |
+| AC10 | Met locally; CI to confirm | typecheck, lint, format:check and test pass (2931 passed). pnpm e2e: 74 passed, 2 skipped, 0 failed after round U1. The first CI run failed on macOS and Windows (U1-1); the run on the U1 commit decides. |
 | AC11 | Met | CHANGELOG, D57, design-notes §6, §7 and §11, workflow-engine.md, PRD F4, CLAUDE.md and the progress file are in the diff. README.md and workflow.md were checked and are not stale. |
 
 ## Needs a runtime check
 
-- `pnpm e2e` on CI, or on a desktop session where Electron's clipboard reads back. It should show both clipboard tests passing: chat-sessions.spec.ts:231, which this work doesn't touch and which passed on CI for PR #48, and documents-pane (f).
+- The CI run on the U1 commit: (b), (c), (e) and (f) on macOS and Windows; whether (h) runs both halves on each OS; and whether the 700 px resize takes effect under xvfb on Linux.
 - An Electron worker exit (code 3221226505) seen once during (f). It didn't reproduce; CI should confirm it was a flake.
 - The 1440 by 900 screenshot against Main and Flow3–Flow6. Whether the one-time pulse on first load looks right.
 - The live watch on a real WSL, SSH or dev container project.
@@ -117,19 +117,31 @@ none
 
 none
 
+## User-requested round U1 (after result approval)
+
+The first CI run on PR #50 (run 47593450692) passed `check` and `ubuntu-latest`, and failed `macos-latest` and `windows-latest`. Each failed the same four documents-pane e2e tests, (b), (c), (e) and (f), at their first wait. The pane starts collapsed when the window is under 800 px tall, which is the specified default, and the runners' windows are shorter. The existing chat Copy test passed on every runner.
+
+The user asked for the fix, and it changes the tests only:
+
+- `openPanel()` sets the pane open before those four scenarios.
+- The new scenario (h) checks the default: collapsed at a content height of 700, and expanded at 210 px at 820. The second half skips with a stated reason only on a screen that can't reach 800.
+- (f) compares the system clipboard readback with CRLF turned into LF, because the Windows clipboard converts line endings. The renderer-side record still checks the exact text.
+
+Locally, `pnpm e2e` gives 74 passed, 2 skipped and 0 failed. Typecheck, lint, format and test pass, and T5 and T7 are ticked. The reviewer passed it with no findings.
+
+| Finding | Severity | Location | Implementor decision | Reasoning | Action |
+| --- | --- | --- | --- | --- | --- |
+| U1-1: CI fails documents-pane e2e (b), (c), (e) and (f) on macOS and Windows; the pane starts collapsed under 800 px | major (CI red) | tests/e2e/documents-pane.spec.ts | ACCEPT (test-side cause) | The product default matches the spec | Tests only: openPanel(), scenario (h), and the CRLF normalisation in (f). Reviewer: PASS |
+
 ## Open issues
 
-- **T5 and T7 are not ticked, and AC10 is not met yet.** `pnpm e2e` on this machine gives 71 passed, 2 skipped, 2 failed. Both failures are main-process clipboard readbacks that return "":
-  - documents-pane (f), the Ticket Copy;
-  - chat-sessions.spec.ts:231, the existing chat Copy test, which this work doesn't touch.
-
-  The reviewer and the implementor both judge this environmental. A probe showed Electron's `clipboard.readText()` returns "" here even for its own write, and the chat test passed on CI for PR #48. The renderer-side check in (f), the exact text handed to the clipboard, passes. The CI run on the pull request will settle it. If CI is green on every job, T5 and T7 can be ticked at close.
+- **The new CI run is still to come.** It must be green on all four jobs before the merge. It should also show whether (h) runs both halves on each OS.
 - **Implementor's note:** a spinner tab whose file is absent is disabled. That follows Design §3's explicit spinner rule; the reviewer found it matches the table.
 
 ## Git state
 
-Branch feature/p6-documents-pane; approved; committed and pushed in the commit that adds this report.
+Branch feature/p6-documents-pane; approved; committed and pushed in the commit that adds this report. The user-requested round U1 is committed and pushed after it, in its own commit.
 
 ## Next steps
 
-Approve, then commit and push; CI on the pull request decides the clipboard tests. Or request changes, or choose not yet.
+Merge PR #50 once the CI run on the U1 commit is green on every job, then `/sdd:close p6-documents-pane`.

@@ -24,6 +24,11 @@ The first round-1 report covered only the main wiring and the bridge; the orches
 | --- | --- | --- | --- | --- | --- |
 | none | | | | The reviewer verified R1-1 to R1-4 and found no new defect. The two clipboard readback failures are environmental (the untouched chat Copy test fails the same way here and passed on CI for PR #48), listed as a runtime check | |
 
+## User-requested round U1 (after result approval; not counted against the cap)  (PASS)
+| Finding | Severity | Location | Implementor decision | Reasoning | Action |
+| --- | --- | --- | --- | --- | --- |
+| U1-1: CI run 47593450692 (PR #50): macOS and Windows fail e2e (b), (c), (e), (f) at their first wait; the pane starts collapsed under 800 px of window height (the specified default) and the runners' windows are shorter | major (CI red) | tests/e2e/documents-pane.spec.ts | ACCEPT (test-side cause) | The product default matches the spec; the tests assumed an open panel | Tests only: `openPanel()` sets the pane open and reloads in (b), (c), (e), (f); new scenario (h) checks the default (700 px collapsed, 820 px expanded at 210, the second half skips with a reason only if the window can't reach 800); (f)'s main-process readback compares with CRLF normalised (the renderer-side record still asserts the exact text). Local: e2e 74 passed, 2 skipped, 0 failed; typecheck, lint, format, test pass. T5 and T7 ticked. Reviewer: PASS, no findings |
+
 ## Spec problems
 - none
 
