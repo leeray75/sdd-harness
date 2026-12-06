@@ -33,6 +33,12 @@ const REVIEW_ISSUES = `Some preamble.
 ## Review round 1
 Verdict: ISSUES
 Summary: One real defect. One spec problem.
+### Acceptance criteria
+| AC | Result | Evidence |
+| --- | --- | --- |
+| AC1 | pass | src/shared/x.ts:12 |
+| AC2 | FAIL | the limit is not set |
+| Note | pass | not an AC id |
 ### Findings
 - id: R1-1
   severity: major
@@ -218,6 +224,10 @@ describe('parseReview', () => {
         round: 1,
         verdict: 'ISSUES',
         summary: 'One real defect. One spec problem.',
+        criteria: [
+          { id: 'AC1', result: 'pass', evidence: 'src/shared/x.ts:12' },
+          { id: 'AC2', result: 'fail', evidence: 'the limit is not set' },
+        ],
         findings: [
           {
             id: 'R1-1',
@@ -262,8 +272,39 @@ describe('parseReview', () => {
     );
     expect(result).toEqual({
       ok: true,
-      report: { round: 3, verdict: 'PASS', summary: 'All good.', findings: [], runtimeNotes: [] },
+      report: {
+        round: 3,
+        verdict: 'PASS',
+        summary: 'All good.',
+        criteria: [],
+        findings: [],
+        runtimeNotes: [],
+      },
     });
+  });
+
+  it('reads the criteria table, and gives no rows when the section is missing or malformed', () => {
+    const missing = parseReview(
+      '## Review round 1\nVerdict: PASS\nSummary: ok.\n### Findings\nNone.\n',
+    );
+    expect(missing).toMatchObject({ ok: true, report: { criteria: [] } });
+    const malformed = parseReview(
+      '## Review round 1\nVerdict: PASS\nSummary: ok.\n### Acceptance criteria\n' +
+        '| AC | Result | Evidence |\n| --- | --- | --- |\n| AC1 | maybe | x |\nAC2 pass x\n' +
+        '| AC3 | pass |\n### Findings\nNone.\n',
+    );
+    expect(malformed).toMatchObject({ ok: true, report: { criteria: [] } });
+  });
+
+  it('keeps at most LIST_CAP criteria rows', () => {
+    const rows = Array.from(
+      { length: LIST_CAP + 5 },
+      (_, index) => `| AC${index + 1} | pass | x |`,
+    );
+    const result = parseReview(
+      `## Review round 1\nVerdict: PASS\nSummary: ok.\n### Acceptance criteria\n${rows.join('\n')}\n`,
+    );
+    expect(result).toMatchObject({ ok: true, report: { criteria: { length: LIST_CAP } } });
   });
 
   it('fails when ISSUES has no findings, and when PASS has one', () => {

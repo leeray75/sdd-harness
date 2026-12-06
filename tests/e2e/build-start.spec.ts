@@ -302,7 +302,7 @@ test.describe('the Workspace build with the fake model server', () => {
       await expect(page.getByRole('radio', { name: /Revise the spec/ })).toBeChecked();
       await expect(page.getByRole('radio', { name: /Continue as a deviation/ })).toBeVisible();
       await nextBar(page).getByRole('button', { name: 'Stop the build', exact: true }).click();
-      await expect(nextBar(page)).toContainText('Review the result', LONG);
+      await expect(nextBar(page)).toContainText('Approve the result to commit and push', LONG);
       await expect(
         page.locator('.build-card__outcome', { hasText: 'Stopped by the user' }),
       ).toBeVisible(LONG);

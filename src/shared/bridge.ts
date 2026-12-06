@@ -68,6 +68,25 @@ export interface FeatureDocs {
   files: Record<FeatureDocName, FeatureDocFile>;
   /** The build's facts (D59): its ledger, its text, its tasks, and whether a controller is live. */
   build: FeatureBuild;
+  /** The ship facts (D60), read only at build-done and closed; null at any other node. */
+  ship: ShipState | null;
+}
+
+/**
+ * What the ship step shows after approval (p6-review-and-ship, D60). Read with local git reads only; a failed read gives
+ * null for its field, and an unknown push state reads as not pushed.
+ */
+export interface ShipState {
+  /** SUMMARY's Git state line holds the approved mark. */
+  approved: boolean;
+  /** The branch has an upstream and is not ahead of it; null when git fails. */
+  pushed: boolean | null;
+  /** The short id of HEAD; null when git fails. */
+  commit: string | null;
+  /** The current branch; null when HEAD is detached or git fails. */
+  branch: string | null;
+  /** The message approve-result would commit; null when the feature has no valid folder path. */
+  proposedMessage: string | null;
 }
 
 /** One feature's build as the documents read gives it (p6-build-start, D59). */
@@ -156,6 +175,7 @@ export const IPC_CHANNELS = {
   buildPause: 'harness:build-pause',
   buildResume: 'harness:build-resume',
   buildState: 'harness:build-state',
+  buildChanges: 'harness:build-changes',
   featureDocs: 'harness:feature-docs',
   featureDocsWatch: 'harness:feature-docs-watch',
   storySource: 'harness:story-source',
@@ -181,6 +201,11 @@ export type BuildResult = { ok: true } | { ok: false; reason: string };
 /** A feature's build state for the window (D59). A feature with no controller reads as not live. */
 export interface BuildStateResult {
   live: boolean;
+  /**
+   * A build controller exists in this session for the feature (p6-review-and-ship, D60): true also at build-done, when
+   * Ask for changes is still possible, and false after a restart.
+   */
+  hasController: boolean;
   pausedBy: 'you' | 'spec problem' | null;
   revisionsLeft: number;
   pauseRequested: boolean;
@@ -220,6 +245,15 @@ export interface HarnessBridge {
    * right after a user gesture.
    */
   humanAction(request: HumanRequest): Promise<HumanActionResult>;
+  /**
+   * Ask for changes (p6-review-and-ship, D60): one to twenty notes, one change each, sent to the live build's change
+   * round. A user event, not a human-only action. Returns once the round is started; a refusal names its fixed reason.
+   */
+  buildChanges(request: {
+    project: string;
+    feature: string;
+    items: string[];
+  }): Promise<BuildResult>;
   /**
    * Approve plan (p6-next-bar, D58): sets the feature's PLAN.md to approved and starts the planner for the spec. Not a
    * human-only action; main checks the sender and the exact request. A refusal names its fixed reason, and nothing changes.

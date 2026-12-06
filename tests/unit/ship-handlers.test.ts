@@ -112,6 +112,30 @@ describe('ship handlers: refusals', () => {
   });
 });
 
+describe('ship handlers: the commit message (D60)', () => {
+  it('passes the message of approve-result to the ship step, and none when the request has none', async () => {
+    const handlers = handlersWith();
+    await handlers['approve-result']({
+      action: 'approve-result',
+      project: PROJECT_ID,
+      feature: FEATURE,
+      message: 'T-1: Ship the review',
+    });
+    expect(ship.approveResult).toHaveBeenLastCalledWith(
+      expect.anything(),
+      root,
+      FEATURE,
+      expect.objectContaining({ message: 'T-1: Ship the review' }),
+    );
+    await handlers['approve-result']({
+      action: 'approve-result',
+      project: PROJECT_ID,
+      feature: FEATURE,
+    });
+    expect(vi.mocked(ship.approveResult).mock.lastCall?.[3]).not.toHaveProperty('message');
+  });
+});
+
 describe('ship handlers: the lock', () => {
   it('calls onLockChanged after a successful change', async () => {
     vi.mocked(ship.approveResult).mockResolvedValueOnce({ ok: true });

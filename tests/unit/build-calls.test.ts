@@ -185,11 +185,14 @@ describe('the build start call (D59)', () => {
     expect(harness.changed).toHaveBeenCalledWith(PROJECT, FEATURE);
     expect(harness.calls.controllerOf(PROJECT, FEATURE)).toBeDefined();
     await settle();
-    // The stub job fails, so the build ends failed: its event line is saved and the outcome is logged once.
-    expect(harness.events).toEqual(['build-failed']);
+    // The stub job fails, so the build ends failed. A failed build still reaches build-done (END_BUILD), so the
+    // build-finished line is saved first, then the build-failed line, and the outcome is logged once (D60).
+    await vi.waitFor(() => expect(harness.events).toEqual(['build-finished', 'build-failed']), {
+      timeout: 10_000,
+    });
     expect(harness.log.info).toHaveBeenCalledWith('build: failed');
     expect(existsSync(folderPath('SUMMARY.md'))).toBe(true);
-  });
+  }, 20_000);
 
   it('saves the build-interrupted line before the receipt when the ledger was interrupted', async () => {
     await lockFeature();
@@ -224,6 +227,58 @@ describe('the build start call (D59)', () => {
     expect(sessions.event).not.toHaveBeenCalled();
     expect(sessions.receipt).not.toHaveBeenCalled();
   });
+});
+
+describe('the ask-for-changes call (D60)', () => {
+  const CHANGE = { ...START, items: ['Fix the label', '  Add a test  '] };
+  const OTHER: HumanActionSender = { senderId: 9, frameUrl: 'https://example.invalid/' };
+
+  it('refuses a sender that is not the app window, and a request with a wrong shape', async () => {
+    const untrusted = harnessWith({ isTrustedSender: () => false });
+    expect(await untrusted.calls.changes(OTHER, CHANGE)).toEqual({
+      ok: false,
+      reason: BUILD_REASONS.request,
+    });
+    const harness = harnessWith();
+    for (const items of [[], ['   '], ['x'.repeat(501)], Array(21).fill('x'), 'one']) {
+      expect(await harness.calls.changes(TRUSTED, { ...START, items })).toEqual({
+        ok: false,
+        reason: BUILD_REASONS.request,
+      });
+    }
+  });
+
+  it('refuses with noLive when no build of the feature came from this session', async () => {
+    const harness = harnessWith();
+    expect(await harness.calls.changes(TRUSTED, CHANGE)).toEqual({
+      ok: false,
+      reason: BUILD_REASONS.noLive,
+    });
+  });
+
+  it('refuses with notDone while the build runs, and runs the change round once it is done', async () => {
+    await lockFeature();
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const harness = harnessWith({}, failingRunner(gate));
+    expect(await harness.calls.start(TRUSTED, START)).toEqual({ ok: true });
+    expect(await harness.calls.changes(TRUSTED, CHANGE)).toEqual({
+      ok: false,
+      reason: BUILD_REASONS.notDone,
+    });
+    release();
+    await settle();
+    // The failed build still ends at build-done, so the change round is accepted and runs in the background.
+    expect(await harness.calls.changes(TRUSTED, CHANGE)).toEqual({ ok: true });
+    await vi.waitFor(
+      () => expect(harness.events.filter((event) => event === 'build-finished')).toHaveLength(2),
+      { timeout: 10_000 },
+    );
+    expect(harness.log.info).toHaveBeenCalledWith('build: changes requested');
+    expect(harness.receipts).toEqual(['started-build']);
+  }, 20_000);
 });
 
 describe('the pause and the paused choices (D59)', () => {
@@ -278,6 +333,7 @@ describe('the build state call (D59)', () => {
     const harness = harnessWith();
     expect(harness.calls.state(TRUSTED, START)).toEqual({
       live: false,
+      hasController: false,
       pausedBy: null,
       revisionsLeft: 2,
       pauseRequested: false,

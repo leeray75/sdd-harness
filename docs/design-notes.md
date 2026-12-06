@@ -191,11 +191,15 @@ In v1 the Ticket tab holds the child ticket as a draft ("draft · copy to Jira")
 
 **The height cap (p6-next-bar, revisions 1 and 2; D57 amended).** The chat keeps room beside the pane and the Next bar. The app's own choice (the default, a stored height, or a resize, until the user opens the pane) caps the body at the free height less 160 px; when that is under 120 px the pane shows collapsed, without changing the saved state. An Expand or a drag is the user's choice: the body is at least 120 px, the chat may shrink, and the message box stays inside the window. A drag stops at the free height. At 1280 by 800 and 1440 by 900 the pane starts collapsed, and a stored open state alone does not count as the user's choice after a reload.
 
+**Built so far (p6-review-and-ship, D60): the Report tab.** The Report tab shows a one-line summary ("Built in n review rounds. a of m acceptance criteria pass. f files changed.") and one row per acceptance criterion, with the id in mono, the title from SPECS.md and a pass or fail chip in words. Its facts column gives the status (Waiting for your approval, Approved · push failed, Committed and pushed, or Shipped), the branch, and the commit once it is made (`src/shared/documents-pane.ts`, `DocumentsPane.tsx`).
+
 ### Next bar
 
 A rounded bar directly above the message box (or at the bottom of Build and wizard pages): icon tile, a small "Next" label, the action as a sentence, an optional one-line explanation, and up to three buttons (primary first). Four styles: amber (human-only decision), blue (normal next step), blue with a spinner (agents working; offers Pause or See every step), green (finished). It never disappears; when there is nothing to do it offers the next feature.
 
 **Built so far (p6-next-bar, D58).** The bar is built in `src/renderer/workspace/NextBar.tsx` (styles in `NextBar.css`, tokens only), derived by `nextBarOf` in `src/shared/next-bar.ts`. It is a labelled region with `aria-live="polite"`, and sits in the message box's 800 px column. The four styles use the design's tokens: amber (the gate button and the lock tile), blue, working (the spinner tile with Stop) and green (the check tile). The texts are the table of `NEXT_BAR_TEXTS`. A disabled button shows its reason as its title and in a visually hidden description, and a refusal shows in an alert line under the bar. Approve plan, Approve spec, Ask for changes and Stop are wired; the build, review and ship buttons wait for rows 4 to 6 (§7).
+
+**Built so far (p6-review-and-ship, D60).** The review and ship rows are built: at build-done the amber bar offers Approve and push, Ask for changes and Not yet, and then Mark as done or Push again; at closed the green bar offers Copy ticket. The buttons follow `ship` (the documents read's ship facts) and `buildLive` (a controller is in this session). The Next bar's `NextBar.tsx` carries the new handlers.
 
 ### Choice cards and wizards
 
@@ -261,7 +265,20 @@ Labels above fields (12px, `text/muted`). Inputs 38–40px, `bg/app` fill, `bord
 - **Paused for a spec problem.** Amber banner, the spec text and the conflicting rule side by side, three choice cards, and a suggested spec diff in the side panel. Updating the spec reopens approval; the build resumes from the paused round.
 - **Round limit reached.** All rounds shown, the open issue with measured value and limit, and three choices: Ask for changes (one extra round, counted separately), Approve as it is (issue goes in the report and a follow-up is drafted), Not yet.
 
-**Built so far (p6-build-start, D59): steps 4 and 5.** Step 4 (the spec is approved, and Start build) is built: the Next bar's Start build and Not now, and the "Who does what" card in the chat, with its Change disabled until phase 8. Step 5 (the build runs) is built: the "Started the build" receipt with the build card (the rounds, the tasks' progress and See every step), the working bar with See every step and Pause, the Tasks tab counting up as tasks.md is ticked, and the paused choices. The Build view and the Tasks panel's states (phase 7) and the review (row 5) are not built yet.
+**Built so far (p6-build-start, D59): steps 4 and 5.** Step 4 (the spec is approved, and Start build) is built: the Next bar's Start build and Not now, and the "Who does what" card in the chat, with its Change disabled until phase 8. Step 5 (the build runs) is built: the "Started the build" receipt with the build card (the rounds, the tasks' progress and See every step), the working bar with See every step and Pause, the Tasks tab counting up as tasks.md is ticked, and the paused choices. The Build view and the Tasks panel's states (phase 7) are not built yet.
+
+**Built so far (p6-review-and-ship, D60): steps 6 and 7.** The review result is built: the card under "Build finished" with the four numbers (criteria pass, files changed, review rounds, issues fixed), the sentence that names the Report tab, and the commit message with Edit, which keeps an edit for the Approve click. Ask for changes opens a notes field (one change per line) and runs a change round. The amber bar offers Approve and push, Ask for changes and Not yet; after the push it offers Mark as done, and after a failed push Push again. The receipts "Approved the result" (amber, with the ship reply: the commit, the push and the ticket draft) and "Marked as done" (green, with the shipped card: the follow-ups from SUMMARY, or "No follow-ups", and Copy ticket) are saved in the chat, and the bar at closed is green with Copy ticket.
+
+### Kept differences from the review and shipped designs (p6-review-and-ship, AC9)
+
+- **No "tests pass" number.** The four numbers are criteria pass, files changed, review rounds and issues fixed. Nothing records a test count (a writer's word is not a run), so the review rounds stand in for it.
+- **No time or cost lines** on the review or shipped cards; they wait for phase 8 (models and cost).
+- **No View diff.** The changed lines are not offered from the review card; the Report tab and the changed files are the review's record.
+- **Files changed is in SUMMARY's body,** as the list of its changes table, not a list with line counts.
+- **No Start next feature and no Open pull request.** They are row 6. The shipped card and the closed bar offer Copy ticket only.
+- **No "Claude · time" header on the review card.** The card is drawn in the chat column without the assistant's avatar and time line, as the cards of the build are; Flow5Done draws it under a Claude message.
+- **The commit row is inline, not boxed.** The message in mono and its Edit button sit in one row under the tiles, not in a bordered box.
+- **No check tile on the shipped card.** The shipped card has its title in green and the follow-ups, with no check icon tile as Flow6Closed draws.
 
 ### Models and agents (page 3)
 

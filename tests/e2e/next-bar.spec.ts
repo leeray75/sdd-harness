@@ -387,14 +387,18 @@ test.describe('the Next bar with the fake model server', () => {
     }
   });
 
-  test('(g) a shipped feature shows the green bar with no button', async () => {
+  test('(g) a shipped feature shows the green bar with Copy ticket', async () => {
     const app = await launchApp(fixture.userData, fakeModelEnv(server.url));
     try {
       const page = await openWorkspace(app);
       await openItem(page, DONE_FEATURE);
       await expect(nextBar(page)).toHaveClass(/next-bar--green/);
-      await expect(nextBar(page)).toContainText('Shipped. Start the next feature?');
-      await expect(nextBar(page).getByRole('button')).toHaveCount(0);
+      await expect(nextBar(page)).toContainText('Shipped');
+      // The closed bar offers Copy ticket (p6-review-and-ship, D60); Start next feature is row 6.
+      await expect(nextBar(page).getByRole('button')).toHaveCount(1);
+      await expect(
+        nextBar(page).getByRole('button', { name: 'Copy ticket', exact: true }),
+      ).toBeVisible();
     } finally {
       await app.close();
     }

@@ -55,11 +55,21 @@ export interface ReviewFinding {
   specLine: string | null;
 }
 
+/** The reviewer's result for one acceptance criterion of SPECS.md (D60, the review result). */
+export interface CriterionResult {
+  /** The criterion's id, such as AC1. */
+  id: string;
+  result: 'pass' | 'fail';
+  evidence: string;
+}
+
 export interface ReviewReport {
   /** The round number, or the string U<k> of a change round. */
   round: number | string;
   verdict: 'PASS' | 'ISSUES';
   summary: string;
+  /** The Acceptance criteria table; empty when the section is missing or has no valid row. */
+  criteria: CriterionResult[];
   findings: ReviewFinding[];
   runtimeNotes: string[];
 }
@@ -262,6 +272,31 @@ export function parseFindingsAnalysis(text: string): ParseResult<FindingsAnalysi
   }
 }
 
+/**
+ * Reads the Acceptance criteria table of a review body. A missing section, or a row that is not
+ * an AC id with pass or fail, gives no row; it never fails the parse.
+ */
+function criteriaOf(body: string[]): CriterionResult[] {
+  const at = body.findIndex((line) => line.trim() === '### Acceptance criteria');
+  if (at === -1) {
+    return [];
+  }
+  const rows: CriterionResult[] = [];
+  for (const line of sectionFrom(body, at, /^#{2,3} /)) {
+    const cells = cellsOf(line);
+    if (cells === null || cells.length < 3 || isSeparatorRow(cells)) {
+      continue;
+    }
+    const id = (cells[0] ?? '').replace(/[*`]/g, '').trim();
+    const result = (cells[1] ?? '').replace(/[*`]/g, '').trim().toLowerCase();
+    if (!/^AC\d+$/.test(id) || (result !== 'pass' && result !== 'fail')) {
+      continue;
+    }
+    rows.push({ id, result, evidence: cap(cells[2] ?? '') });
+  }
+  return rows.slice(0, LIST_CAP);
+}
+
 /** Reads one `- id:` block of the Findings list into a finding, or returns a fixed reason. */
 function findingOf(fields: Map<string, string>): ParseResult<ReviewFinding> {
   const get = (key: string): string => fields.get(key) ?? '';
@@ -365,6 +400,7 @@ export function parseReview(text: string): ParseResult<ReviewReport> {
         round,
         verdict,
         summary,
+        criteria: criteriaOf(body),
         findings: findings.slice(0, LIST_CAP),
         runtimeNotes: capList(runtimeNotes),
       },

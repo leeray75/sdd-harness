@@ -93,15 +93,17 @@ export interface AskCard {
 export type AnswerLine =
   { card: string; at: number; choice: number } | { card: string; at: number; message: string };
 
-export type EventName = 'feature-started' | 'spec-locked' | 'build-interrupted' | 'build-failed';
+export type EventName =
+  'feature-started' | 'spec-locked' | 'build-interrupted' | 'build-failed' | 'build-finished';
 
-/** The event names of the build (D59): a saved line each, with the texts of BUILD_EVENT_TEXTS. */
-export const BUILD_EVENT_NAMES = ['build-interrupted', 'build-failed'] as const;
+/** The event names of the build (D59, D60): a saved line each, with the texts of BUILD_EVENT_TEXTS. */
+export const BUILD_EVENT_NAMES = ['build-interrupted', 'build-failed', 'build-finished'] as const;
 
-/** The fixed texts of the build's event lines (D59). */
+/** The fixed texts of the build's event lines (D59, D60). */
 export const BUILD_EVENT_TEXTS: Readonly<Record<(typeof BUILD_EVENT_NAMES)[number], string>> = {
   'build-interrupted': 'The build stopped when the app closed',
   'build-failed': 'The build could not finish. Its report is in the Report tab.',
+  'build-finished': 'Build finished',
 };
 
 /** An `event` line (D53): a fixed event of a feature. */
@@ -113,7 +115,8 @@ export interface EventLine {
 }
 
 /** The keys of a receipt: the approvals the app saves in a session (D58). */
-export type ReceiptKey = 'approved-plan' | 'approved-spec' | 'started-build';
+export type ReceiptKey =
+  'approved-plan' | 'approved-spec' | 'started-build' | 'approved-result' | 'marked-done';
 
 /** A `receipt` line (D58): a fixed receipt of a feature. Its text and tone come from RECEIPT_TEXTS, never the line. */
 export interface ReceiptLine {
@@ -132,6 +135,8 @@ export const RECEIPT_TEXTS: Record<ReceiptKey, { text: string; tone: 'green' | '
     'approved-plan': { text: 'Approved the plan', tone: 'green' },
     'approved-spec': { text: 'Approved the spec', tone: 'amber' },
     'started-build': { text: 'Started the build', tone: 'blue' },
+    'approved-result': { text: 'Approved the result', tone: 'amber' },
+    'marked-done': { text: 'Marked as done', tone: 'green' },
   };
 
 /**

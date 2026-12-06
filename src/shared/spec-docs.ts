@@ -5,6 +5,7 @@
 // absent, and returns a result with a list of problems. None of them throws.
 // docs/workflow-engine.md ("Document layer") is the reference for this module.
 
+import type { CriterionResult } from './build-reports';
 import { FEATURE_SLUG_PATTERN, MAX_FEATURE_LENGTH } from './human-actions';
 
 // ---------------------------------------------------------------------------------------------
@@ -477,4 +478,127 @@ export function parseLedger(text: string | null): LedgerFile {
     outcome,
     problems,
   };
+}
+
+/** What SUMMARY.md says about a finished build (p6-review-and-ship, Design §3). Null or '' where the text has none. */
+export interface SummaryFile {
+  /** The `Outcome:` value as written, '' when absent. */
+  outcome: string;
+  /** The number in `Review rounds:`, null when absent. */
+  reviewRounds: number | null;
+  /** The `Findings: <a> fixed of <b>` line, null when absent. */
+  findings: { fixed: number; total: number } | null;
+  /** The rows of the Acceptance criteria table; null when the section says not reported or is missing. */
+  criteria: CriterionResult[] | null;
+  /** The rows of the Files changed table as written; null when the section says not recorded or is missing. */
+  files: string[] | null;
+  /** The first line under `## Git state`, '' when absent. */
+  gitState: string;
+  /** True when the Git state line holds `approved; committed and pushed` (the ship step's mark). */
+  approved: boolean;
+  /** The bullets of `## Needs a runtime check`, without `none`. */
+  runtimeChecks: string[];
+  /** The bullets of `## Open issues`, without `none`. */
+  openIssues: string[];
+}
+
+/** The text under a `## <heading>` line, up to the next `## ` line; null when there is no such heading. */
+function summarySection(body: string, heading: string): string[] | null {
+  const lines = body.split('\n');
+  const at = lines.findIndex((line) => line.trim() === `## ${heading}`);
+  if (at === -1) return null;
+  const rest = lines.slice(at + 1);
+  const end = rest.findIndex((line) => /^## /.test(line));
+  return end === -1 ? rest : rest.slice(0, end);
+}
+
+/** The non-blank lines of a section, trimmed. */
+function contentLines(section: string[] | null): string[] {
+  return (section ?? []).map((line) => line.trim()).filter((line) => line !== '');
+}
+
+/** The bullets of a section, without the bullet marks, leaving out `none`. */
+function bulletsOf(section: string[] | null): string[] {
+  return (section ?? [])
+    .map((line) => /^\s*-\s+(.*)$/.exec(line)?.[1]?.trim() ?? '')
+    .filter((text) => text !== '' && text.toLowerCase() !== 'none');
+}
+
+/** The cells of a table row, or null when the line is not a row. */
+function summaryCells(line: string): string[] | null {
+  const trimmed = line.trim();
+  if (!trimmed.startsWith('|')) return null;
+  const inner = trimmed.replace(/^\|/, '').replace(/(?<!\\)\|$/, '');
+  return inner.split(/(?<!\\)\|/).map((cell) => cell.trim().replace(/\\\|/g, '|'));
+}
+
+/**
+ * Parses SUMMARY.md (p6-review-and-ship, Design §3): the outcome, the review rounds, the findings
+ * line, the criteria and files tables, the Git state line, and the runtime checks and open issues.
+ * A null or empty text gives every field empty or null. It never throws.
+ */
+export function parseSummary(text: string | null): SummaryFile {
+  const empty: SummaryFile = {
+    outcome: '',
+    reviewRounds: null,
+    findings: null,
+    criteria: null,
+    files: null,
+    gitState: '',
+    approved: false,
+    runtimeChecks: [],
+    openIssues: [],
+  };
+  try {
+    if (typeof text !== 'string') return empty;
+    const body = plain(text);
+    const outcome = firstValue(body, /^Outcome:[ \t]*(.*?)[ \t]*$/m) ?? '';
+    const roundsValue = firstValue(body, /^Review rounds:[ \t]*(\d+)/m);
+    const findingsMatch = /^Findings:[ \t]*(\d+) fixed of (\d+)[ \t]*$/m.exec(body);
+
+    const criteriaSection = summarySection(body, 'Acceptance criteria');
+    const criteriaText = contentLines(criteriaSection);
+    let criteria: CriterionResult[] | null = null;
+    if (criteriaSection !== null && criteriaText[0] !== 'not reported') {
+      criteria = [];
+      for (const line of criteriaSection) {
+        const cells = summaryCells(line);
+        if (cells === null || cells.length < 3) continue;
+        const id = cells[0] ?? '';
+        const result = (cells[1] ?? '').toLowerCase();
+        if (!/^AC\d+$/.test(id) || (result !== 'pass' && result !== 'fail')) continue;
+        criteria.push({ id, result, evidence: cells[2] ?? '' });
+      }
+    }
+
+    const filesSection = summarySection(body, 'Files changed');
+    let files: string[] | null = null;
+    if (filesSection !== null && contentLines(filesSection)[0] !== 'not recorded') {
+      files = [];
+      for (const line of filesSection) {
+        const cells = summaryCells(line);
+        if (cells === null || cells[0] === 'File' || cells.every((cell) => /^:?-+:?$/.test(cell))) {
+          continue;
+        }
+        files.push(line.trim());
+      }
+    }
+
+    const gitState = contentLines(summarySection(body, 'Git state'))[0] ?? '';
+    return {
+      outcome,
+      reviewRounds: roundsValue === null ? null : Number(roundsValue),
+      findings: findingsMatch
+        ? { fixed: Number(findingsMatch[1]), total: Number(findingsMatch[2]) }
+        : null,
+      criteria,
+      files,
+      gitState,
+      approved: gitState.includes('approved; committed and pushed'),
+      runtimeChecks: bulletsOf(summarySection(body, 'Needs a runtime check')),
+      openIssues: bulletsOf(summarySection(body, 'Open issues')),
+    };
+  } catch {
+    return empty;
+  }
 }

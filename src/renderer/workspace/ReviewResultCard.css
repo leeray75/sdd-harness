@@ -1,0 +1,163 @@
+/* The review result card (p6-review-and-ship, D60, design-notes §7 step 6). Tokens only: no hex in this file. The card sits in
+   the chat column under the "Build finished" line, with the card radius and the chat's surface. */
+
+.review-card {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  max-width: 640px;
+  padding: var(--space-14) var(--space-16);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+}
+
+.review-card__tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.review-card__tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-8) var(--space-10);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--bg-chip);
+}
+
+.review-card__value {
+  font-family: var(--font-mono);
+  font-size: var(--size-body);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+.review-card__tile-label {
+  font-size: var(--size-label);
+  letter-spacing: var(--letter-spacing-label);
+  color: var(--text-muted);
+}
+
+.review-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-12);
+}
+
+.review-card__sentence {
+  margin: 0;
+  font-size: var(--size-body);
+  line-height: var(--line-height-body);
+  color: var(--text-secondary);
+}
+
+.review-card__commit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.review-card__label {
+  font-size: var(--size-label);
+  letter-spacing: var(--letter-spacing-label);
+  color: var(--text-muted);
+}
+
+.review-card__message {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius-control);
+  background: var(--bg-chip);
+  font-family: var(--font-mono);
+  font-size: var(--size-meta);
+  color: var(--text-primary);
+}
+
+.review-card__edit,
+.review-card__notes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  width: 100%;
+}
+
+.review-card__notes {
+  flex-direction: column;
+  align-items: stretch;
+  padding-top: var(--space-8);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.review-card__input,
+.review-card__textarea {
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: var(--space-6) var(--space-8);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--bg-chip);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--size-meta);
+}
+
+.review-card__textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+.review-card__input:focus-visible,
+.review-card__textarea:focus-visible,
+.review-card__edit-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.review-card__edit-button {
+  padding: var(--space-4) var(--space-10);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--accent-soft-text);
+  font-family: var(--font-ui);
+  font-size: var(--size-meta);
+  cursor: pointer;
+}
+
+.review-card__edit-button:disabled {
+  color: var(--text-faint);
+  cursor: default;
+}
+
+.review-card__actions {
+  display: flex;
+  gap: var(--space-8);
+}
+
+.review-card__alert {
+  flex: 0 0 100%;
+  margin: 0;
+  font-size: var(--size-meta);
+  color: var(--red-text);
+}
+
+@media (max-width: 560px) {
+  .review-card__tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

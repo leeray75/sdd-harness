@@ -80,6 +80,8 @@ export type GitLauncher = (
 /** The git operations of one place: the eight calls of the environment's git part (D41). */
 export interface Git {
   currentBranch(root: string): Promise<GitResult<{ branch: string } | { detached: true }>>;
+  /** The short id of HEAD's commit (p6-review-and-ship, D60). Read-only. */
+  headCommit(root: string): Promise<GitResult<string>>;
   defaultBranch(root: string): Promise<GitResult<string | null>>;
   changedPaths(root: string): Promise<GitResult<string[]>>;
   stage(root: string, paths: readonly string[]): Promise<GitStatus>;
@@ -205,6 +207,18 @@ export function createGit(launcher: GitLauncher): Git {
     if (name === 'HEAD') return { ok: true, value: { detached: true } };
     if (!isBranchName(name)) return { ok: false, code: 'failed' };
     return { ok: true, value: { branch: name } };
+  }
+
+  /**
+   * The short id of HEAD's commit (`rev-parse --short HEAD`, read-only). Only a hex id of 4 to 40
+   * characters is returned; any other output is a failure.
+   */
+  async function headCommit(root: string): Promise<GitResult<string>> {
+    const run = await runGit(root, ['rev-parse', '--short', 'HEAD']);
+    if (!run.ok) return run;
+    const id = run.stdout.trim();
+    if (!/^[0-9a-f]{4,40}$/.test(id)) return { ok: false, code: 'failed' };
+    return { ok: true, value: id };
   }
 
   /**
@@ -342,6 +356,7 @@ export function createGit(launcher: GitLauncher): Git {
 
   return {
     currentBranch,
+    headCommit,
     defaultBranch,
     changedPaths,
     stage,
@@ -357,6 +372,7 @@ export function createGit(launcher: GitLauncher): Git {
 const local = createGit(localLauncher);
 
 export const currentBranch = local.currentBranch;
+export const headCommit = local.headCommit;
 export const defaultBranch = local.defaultBranch;
 export const changedPaths = local.changedPaths;
 export const stage = local.stage;

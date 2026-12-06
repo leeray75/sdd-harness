@@ -65,6 +65,7 @@ describe('the preload bridge', () => {
       'addProject',
       'approvePlan',
       'build',
+      'buildChanges',
       'featureDocs',
       'getVersion',
       'humanAction',

@@ -457,6 +457,8 @@ Format: **Decision** · **Outcome** · **Why** · **Date**.
 
 ## D38 · Ship: git module, approve-result and mark-done, commit and push by the app, close
 
+- **Amended by D60 (`p6-review-and-ship`):** `approve-result` may carry the approved commit message (checked in main, committed verbatim), and the ship read `readShipState` and the receipts are in Ship and close. Without a message, the commit message is the one described below.
+
 - **Outcome:** `src/main/git/git.ts` is the only code that runs git. It calls the user's git CLI through `execFile`, with no shell, from the project root, with `GIT_TERMINAL_PROMPT=0` and `GCM_INTERACTIVE=never`. Local commands time out after 30 s and a push after 120 s. Each call returns its value or one of four codes: `git-missing`, `timeout`, `not-a-repo` or `failed`. Git's output is parsed there and never returned or logged. The read-only `ls-files` query that D31's protection ran from `protect.ts` moved there as `ignoredEntries`, with the same arguments and results.
   - `approve-result` (`src/main/workflow/ship.ts`, on the D33 channel) is legal only at build-done with the lock approved, with no controller build running, on a feature branch (not detached, and not the default branch). SUMMARY must hold a Git state line. It rewrites that line, stages the changed paths inside the allowed set (the File column of `changes.md`, `docs/specs/<feature>/`, and the state file), commits with `<ticket>: <summary>` or `<summary>`, and pushes with its upstream set. A failed push keeps the commit, and a second approval only pushes.
   - `mark-done` raises CLOSE through `transition()`, sets SPECS.md's status to `done`, removes the state file when it names the feature, and commits `Close <feature> spec` with those two paths only. It is legal only once the approved work is pushed. A closed feature whose close is unpushed is retried by pushing only.
@@ -909,3 +911,20 @@ Format: **Decision** · **Outcome** · **Why** · **Date**.
   - Revise as a human-only call of its own: a second gate for a choice that the human-only edit already gates.
   - Resume a build after a restart from its ledger with Mode 3: the histories are gone, so the resumed writer would not know what it wrote.
 - **Leaves out:** the review result, Approve and push, Ask for changes after the build, Not yet and Mark as done (row 5); Start next feature (row 6); the full Build view and the Tasks panel's build states (phase 7); the round-limit choice; choosing models (phase 8); and answers about the build in the chat.
+
+## D60 · The review result and the ship from the Workspace: the approved commit message is one checked field of approve-result, and the review and ship states are read from SUMMARY.md and local git
+
+- **Outcome:** `p6-review-and-ship` (D60) amends D33 and D38. The `approve-result` request may carry one optional field, `message`, and it is the only feature action with a fourth key: `approve-spec`, `mark-done` and `edit-approved-spec` keep their three keys. Main checks the message with `checkCommitMessage` (`src/shared/human-actions.ts`): it is a string that, after trimming, is 1 to 200 characters with no character below U+0020 and no U+007F, so no line break. A refusal is a fixed reason that echoes nothing, and `approveResult` runs the same check again before it uses the message. With a message, the commit uses the trimmed message verbatim; without one, it uses the formatted message of D38. `proposedCommitMessage` (`src/main/workflow/ship.ts`) is that formatted message, shown to the user before the approval. The edited text is kept only in the renderer until the click, so a restart shows the proposed message again.
+- **The review result:** the reviewer's output gains an Acceptance criteria table (one row per AC, `pass` or `fail`), which the parser keeps in memory and `renderSummary` writes into SUMMARY.md. The build ledger is unchanged. The Report tab, the four headline numbers and the shipped card read SUMMARY.md and SPECS.md through `parseSummary` and the documents read's `ship` field.
+- **The ship read:** `readShipState` reads the approval from SUMMARY's Git state line, and the push, the commit id and the branch from local git reads only (`aheadOfUpstream`, `headCommit` and `currentBranch`), with no fetch. An unknown push state reads as not pushed, so Mark as done stays hidden. The read runs only at build-done and closed.
+- **Why:**
+  - The user approves exactly what is committed (D4, PRD F2): one request carries the approval and the message, so nothing can change the message between the two.
+  - The message reaches git as one argument with no shell (D38), and a line break or a control character cannot reach the commit.
+  - The fourth key is accepted on one action only, so the other three requests keep their exact shape and the widened boundary is one checked field.
+  - Local refs only keep the documents read free of the network, and the fail-closed push state keeps the bar from offering Mark as done on a guess.
+- **Date:** 2026-12-06
+- **Alternatives not taken:**
+  - Saving the edited message to a file in the feature folder: a second write path, and a file in the commit.
+  - Letting the user edit only the summary after the ticket prefix: the whole commit message would still not be the one approved.
+  - A test count on the review card: nothing records one, so the review rounds number stands in (a kept difference of design-notes §7).
+- **Leaves out:** Start next feature and its summary carry-over, Open pull request and the clicks-only walk (row 6); publishing the child ticket to the tracker (v1.1, D8); a multi-line commit message; and keeping an edited message across a restart.

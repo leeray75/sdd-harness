@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  checkCommitMessage,
+  COMMIT_MESSAGE_REASON,
   DEV_PROJECT_ID,
   HUMAN_ACTION_IDS,
   isHumanActionId,
@@ -280,6 +282,60 @@ describe('parseHumanActionRequest: change-rules (D47)', () => {
       if (result.ok) throw new Error('expected a refusal');
       expect(result.reason).not.toContain(secret);
     }
+  });
+});
+
+describe('the approve-result message (D60)', () => {
+  const approve = (extra: Record<string, unknown>) =>
+    parseHumanActionRequest({
+      action: 'approve-result',
+      project: PROJECT,
+      feature: 'feat',
+      ...extra,
+    });
+
+  it('accepts a message on approve-result and returns it trimmed', () => {
+    expect(approve({ message: '  T-1: Ship the review  ' })).toEqual({
+      ok: true,
+      request: {
+        action: 'approve-result',
+        project: PROJECT,
+        feature: 'feat',
+        message: 'T-1: Ship the review',
+      },
+    });
+  });
+
+  it('refuses a message on the other three feature actions', () => {
+    for (const action of ['approve-spec', 'mark-done', 'edit-approved-spec']) {
+      const result = parseHumanActionRequest({
+        action,
+        project: PROJECT,
+        feature: 'feat',
+        message: 'T-1: Ship',
+      });
+      expect(result.ok).toBe(false);
+    }
+  });
+
+  it('refuses a message with no text, a line break, a control character, or over 200 characters', () => {
+    for (const message of ['', '   ', 'a\nb', 'a\u0000b', 'tab\tin', 'x'.repeat(201), 42, null]) {
+      expect(approve({ message })).toEqual({ ok: false, reason: COMMIT_MESSAGE_REASON });
+    }
+  });
+
+  it('accepts exactly 200 characters, and checkCommitMessage gives the trimmed text', () => {
+    expect(checkCommitMessage('x'.repeat(200))).toEqual({ ok: true, message: 'x'.repeat(200) });
+    expect(checkCommitMessage('x'.repeat(201))).toEqual({
+      ok: false,
+      reason: COMMIT_MESSAGE_REASON,
+    });
+    expect(checkCommitMessage('  ok  ')).toEqual({ ok: true, message: 'ok' });
+  });
+
+  it('never echoes the message in the reason', () => {
+    const secret = 'secret-text-\u0001';
+    expect(JSON.stringify(approve({ message: secret }))).not.toContain('secret-text');
   });
 });
 

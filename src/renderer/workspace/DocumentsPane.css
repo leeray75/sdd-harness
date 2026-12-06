@@ -600,3 +600,45 @@
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
+
+/* The Report tab (p6-review-and-ship, D60, Design §8): the summary line and the acceptance criteria rows above the body. */
+.docs-report {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  margin-bottom: var(--space-12);
+}
+
+.docs-report__line {
+  margin: 0;
+  font-size: var(--size-meta);
+  color: var(--text-secondary);
+}
+
+.docs-report__criteria {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.docs-report__row {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-8);
+  font-size: var(--size-meta);
+  color: var(--text-primary);
+}
+
+.docs-report__id {
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+}
+
+.docs-report__title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

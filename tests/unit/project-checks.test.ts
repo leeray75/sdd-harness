@@ -59,6 +59,7 @@ function recording<T extends object>(target: T, label: string, calls: string[]):
 function fakeGit(calls: string[], over: Partial<GitPart> = {}): GitPart {
   const defaults: GitPart = {
     currentBranch: async () => ({ ok: true, value: { branch: 'main' } }),
+    headCommit: async () => ({ ok: true, value: 'abc1234' }),
     defaultBranch: async () => ({ ok: true, value: null }),
     changedPaths: async () => ({ ok: true, value: [] }),
     stage: async () => ({ ok: true }),

@@ -13,7 +13,8 @@ import {
   type ChatStep,
 } from '../../shared/chat-sessions';
 import { specProblemOf, type BuildChoice } from '../../shared/build-run';
-import type { FeatureBuild } from '../../shared/bridge';
+import type { FeatureBuild, ShipState } from '../../shared/bridge';
+import type { Headline } from '../../shared/documents-pane';
 import type { PathId } from '../../shared/workflow';
 import { BuildCard } from './BuildCard';
 import { BuildChoiceCards } from './BuildChoiceCards';
@@ -22,7 +23,10 @@ import { Picker } from './Picker';
 import { ProgressSteps } from './ProgressSteps';
 import { QuestionCard, type CardAnswer } from './QuestionCard';
 import { Receipt } from './Receipt';
+import { ReviewResultCard } from './ReviewResultCard';
 import type { NextBarOutcome } from './NextBar';
+import { ShipReply } from './ShipReply';
+import { ShippedCard } from './ShippedCard';
 import { WhoDoesWhatCard } from './WhoDoesWhatCard';
 import './Chat.css';
 
@@ -58,6 +62,27 @@ export interface ChatBuildView {
   onSeeEverySteps: () => void;
   /** The paused choice, through the same call as the bar's button for it. */
   onChoice: (choice: BuildChoice) => Promise<NextBarOutcome>;
+  /** The ship facts (D60) of a build-done or closed feature, or null: the ship reply draws under its receipt. */
+  ship: ShipState | null;
+  /** The review result (D60) while SUMMARY.md exists, or null: the review card draws under "Build finished". */
+  review: ChatReview | null;
+}
+
+/** The review result's card and the shipped card (D60): their figures, their actions and their texts. */
+export interface ChatReview {
+  headlines: Headline[];
+  /** The commit message shown: the edited one, else the proposed one. */
+  message: string | null;
+  /** The approval has been made: the card is read-only. */
+  committed: boolean;
+  notesOpen: boolean;
+  onNotesOpenChange: (open: boolean) => void;
+  onReport: () => void;
+  onSaveMessage: (text: string) => void;
+  onSendChanges: (items: string[]) => Promise<NextBarOutcome>;
+  /** SUMMARY.md's runtime checks and open issues, for the shipped card. */
+  followUps: string[];
+  onCopyTicket: () => Promise<NextBarOutcome>;
 }
 
 export interface ChatViewProps {
@@ -259,7 +284,11 @@ function LiveCard({ live }: { live: LiveReply }) {
 /** The text of an event line (D53): the fixed texts of shared/chat-run.ts. */
 function eventText(item: Extract<ChatItem, { kind: 'event' }>): string {
   if (item.event === 'spec-locked') return SPEC_LOCKED_TEXT;
-  if (item.event === 'build-interrupted' || item.event === 'build-failed') {
+  if (
+    item.event === 'build-interrupted' ||
+    item.event === 'build-failed' ||
+    item.event === 'build-finished'
+  ) {
     return BUILD_EVENT_TEXTS[item.event];
   }
   return featureStartedText(item.feature);
@@ -330,8 +359,15 @@ export function ChatView({
   let previousAt: number | null = null;
   // The latest "Started the build" receipt of the linked feature carries the build card; earlier ones show none (D59).
   let latestBuildAt = -1;
+  // The latest "Build finished" line carries the review card; the latest approval and shipping carry their cards (D60).
+  let latestFinishedAt = -1;
+  let latestApprovedAt = -1;
+  let latestShippedAt = -1;
   items.forEach((item, at) => {
     if (item.kind === 'receipt' && item.receipt === 'started-build') latestBuildAt = at;
+    if (item.kind === 'event' && item.event === 'build-finished') latestFinishedAt = at;
+    if (item.kind === 'receipt' && item.receipt === 'approved-result') latestApprovedAt = at;
+    if (item.kind === 'receipt' && item.receipt === 'marked-done') latestShippedAt = at;
   });
   items.forEach((item, at) => {
     if (item.kind === 'message') {
@@ -388,6 +424,27 @@ export function ChatView({
           );
         }
       }
+      // The ship reply (D60) under the latest approval, and the shipped card under the latest shipping.
+      if (build !== null && build.feature === item.feature) {
+        if (item.receipt === 'approved-result' && at === latestApprovedAt && build.ship !== null) {
+          rows.push(
+            <li key={`ship-${at}`} className="chat__card">
+              <ShipReply ship={build.ship} message={build.review?.message ?? null} />
+            </li>,
+          );
+        }
+        if (item.receipt === 'marked-done' && at === latestShippedAt && build.review !== null) {
+          rows.push(
+            <li key={`shipped-${at}`} className="chat__card">
+              <ShippedCard
+                feature={item.feature}
+                followUps={build.review.followUps}
+                onCopyTicket={build.review.onCopyTicket}
+              />
+            </li>,
+          );
+        }
+      }
       return;
     }
     rows.push(
@@ -395,6 +452,32 @@ export function ChatView({
         <EventLine text={eventText(item)} />
       </li>,
     );
+    // The review card under the latest "Build finished" line, while SUMMARY.md exists (D60).
+    if (
+      build !== null &&
+      build.review !== null &&
+      item.kind === 'event' &&
+      item.event === 'build-finished' &&
+      at === latestFinishedAt &&
+      build.feature === item.feature
+    ) {
+      const review = build.review;
+      rows.push(
+        <li key={`review-${at}`} className="chat__card">
+          <ReviewResultCard
+            headlines={review.headlines}
+            message={review.message}
+            committed={review.committed}
+            readOnly={readOnly}
+            notesOpen={review.notesOpen}
+            onNotesOpenChange={review.onNotesOpenChange}
+            onReport={review.onReport}
+            onSaveMessage={review.onSaveMessage}
+            onSendChanges={review.onSendChanges}
+          />
+        </li>,
+      );
+    }
   });
 
   // The cards of the linked feature after the last line (D59): the Who does what card at spec-approved, and the paused

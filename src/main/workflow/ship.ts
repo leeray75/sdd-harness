@@ -9,6 +9,8 @@
 import { isRepoPath, type GitFailure } from '../git/git';
 import type { Environment } from '../env/types';
 import { SPECS_DIR, parseSpecs } from '../../shared/spec-docs';
+import { checkCommitMessage, COMMIT_MESSAGE_REASON } from '../../shared/human-actions';
+import type { ShipState } from '../../shared/bridge';
 import {
   MAX_SPEC_STATE_BYTES,
   SPEC_STATE_PATH,
@@ -38,6 +40,11 @@ export interface ShipOptions {
   controllerNode?: () => NodeId | null;
   /** The project's commit format (D40). Undefined takes the default format. */
   commitFormat?: string;
+  /**
+   * The commit message the user approved (D60). It is checked again before it is used and committed
+   * verbatim. Undefined takes the proposed message (D38).
+   */
+  message?: string;
 }
 
 /** The text that marks a Git state line as approved and pushed. */
@@ -82,6 +89,7 @@ export const SHIP_REASONS = {
   gitTimeout: 'git did not finish in time',
   gitNotRepo: 'the project is not a git repository',
   gitFailed: 'git could not complete the step',
+  commitMessage: COMMIT_MESSAGE_REASON,
 } as const;
 
 function refuse(reason: string): { ok: false; reason: string } {
@@ -259,6 +267,83 @@ async function pushBranch(
   return pushed.ok ? { ok: true } : refuse(failure);
 }
 
+/**
+ * The message approve-result would commit without one of its own (D38, D60): the project's commit
+ * format, with SPECS's ticket and the summary. Null when the feature has no valid folder path.
+ */
+export async function proposedCommitMessage(
+  env: Environment,
+  root: string,
+  feature: string,
+  commitFormat?: string,
+): Promise<string | null> {
+  const specsPath = await featureFilePath(env, root, feature, 'SPECS.md');
+  if (specsPath === null) return null;
+  const specsText = await readFeatureText(env, root, feature, 'SPECS.md', MAX_SPEC_FILE_BYTES);
+  const subtaskText = await readFeatureText(env, root, feature, 'SUBTASK.md', MAX_SPEC_FILE_BYTES);
+  const ticket = parseSpecs(specsText).ticket;
+  const format = commitFormat ?? DEFAULT_RULES.commitFormat;
+  return formatCommitMessage(format, ticket, commitSummary(feature, subtaskText, specsText));
+}
+
+/** The commit message of an approval: the checked message the user sent, or the proposed one. */
+async function messageFor(
+  env: Environment,
+  root: string,
+  feature: string,
+  options: ShipOptions,
+): Promise<Step<string>> {
+  if (options.message === undefined) {
+    const proposed = await proposedCommitMessage(env, root, feature, options.commitFormat);
+    return proposed === null ? refuse(SHIP_REASONS.folder) : { ok: true, value: proposed };
+  }
+  const checked = checkCommitMessage(options.message);
+  return checked.ok ? { ok: true, value: checked.message } : refuse(SHIP_REASONS.commitMessage);
+}
+
+/**
+ * Reads the ship state of a feature with local git reads only (no fetch). A failure gives the null
+ * fields, and the state is never a throw. An unknown push state reads as not pushed, so Mark as done
+ * stays hidden (D38).
+ */
+export async function readShipState(
+  env: Environment,
+  root: string,
+  feature: string,
+  commitFormat?: string,
+): Promise<ShipState> {
+  const empty: ShipState = {
+    approved: false,
+    pushed: null,
+    commit: null,
+    branch: null,
+    proposedMessage: null,
+  };
+  try {
+    const summaryText = await readFeatureText(
+      env,
+      root,
+      feature,
+      'SUMMARY.md',
+      MAX_SPEC_FILE_BYTES,
+    );
+    const gitState = summaryText === null ? null : gitStateOf(summaryText);
+    const head = await env.git.currentBranch(root);
+    const ahead = await env.git.aheadOfUpstream(root);
+    const commit = await env.git.headCommit(root);
+    const proposed = await proposedCommitMessage(env, root, feature, commitFormat);
+    return {
+      approved: gitState !== null && gitState.includes(APPROVED_MARK),
+      pushed: ahead.ok ? ahead.value.upstream && ahead.value.ahead === 0 : null,
+      commit: commit.ok ? commit.value : null,
+      branch: head.ok && 'branch' in head.value ? head.value.branch : null,
+      proposedMessage: proposed,
+    };
+  } catch {
+    return empty;
+  }
+}
+
 /** Restores one text file after a failed step. A failure to restore is ignored. */
 async function restore(env: Environment, path: string, text: string): Promise<void> {
   await writeAtomic(env, path, text).catch(() => undefined);
@@ -309,15 +394,10 @@ async function approveInner(
     return refuse(SHIP_REASONS.outside);
   }
 
-  const specsText = await readFeatureText(env, root, feature, 'SPECS.md', MAX_SPEC_FILE_BYTES);
-  const subtaskText = await readFeatureText(env, root, feature, 'SUBTASK.md', MAX_SPEC_FILE_BYTES);
-  const ticket = parseSpecs(specsText).ticket;
-  const format = options.commitFormat ?? DEFAULT_RULES.commitFormat;
-  const message = formatCommitMessage(
-    format,
-    ticket,
-    commitSummary(feature, subtaskText, specsText),
-  );
+  // The message the user approved is checked again here (D60); without one, the proposed message is used.
+  const picked = await messageFor(env, root, feature, options);
+  if (!picked.ok) return picked;
+  const message = picked.value;
 
   const approvedLine = `Branch ${branch.value}; approved; committed and pushed in the commit that adds this report.`;
   const rewritten = withGitState(summaryText, approvedLine);

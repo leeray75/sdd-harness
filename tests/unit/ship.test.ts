@@ -19,6 +19,8 @@ import {
   firstHeading,
   gitStateOf,
   markDone,
+  proposedCommitMessage,
+  readShipState,
   SHIP_REASONS,
   withGitState,
   type ShipOptions,
@@ -207,6 +209,115 @@ afterEach(() => {
 // ---------------------------------------------------------------------------------------------
 // Pure helpers
 // ---------------------------------------------------------------------------------------------
+
+describe('approve-result with the approved commit message (D60, AC3)', () => {
+  it(
+    'commits the trimmed message verbatim and pushes',
+    async () => {
+      build({ ticket: 'T-42' });
+      expect(await approve({ message: '  T-42: Ship the review result  ' })).toEqual({ ok: true });
+      expect(subject()).toBe('T-42: Ship the review result');
+      expect(sh(remote, ['rev-parse', BRANCH]).trim()).toBe(head());
+    },
+    SLOW,
+  );
+
+  it(
+    'refuses a message that is empty, too long, or has a line break or a control character, and changes nothing',
+    async () => {
+      build({ ticket: 'T-42' });
+      const before = head();
+      const bad = ['', '   ', 'two\nlines', 'tab\there', 'x'.repeat(201), 'bell\u0007'];
+      for (const message of bad) {
+        expect(await approve({ message })).toEqual({
+          ok: false,
+          reason: SHIP_REASONS.commitMessage,
+        });
+      }
+      expect(head()).toBe(before);
+      expect(read(SUMMARY_REL)).toBe(SUMMARY_TEXT);
+      expect(status()).not.toBe('');
+    },
+    SLOW,
+  );
+
+  it(
+    'proposes the formatted message with the ticket and SUBTASK heading',
+    async () => {
+      build({ ticket: 'T-42' });
+      expect(await proposedCommitMessage(localEnvironment(), work, FEATURE)).toBe(
+        'T-42: Add the ship step',
+      );
+      expect(await proposedCommitMessage(localEnvironment(), work, 'Bad Feature')).toBeNull();
+    },
+    SLOW,
+  );
+});
+
+describe('readShipState (p6-review-and-ship, Design §4)', () => {
+  it(
+    'reads an unapproved build-done feature: not approved, not pushed, the branch and the proposed message',
+    async () => {
+      build({ ticket: 'T-42' });
+      const state = await readShipState(localEnvironment(), work, FEATURE);
+      expect(state).toEqual({
+        approved: false,
+        pushed: false,
+        commit: sh(work, ['rev-parse', '--short', 'HEAD']).trim(),
+        branch: BRANCH,
+        proposedMessage: 'T-42: Add the ship step',
+      });
+    },
+    SLOW,
+  );
+
+  it(
+    'reads an approved and pushed feature as approved and pushed, with the new commit',
+    async () => {
+      build({ ticket: 'T-42' });
+      expect(await approve()).toEqual({ ok: true });
+      const state = await readShipState(localEnvironment(), work, FEATURE);
+      expect(state).toMatchObject({
+        approved: true,
+        pushed: true,
+        commit: sh(work, ['rev-parse', '--short', 'HEAD']).trim(),
+        branch: BRANCH,
+      });
+    },
+    SLOW,
+  );
+
+  it(
+    'reads a failed push as approved and not pushed',
+    async () => {
+      build({ ticket: 'T-42' });
+      breakOrigin();
+      expect(await approve()).toEqual({ ok: false, reason: SHIP_REASONS.pushKept });
+      const state = await readShipState(localEnvironment(), work, FEATURE);
+      expect(state).toMatchObject({ approved: true, pushed: false });
+    },
+    SLOW,
+  );
+
+  it(
+    'gives a null push state when git fails, and never throws',
+    async () => {
+      build({ ticket: 'T-42' });
+      const base = localEnvironment();
+      const env = {
+        ...base,
+        git: {
+          ...base.git,
+          aheadOfUpstream: async () => ({ ok: false as const, code: 'failed' as const }),
+        },
+      };
+      const state = await readShipState(env, work, FEATURE);
+      expect(state.pushed).toBeNull();
+      expect(state.approved).toBe(false);
+    },
+    SLOW,
+  );
+});
 
 describe('commit message helpers', () => {
   it('flattens a heading to one line and caps it at 72 characters', () => {

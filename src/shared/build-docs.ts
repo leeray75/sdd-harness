@@ -6,7 +6,12 @@
 // Free text is flattened to one line, and table cells escape their pipes. So no value can start a
 // line that the ledger reads as a label.
 
-import type { FindingRow, ImplementationReport, ReviewFinding } from './build-reports';
+import type {
+  CriterionResult,
+  FindingRow,
+  ImplementationReport,
+  ReviewFinding,
+} from './build-reports';
 import type { PausedBy } from './spec-docs';
 
 /** The turn caps the job runner gives each job; the ledger header states them. */
@@ -24,6 +29,8 @@ export interface LedgerReview {
   findings: ReviewFinding[];
   /** The writer's decisions on these findings; empty until the writer has analysed them. */
   decisions: FindingRow[];
+  /** The reviewer's Acceptance criteria table for this review; empty when it has none. */
+  criteria: CriterionResult[];
   runtimeNotes: string[];
 }
 
@@ -196,6 +203,18 @@ function reviewName(entry: Extract<LedgerEntry, { kind: 'round' | 'change' }>): 
     : `user-requested change round U${entry.u}`;
 }
 
+/** The Acceptance criteria table of SUMMARY.md, or the line `not reported` when there is none. */
+function criteriaLines(criteria: CriterionResult[] | null): string[] {
+  if (criteria === null) {
+    return ['not reported'];
+  }
+  return [
+    '| AC | Result | Evidence |',
+    '| --- | --- | --- |',
+    ...criteria.map((row) => `| ${cell(row.id)} | ${cell(row.result)} | ${cell(row.evidence)} |`),
+  ];
+}
+
 /** SUMMARY.md: the header lines, then the sections the plugin's summary has, in order. */
 export function renderSummary(state: BuildState, changesText: string | null): string {
   const reviews = state.entries.filter(
@@ -223,6 +242,21 @@ export function renderSummary(state: BuildState, changesText: string | null): st
         ? 'Revise the spec, or start a new build.'
         : 'Review the open issues, then request changes or approve the result.';
   const listOrNone = (items: string[]): string[] => (items.length === 0 ? ['none'] : items);
+  // The criteria of the last review that has a table, and the finding counts for the Findings line.
+  const lastCriteria =
+    [...reviews].reverse().find((entry) => entry.review.criteria.length > 0)?.review.criteria ??
+    null;
+  const found = reviews.reduce((total, entry) => total + entry.review.findings.length, 0);
+  const fixed = reviews.reduce(
+    (total, entry) =>
+      total +
+      entry.review.findings.filter((finding) =>
+        entry.review.decisions.some(
+          (row) => row.finding === finding.id && row.decision === 'ACCEPT',
+        ),
+      ).length,
+    0,
+  );
 
   const out = [
     `# Summary: ${line(state.feature)}`,
@@ -231,6 +265,7 @@ export function renderSummary(state: BuildState, changesText: string | null): st
     `Date: ${line(state.date)}`,
     `Outcome: ${outcome}`,
     `Review rounds: ${roundCount}, change rounds: ${changeCount}`,
+    `Findings: ${fixed} fixed of ${found}`,
     `Models: writer ${line(state.models.writer)}, reviewer ${line(state.models.reviewer)}`,
     '',
     '## What was built',
@@ -249,7 +284,7 @@ export function renderSummary(state: BuildState, changesText: string | null): st
     '',
     '## Acceptance criteria',
     '',
-    'The reviewer checked the acceptance criteria of SPECS.md in each review round. The results are in the review ledger.',
+    ...criteriaLines(lastCriteria),
     '',
     '## Needs a runtime check',
     '',
