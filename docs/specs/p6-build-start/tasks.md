@@ -44,7 +44,7 @@ Work in order. After each task, run its check, then tick the box.
 
   **Check:** `pnpm typecheck` and `pnpm lint` pass; `grep -nE '#[0-9a-fA-F]{3,8}\b' src/renderer/workspace/WhoDoesWhatCard.css src/renderer/workspace/BuildCard.css src/renderer/workspace/BuildChoiceCards.css` finds nothing.
 
-- [ ] **T6: e2e and the design comparison.**
+- [x] **T6: e2e and the design comparison.** (Confirmed on CI run 47653960114, green on all four jobs; the clipboard read-back tests cannot pass on the local machine.)
   - Add `tests/e2e/build-start.spec.ts`, scenarios (a) to (h), with the fake model server scripted for the writer and the reviewer (Design §8).
   - Save the captures and compare them with Flow3Approved and Flow4Building.
   - (AC4–AC10)
@@ -57,7 +57,7 @@ Work in order. After each task, run its check, then tick the box.
 
   **Check:** `grep -n "D59" docs/decisions.md CLAUDE.md docs/workflow-engine.md docs/phases/phase-06-progress.md` finds each file; `pnpm format:check` passes.
 
-- [ ] **T8: The full check.**
+- [x] **T8: The full check.** (Confirmed on CI run 47653960114: check, and unit, e2e and package on Windows, macOS and Linux.)
   - Run the whole suite.
   - (AC11)
 
