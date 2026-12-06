@@ -20,12 +20,15 @@ import {
   type StorySource,
   capInForce,
   changedLinesOf,
+  criteriaRowsOf,
   docTabsOf,
   docsBodyCap,
   specChecksOf,
   stageDocOf,
   taskRowsOf,
 } from '../../shared/documents-pane';
+import { parseSummary, type SummaryFile } from '../../shared/spec-docs';
+import { Chip } from '../components/Chip';
 import type { FeatureDocName, FeatureDocs, FeatureStory } from '../../shared/bridge';
 import type { PathId } from '../../shared/workflow';
 import { DocReader } from './DocReader';
@@ -56,6 +59,11 @@ export interface DocumentsPaneProps {
   selection: DocsSelection;
   /** Moves when the sessions change, so the Story is read again. */
   sessionsVersion: number;
+  /**
+   * Moves when the review card asks for the Report tab (D60). Each new value selects the Report tab for the shown
+   * feature; the first value does nothing.
+   */
+  reportRequest?: number;
 }
 
 const STORAGE_HEIGHT = 'harness.docsPane.height';
@@ -316,7 +324,11 @@ interface Fact {
   value: string;
 }
 
-export function DocumentsPane({ selection, sessionsVersion }: DocumentsPaneProps): ReactNode {
+export function DocumentsPane({
+  selection,
+  sessionsVersion,
+  reportRequest = 0,
+}: DocumentsPaneProps): ReactNode {
   const panelId = useId();
   const baseId = useId();
 
@@ -531,6 +543,14 @@ export function DocumentsPane({ selection, sessionsVersion }: DocumentsPaneProps
   });
   const stage = stageDocOf(node, files);
 
+  // The review card's Report button (D60) picks the Report tab, once per new request.
+  const seenReport = useRef(reportRequest);
+  useEffect(() => {
+    if (reportRequest === seenReport.current) return;
+    seenReport.current = reportRequest;
+    setPicked({ key: selectionKey, tab: 'report', stage });
+  }, [reportRequest, selectionKey, stage]);
+
   // The auto-pick (AC5): a tab the user picked stays until the stage's tab changes, and a new selection resets it. The
   // stale pick is dropped while rendering, so a return to the same stage does not bring it back.
   if (picked !== null && (picked.key !== selectionKey || picked.stage !== stage)) {
@@ -679,6 +699,13 @@ export function DocumentsPane({ selection, sessionsVersion }: DocumentsPaneProps
   const noText = shownText === null || shownText === '' || !tab.enabled;
   const taskRows =
     tab.id === 'tasks' && shownText !== null && tab.enabled ? taskRowsOf(shownText) : null;
+  // The Report tab's summary line and criteria rows (D60, Design §8), from SUMMARY.md and SPECS.md.
+  const reportSummary: SummaryFile | null =
+    tab.id === 'report' && shownText !== null ? parseSummary(shownText) : null;
+  const reportCriteria =
+    reportSummary === null
+      ? []
+      : criteriaRowsOf(reportSummary, docs?.files['SPECS.md'].text ?? null);
 
   return (
     <section ref={paneRef} aria-label="Feature documents" className="docs-pane">
@@ -791,6 +818,24 @@ export function DocumentsPane({ selection, sessionsVersion }: DocumentsPaneProps
                 <p className="docs-empty">{DOC_TEXTS.noDocs}</p>
               ) : (
                 <>
+                  {reportSummary === null ? null : (
+                    <div className="docs-report">
+                      <p className="docs-report__line">{reportLineOf(reportSummary)}</p>
+                      {reportCriteria.length === 0 ? null : (
+                        <ul className="docs-report__criteria" aria-label="Acceptance criteria">
+                          {reportCriteria.map((row) => (
+                            <li key={row.id} className="docs-report__row">
+                              <span className="docs-report__id">{row.id}</span>
+                              <span className="docs-report__title">{row.title}</span>
+                              <Chip tone={row.result === 'pass' ? 'green' : 'red'}>
+                                {row.result}
+                              </Chip>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
                   <MarkdownView text={shownText} changed={changed} />
                   {tab.id === 'story' && storyNow.kind === 'ticket' ? (
                     <p className="docs-note">{STORY_NOTE}</p>
@@ -885,6 +930,35 @@ function factsOf(
     case 'ticket':
       return [{ label: 'Status', value: 'Draft · not in GitHub yet' }];
     case 'report':
-      return [{ label: 'Status', value: tab.text }, updated('SUMMARY.md')];
+      return reportFactsOf(tab, docs, updated('SUMMARY.md'));
   }
+}
+
+/** The one-line summary of the Report tab (D60): the rounds, the criteria that pass, and the files changed. */
+function reportLineOf(summary: SummaryFile): string {
+  const criteria = summary.criteria;
+  const rounds = summary.reviewRounds === null ? '—' : String(summary.reviewRounds);
+  const passing =
+    criteria === null ? '—' : String(criteria.filter((row) => row.result === 'pass').length);
+  const total = criteria === null ? '—' : String(criteria.length);
+  const files = summary.files === null ? '—' : String(summary.files.length);
+  return `Built in ${rounds} review rounds. ${passing} of ${total} acceptance criteria pass. ${files} files changed.`;
+}
+
+/** The facts of the Report tab (D60, Design §8): the status, the branch, and the commit once it is made. */
+function reportFactsOf(tab: DocTab, docs: FeatureDocs | null, updatedFact: Fact): Fact[] {
+  const ship = docs?.ship ?? null;
+  if (ship === null) return [{ label: 'Status', value: tab.text }, updatedFact];
+  let status: string;
+  if (!ship.approved) status = 'Waiting for your approval';
+  else if (docs?.node === 'closed') status = 'Shipped';
+  else if (ship.pushed === true) status = 'Committed and pushed';
+  else status = 'Approved · push failed';
+  const facts: Fact[] = [
+    { label: 'Status', value: status },
+    { label: 'Branch', value: ship.branch ?? '—' },
+  ];
+  if (ship.approved && ship.commit !== null) facts.push({ label: 'Commit', value: ship.commit });
+  facts.push(updatedFact);
+  return facts;
 }

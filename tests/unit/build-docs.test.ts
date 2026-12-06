@@ -45,6 +45,7 @@ const ISSUES_REVIEW: LedgerReview = {
   verdict: 'ISSUES',
   findings: [FINDING],
   decisions: [DECISION],
+  criteria: [{ id: 'AC1', result: 'fail', evidence: 'src/a.ts:3 is off' }],
   runtimeNotes: ['check the screen'],
 };
 
@@ -52,6 +53,7 @@ const PASS_REVIEW: LedgerReview = {
   verdict: 'PASS',
   findings: [],
   decisions: [],
+  criteria: [],
   runtimeNotes: [],
 };
 
@@ -316,6 +318,50 @@ describe('renderSummary', () => {
     expect(renderSummary(stateOf({ outcome: 'Clean' }), null)).toContain(
       '## Files changed\n\nnot recorded',
     );
+  });
+
+  it('writes the criteria of the last review that has a table, and the Findings line', () => {
+    const text = renderSummary(
+      stateOf({
+        outcome: 'Clean',
+        entries: [
+          { kind: 'implementation', revision: 1, mode: 1, report: REPORT },
+          { kind: 'round', revision: 1, round: 1, review: ISSUES_REVIEW },
+          { kind: 'change', u: 1, items: ['fix it'], review: PASS_REVIEW },
+        ],
+      }),
+      null,
+    );
+    expect(text).toContain('Review rounds: 1, change rounds: 1\nFindings: 1 fixed of 1\n');
+    expect(text).toContain(
+      '## Acceptance criteria\n\n| AC | Result | Evidence |\n| --- | --- | --- |\n' +
+        '| AC1 | fail | src/a.ts:3 is off |\n',
+    );
+    expect(text).not.toContain('The reviewer checked the acceptance criteria');
+  });
+
+  it('says not reported when no review has a criteria table, and counts a rejected finding as not fixed', () => {
+    const text = renderSummary(
+      stateOf({
+        outcome: 'Clean',
+        entries: [
+          { kind: 'round', revision: 1, round: 1, review: PASS_REVIEW },
+          {
+            kind: 'round',
+            revision: 1,
+            round: 2,
+            review: {
+              ...ISSUES_REVIEW,
+              criteria: [],
+              decisions: [{ ...DECISION, decision: 'REJECT' }],
+            },
+          },
+        ],
+      }),
+      null,
+    );
+    expect(text).toContain('## Acceptance criteria\n\nnot reported\n');
+    expect(text).toContain('Findings: 0 fixed of 1\n');
   });
 
   it('lists the rejected findings, the review ledger and the open issues', () => {

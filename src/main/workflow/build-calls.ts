@@ -19,6 +19,7 @@ import type { JobRunner } from './job-runner';
 import type { SessionStore } from '../sessions/store';
 import {
   BUILD_REASONS,
+  parseBuildChangesRequest,
   parseBuildPauseRequest,
   parseBuildResumeRequest,
   parseBuildStartRequest,
@@ -77,6 +78,11 @@ export interface BuildCalls {
   pause(sender: HumanActionSender, raw: unknown): Promise<BuildResult>;
   /** A paused choice (D59): Continue and Stop run in the background; Revise returns after the transition. */
   resume(sender: HumanActionSender, raw: unknown): Promise<BuildResult>;
+  /**
+   * Ask for changes (D60): runs a change round of the feature's build from this session, in the background, and returns
+   * at once. It saves no receipt; the build card follows the round from the ledger.
+   */
+  changes(sender: HumanActionSender, raw: unknown): Promise<BuildResult>;
   /** The build state of a feature for the window (D59). */
   state(sender: HumanActionSender, raw: unknown): BuildStateResult;
   /** The feature's controller, live or not; undefined when no build was started in this run. */
@@ -90,7 +96,13 @@ export interface BuildCalls {
 
 /** The state of a feature with no controller: not live, not paused, two revisions to make, no pause waiting. */
 function noBuild(): BuildStateResult {
-  return { live: false, pausedBy: null, revisionsLeft: 2, pauseRequested: false };
+  return {
+    live: false,
+    hasController: false,
+    pausedBy: null,
+    revisionsLeft: 2,
+    pauseRequested: false,
+  };
 }
 
 function refused(reason: string): { ok: false; reason: string } {
@@ -141,11 +153,31 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
     };
   }
 
+  /** The keys whose controller has reached build-done and has its build-finished line saved (D60). */
+  const finishedKeys = new Set<string>();
+
+  /**
+   * Saves the build-finished line once each time a controller reaches build-done (D60): a change round that ends at
+   * build-done saves another one. It runs from the controller's change callback.
+   */
+  function noteFinished(projectId: string, feature: string): void {
+    const key = keyOf(projectId, feature);
+    const controller = controllers.get(key);
+    const atDone = controller !== undefined && controller.node() === 'build-done';
+    if (!atDone) {
+      finishedKeys.delete(key);
+      return;
+    }
+    if (finishedKeys.has(key)) return;
+    finishedKeys.add(key);
+    void saveEvent(projectId, feature, 'build-finished');
+  }
+
   /** Saves one event line in the feature's linked session, if there is one. A failed save is logged only. */
   async function saveEvent(
     projectId: string,
     feature: string,
-    event: 'build-interrupted' | 'build-failed',
+    event: 'build-interrupted' | 'build-failed' | 'build-finished',
   ): Promise<void> {
     const linked = deps.sessions.findByFeature(projectId, feature);
     if (linked === null) return;
@@ -221,11 +253,15 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
           roundLimit: deps.roundLimitOf(project),
           models: { writer: model.model, reviewer: model.model },
           now: deps.now,
-          onChange: () => deps.changed(project, feature),
+          onChange: () => {
+            deps.changed(project, feature);
+            noteFinished(project, feature);
+          },
         });
         if (!created.ok) return refused(created.reason);
         if (interrupted) await saveEvent(project, feature, 'build-interrupted');
         controllers.set(keyOf(project, feature), created.controller);
+        finishedKeys.delete(keyOf(project, feature));
         const linked = deps.sessions.findByFeature(project, feature);
         if (linked !== null) {
           const saved = await deps.sessions
@@ -268,6 +304,22 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
       return resumeChoice(project, feature, controller, choice);
     },
 
+    async changes(sender, raw) {
+      if (!deps.isTrustedSender(sender)) return refused(BUILD_REASONS.request);
+      const request = parseBuildChangesRequest(raw);
+      if (!request.ok) return refused(request.reason);
+      const { project, feature, items } = request.value;
+      const place = reachable(project);
+      if (!('env' in place)) return refused(place.reason);
+      // The build must come from this session: a build left from before a restart has no controller here.
+      const controller = controllers.get(keyOf(project, feature));
+      if (controller === undefined) return refused(BUILD_REASONS.noLive);
+      if (controller.node() !== 'build-done') return refused(BUILD_REASONS.notDone);
+      settle(project, feature, controller.requestChanges(items));
+      deps.log.info('build: changes requested');
+      return { ok: true };
+    },
+
     state(sender, raw) {
       if (!deps.isTrustedSender(sender)) return noBuild();
       const request = parseBuildStateRequest(raw);
@@ -276,6 +328,7 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
       if (controller === undefined) return noBuild();
       return {
         live: controller.isLive(),
+        hasController: true,
         pausedBy: controller.pausedBy(),
         revisionsLeft: controller.revisionsLeft(),
         pauseRequested: controller.isPauseRequested(),

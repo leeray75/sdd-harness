@@ -30,8 +30,10 @@ import {
   type NextBarBuild,
   type NextBarInput,
 } from '../../shared/next-bar';
-import type { BuildStateResult, FeatureBuild } from '../../shared/bridge';
-import { ChatView, type ChatBuildView, type LiveReply } from './ChatView';
+import type { BuildStateResult, FeatureBuild, ShipState } from '../../shared/bridge';
+import { ChatView, type ChatBuildView, type ChatReview, type LiveReply } from './ChatView';
+import { parseSummary, type SummaryFile } from '../../shared/spec-docs';
+import { reviewHeadlines } from '../../shared/documents-pane';
 import { DocReader } from './DocReader';
 import { LockChip, TicketChip } from './HeaderChips';
 import { MessageBox, type MessageBoxHandle, type SendOutcome } from './MessageBox';
@@ -639,9 +641,18 @@ export function WorkspaceScreen({
     key: string;
     docs: FeatureBuild | null;
     state: BuildStateResult | null;
+    /** The ship facts of a build-done or closed feature (D60), or null. */
+    ship: ShipState | null;
+    /** SUMMARY.md, parsed, while the file exists (D60); null otherwise. */
+    summary: SummaryFile | null;
   } | null>(null);
   const [buildVersion, setBuildVersion] = useState(0);
   const [ledgerOpen, setLedgerOpen] = useState(false);
+  // The review result's state (D60): the message the user edited (kept until a restart, for the feature in view), the
+  // notes field that Ask for changes opens, and the request that selects the Report tab.
+  const [messageEdit, setMessageEdit] = useState<{ key: string; text: string } | null>(null);
+  const [notesKey, setNotesKey] = useState<string | null>(null);
+  const [reportRequest, setReportRequest] = useState(0);
   const buildKey = activeId !== null && featureName !== null ? `${activeId}/${featureName}` : null;
   useEffect(() => {
     if (activeId === null || featureName === null) return;
@@ -657,11 +668,16 @@ export function WorkspaceScreen({
             key,
             docs: read.ok && read.docs !== null ? read.docs.build : null,
             state,
+            ship: read.ok && read.docs !== null ? read.docs.ship : null,
+            summary:
+              read.ok && read.docs !== null && read.docs.files['SUMMARY.md'].text !== null
+                ? parseSummary(read.docs.files['SUMMARY.md'].text)
+                : null,
           });
         }
       },
       () => {
-        if (current) setBuildRead({ key, docs: null, state: null });
+        if (current) setBuildRead({ key, docs: null, state: null, ship: null, summary: null });
       },
     );
     return () => {
@@ -685,6 +701,15 @@ export function WorkspaceScreen({
   const buildView = buildRead !== null && buildRead.key === buildKey ? buildRead : null;
   const buildDocs = buildView?.docs ?? null;
   const buildState = buildView?.state ?? null;
+  const buildShip = buildView?.ship ?? null;
+  const buildSummary = buildView?.summary ?? null;
+  const buildHasController = buildState?.hasController ?? false;
+  // The commit message the card shows and Approve sends: the edited one for this feature, else the proposed one (D60).
+  const commitMessage =
+    messageEdit !== null && messageEdit.key === buildKey
+      ? messageEdit.text
+      : (buildShip?.proposedMessage ?? null);
+  const notesOpen = notesKey !== null && notesKey === buildKey;
   const nextBuild: NextBarBuild | null =
     buildView === null
       ? null
@@ -711,6 +736,8 @@ export function WorkspaceScreen({
       readOnly: unreachable,
       noModel,
       build: null,
+      ship: null,
+      buildLive: false,
     };
   } else if (selection?.kind === 'session' && linkedFeature === null) {
     barInput = {
@@ -722,6 +749,8 @@ export function WorkspaceScreen({
       readOnly: unreachable,
       noModel,
       build: null,
+      ship: null,
+      buildLive: false,
     };
   } else if (selection !== null) {
     barInput = {
@@ -733,6 +762,8 @@ export function WorkspaceScreen({
       readOnly: unreachable,
       noModel,
       build: nextBuild,
+      ship: buildShip,
+      buildLive: buildHasController,
     };
   }
   const bar = barInput === null ? null : nextBarOf(barInput);
@@ -772,8 +803,77 @@ export function WorkspaceScreen({
       });
   }
 
-  /** Ask for changes (D58): focuses the message box and asks for the changes in it, until the next send or a change. */
+  /**
+   * Approve and push, or Push again (D60): the human-only approve-result, from the click. Approve sends the card's
+   * message; Push again, once the approval is made, sends none. Then the feature is read again.
+   */
+  function approveResultNow(): Promise<NextBarOutcome> {
+    if (activeId === null || featureName === null) {
+      return Promise.resolve({ ok: false, reason: CHAT_REASONS.request });
+    }
+    const retry = buildShip?.approved === true;
+    const request =
+      !retry && commitMessage !== null
+        ? {
+            action: 'approve-result' as const,
+            project: activeId,
+            feature: featureName,
+            message: commitMessage,
+          }
+        : { action: 'approve-result' as const, project: activeId, feature: featureName };
+    return window.harness.humanAction(request).then((result) => {
+      afterBuild();
+      return result.ok ? { ok: true } : { ok: false, reason: result.reason };
+    });
+  }
+
+  /** Mark as done (D60): the human-only mark-done, from the click. Then the feature is read again. */
+  function markDoneNow(): Promise<NextBarOutcome> {
+    if (activeId === null || featureName === null) {
+      return Promise.resolve({ ok: false, reason: CHAT_REASONS.request });
+    }
+    return window.harness
+      .humanAction({ action: 'mark-done', project: activeId, feature: featureName })
+      .then((result) => {
+        afterBuild();
+        return result.ok ? { ok: true } : { ok: false, reason: result.reason };
+      });
+  }
+
+  /** Ask for changes (D60): sends the notes of the review card as one change per item; the build runs them in the background. */
+  function sendChangesNow(items: string[]): Promise<NextBarOutcome> {
+    if (activeId === null || featureName === null) {
+      return Promise.resolve({ ok: false, reason: CHAT_REASONS.request });
+    }
+    return window.harness
+      .buildChanges({ project: activeId, feature: featureName, items })
+      .then((result) => {
+        afterBuild();
+        return result.ok ? { ok: true } : { ok: false, reason: result.reason };
+      });
+  }
+
+  /** Copy ticket (D60): copies SUBTASK.md's text, read from the feature's documents. */
+  async function copyTicketNow(): Promise<NextBarOutcome> {
+    if (activeId === null || featureName === null) {
+      return { ok: false, reason: CHAT_REASONS.request };
+    }
+    const read = await window.harness.featureDocs.read(activeId, featureName);
+    const text = read.ok && read.docs !== null ? read.docs.files['SUBTASK.md'].text : null;
+    if (text === null) return { ok: false, reason: NEXT_BAR_TEXTS.reasons.noTicket };
+    await navigator.clipboard.writeText(text);
+    return { ok: true };
+  }
+
+  /**
+   * Ask for changes: at build-done it opens the review card's notes field (D60); before that it focuses the message box
+   * and asks for the changes in it, until the next send or a change (D58).
+   */
   function askForChanges() {
+    if (featureNode === 'build-done') {
+      setNotesKey(buildKey);
+      return;
+    }
     setChangeAsk(persistedKey);
     messageBox.current?.focus();
   }
@@ -842,6 +942,25 @@ export function WorkspaceScreen({
     return edited.ok ? { ok: true } : { ok: false, reason: edited.reason };
   }
 
+  // The review result's card and its texts (D60): drawn while SUMMARY.md exists, read-only once the approval is made.
+  const reviewCard: ChatReview | null =
+    buildSummary === null || featureName === null
+      ? null
+      : {
+          headlines: reviewHeadlines(buildSummary),
+          message: commitMessage,
+          committed: buildShip?.approved ?? false,
+          notesOpen,
+          onNotesOpenChange: (open) => setNotesKey(open && buildKey !== null ? buildKey : null),
+          onReport: () => setReportRequest((n) => n + 1),
+          onSaveMessage: (text) => {
+            if (buildKey !== null) setMessageEdit({ key: buildKey, text });
+          },
+          onSendChanges: sendChangesNow,
+          followUps: [...buildSummary.runtimeChecks, ...buildSummary.openIssues],
+          onCopyTicket: copyTicketNow,
+        };
+
   // The build's cards in the chat (D59): the feature's node, its build and the choices. Null for a chat with no feature.
   const chatBuild: ChatBuildView | null =
     featureName === null || featureNode === null || buildView === null
@@ -857,6 +976,8 @@ export function WorkspaceScreen({
           noModel,
           onSeeEverySteps: () => setLedgerOpen(true),
           onChoice: (choice) => (choice === 'revise' ? reviseNow() : resumeNow(choice)),
+          ship: buildShip,
+          review: reviewCard,
         };
 
   // The build ledger, in the reader (See every step, D59): titled and pathed as the file is, and read again as it changes.
@@ -888,6 +1009,10 @@ export function WorkspaceScreen({
           onContinue={() => resumeNow('continue')}
           onRevise={reviseNow}
           onStopBuild={() => resumeNow('stop')}
+          onApproveResult={approveResultNow}
+          onMarkDone={markDoneNow}
+          onNotYet={() => messageBox.current?.focus()}
+          onCopyTicket={copyTicketNow}
         />
         {ledgerReader}
       </>
@@ -972,7 +1097,11 @@ export function WorkspaceScreen({
               )}
               {stepperInput === null ? null : <StageStepper items={stepperOf(stepperInput)} />}
             </header>
-            <DocumentsPane selection={docsSelection} sessionsVersion={sessionsVersion} />
+            <DocumentsPane
+              selection={docsSelection}
+              sessionsVersion={sessionsVersion}
+              reportRequest={reportRequest}
+            />
             <section role="region" aria-label="Chat" className="workspace__chat">
               {selection === null ? null : selection.kind === 'new' ? (
                 <>

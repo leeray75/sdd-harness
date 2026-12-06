@@ -18,6 +18,8 @@ export const BUILD_REASONS = {
   running: 'A build is already running for this feature',
   notRunning: 'No build is running for this feature',
   notPaused: 'The build is not paused',
+  noLive: 'Ask for changes needs the build from this session; it ended when the app closed',
+  notDone: 'The build is not done',
   notApproved: 'the spec is not approved',
   unexpected: "Couldn't start the build. Try again.",
 } as const;
@@ -98,6 +100,40 @@ export function specProblemOf(ledgerText: string | null): string | null {
 /** `harness:build-state`: the same shape as Start build. */
 export function parseBuildStateRequest(value: unknown): ChatParse<BuildTarget> {
   return parseBuildStartRequest(value);
+}
+
+/** The most change notes one Ask for changes sends, and the longest one, in characters (D60). */
+export const CHANGE_ITEMS_MAX = 20;
+export const CHANGE_ITEM_MAX_CHARS = 500;
+
+/** `{ project, feature, items }`: the request of Ask for changes (D60). */
+export type BuildChangesTarget = BuildTarget & { items: string[] };
+
+/**
+ * `harness:build-changes`: `{ project, feature, items }` with exactly those keys. Items are 1 to 20 strings, each 1 to 500
+ * characters after trimming; the trimmed text is what the call sends.
+ */
+export function parseBuildChangesRequest(value: unknown): ChatParse<BuildChangesTarget> {
+  const parsed = parseTarget(value, ['items']);
+  if (!parsed.ok) return parsed;
+  const raw: unknown = parsed.value.record['items'];
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > CHANGE_ITEMS_MAX) {
+    return { ok: false, reason: BUILD_REASONS.request };
+  }
+  const items: string[] = [];
+  for (const item of raw as unknown[]) {
+    if (typeof item !== 'string') return { ok: false, reason: BUILD_REASONS.request };
+    const text = item.trim();
+    const length = Array.from(text).length;
+    if (length === 0 || length > CHANGE_ITEM_MAX_CHARS) {
+      return { ok: false, reason: BUILD_REASONS.request };
+    }
+    items.push(text);
+  }
+  return {
+    ok: true,
+    value: { project: parsed.value.project, feature: parsed.value.feature, items },
+  };
 }
 
 /** `harness:build-resume`: `{ project, feature, choice }` with exactly those keys, and a known choice. */

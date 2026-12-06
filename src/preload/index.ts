@@ -60,6 +60,13 @@ const harness: HarnessBridge = {
   // The request goes to main as it is; main checks it, the sender and the gesture.
   humanAction: (request: HumanRequest) =>
     ipcRenderer.invoke(IPC_CHANNELS.humanAction, request) as Promise<HumanActionResult>,
+  // Ask for changes (D60) sends only its three keys; main checks the sender and the exact request.
+  buildChanges: (request: { project: string; feature: string; items: string[] }) =>
+    ipcRenderer.invoke(IPC_CHANNELS.buildChanges, {
+      project: request.project,
+      feature: request.feature,
+      items: request.items,
+    }) as Promise<BuildResult>,
   // Approve plan (D58) sends only its two keys; main checks the sender and the exact request.
   approvePlan: (request: { project: string; feature: string }) =>
     ipcRenderer.invoke(IPC_CHANNELS.approvePlan, {

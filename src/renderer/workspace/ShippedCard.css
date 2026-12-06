@@ -1,0 +1,57 @@
+/* The shipped card under the "Marked as done" receipt (p6-review-and-ship, D60). Tokens only: no hex in this file. */
+
+.shipped-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  max-width: 640px;
+  margin-left: auto;
+  padding: var(--space-14) var(--space-16);
+  border: 1px solid var(--green-panel-border);
+  border-radius: var(--radius-card);
+  background: var(--green-panel);
+  font-family: var(--font-ui);
+  color: var(--text-primary);
+}
+
+.shipped-card__title {
+  margin: 0;
+  font-size: var(--size-body);
+  font-weight: var(--weight-semibold);
+  color: var(--green-text);
+}
+
+.shipped-card__label {
+  margin: 0;
+  font-size: var(--size-label);
+  letter-spacing: var(--letter-spacing-label);
+  color: var(--text-muted);
+}
+
+.shipped-card__none,
+.shipped-card__list {
+  margin: 0;
+  font-size: var(--size-meta);
+  color: var(--text-secondary);
+}
+
+.shipped-card__list {
+  padding-left: var(--space-16);
+}
+
+.shipped-card__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.shipped-card__status {
+  font-size: var(--size-meta);
+  color: var(--green-text);
+}
+
+.shipped-card__alert {
+  margin: 0;
+  font-size: var(--size-meta);
+  color: var(--red-text);
+}

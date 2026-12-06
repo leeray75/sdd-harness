@@ -46,6 +46,8 @@ export interface FeatureDocsCallsDeps {
   push: (event: FeatureDocsChanged) => void;
   /** True while a build controller is live for the feature (D59): the read's `build.live`. Unset means false. */
   buildLive?: (projectId: string, feature: string) => boolean;
+  /** The project's commit format (D40), for the ship facts of a build-done or closed feature (D60). Unset takes the default. */
+  commitFormatOf?: (projectId: string) => string | undefined;
   logger: Pick<Logger, 'info' | 'error'>;
   /** The watcher factory (the default is createFeatureDocsWatcher). */
   createWatcher?: typeof createFeatureDocsWatcher;
@@ -162,7 +164,15 @@ export function createFeatureDocsCalls(deps: FeatureDocsCallsDeps): FeatureDocsC
       try {
         const approval = await approvalFor(env, root, request.feature);
         const live = deps.buildLive?.(request.projectId, request.feature) ?? false;
-        const docs = await readFeatureDocs(env, root, request.feature, approval, live);
+        const commitFormat = deps.commitFormatOf?.(request.projectId);
+        const docs = await readFeatureDocs(
+          env,
+          root,
+          request.feature,
+          approval,
+          live,
+          commitFormat,
+        );
         deps.logger.info(`feature docs read: ${docs === null ? 'absent' : 'ok'}`);
         return { ok: true, docs };
       } catch {

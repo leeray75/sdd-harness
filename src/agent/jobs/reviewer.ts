@@ -22,7 +22,7 @@ Where to start:
 - You do not have git. Judge the changes by reading the files the changes file names. A listed file that is missing is a finding.
 
 What to check:
-1. Acceptance criteria: for each acceptance criterion in the spec, point to the code that meets it, or flag it as missing.
+1. Acceptance criteria: for each acceptance criterion in the spec, point to the code that meets it, or flag it as missing. Fill the Acceptance criteria table of the output format: one row per criterion of SPECS.md, with pass or fail and the evidence.
 2. Tasks: every task ticked in the tasks file is reflected in the code.
 3. Real bugs in the changed lines: logic errors, unhandled cases the spec implies, broken callers of changed code, and security problems the change introduced.
 4. Scope: changes the spec did not ask for. A file the changes file does not list, or a reason in it that the file does not support, is a scope finding. The planning files PLAN.md, SPECS.md and SUBTASK.md are workflow files, not product changes, so they are not scope findings.
@@ -39,6 +39,13 @@ Output format, exactly:
 ## Review round <n>
 Verdict: PASS | ISSUES
 Summary: <two sentences>
+
+### Acceptance criteria
+| AC | Result | Evidence |
+| --- | --- | --- |
+| AC1 | pass | <path:line or a short reason> |
+
+The result is pass or fail for each row. A fail row does not by itself make the verdict ISSUES: the findings decide the verdict.
 
 ### Findings
 - id: R<n>-1

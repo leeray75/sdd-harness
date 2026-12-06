@@ -9,6 +9,7 @@ import {
   commit,
   currentBranch,
   defaultBranch,
+  headCommit,
   ignoredEntries,
   isRepoPath,
   originUrl,
@@ -358,6 +359,40 @@ describe('aheadOfUpstream', () => {
         ok: true,
         value: { upstream: true, ahead: 1 },
       });
+    },
+    SLOW,
+  );
+});
+
+describe('headCommit (p6-review-and-ship, D60)', () => {
+  it(
+    'gives the short id of HEAD, read-only',
+    async () => {
+      setupRepo();
+      const short = sh(work, ['rev-parse', '--short', 'HEAD']).trim();
+      expect(await headCommit(work)).toEqual({ ok: true, value: short });
+      expect(short).toMatch(/^[0-9a-f]{4,40}$/);
+    },
+    SLOW,
+  );
+
+  it(
+    'fails with a fixed code when the repository has no commit yet',
+    async () => {
+      const empty = join(scratch, 'empty');
+      mkdirSync(empty);
+      sh(empty, ['init', '-q', '-b', 'main']);
+      expect(await headCommit(empty)).toEqual({ ok: false, code: 'failed' });
+    },
+    SLOW,
+  );
+
+  it(
+    'gives not-a-repo outside a repository',
+    async () => {
+      const plain = join(scratch, 'plain-head');
+      mkdirSync(plain);
+      expect(await headCommit(plain)).toEqual({ ok: false, code: 'not-a-repo' });
     },
     SLOW,
   );

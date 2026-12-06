@@ -6,6 +6,12 @@ All notable changes to SDD Harness are recorded here. The format follows [Keep a
 
 ### Added
 
+- **Review and ship from the Workspace** (`p6-review-and-ship`, D60): when a build is done, a review card under "Build finished" shows four numbers (criteria pass, files changed, review rounds, issues fixed), the commit message with Edit, and the Report tab's pass row per acceptance criterion. The reviewer now reports an Acceptance criteria table, which SUMMARY.md carries.
+  - Approve and push commits the message the card shows (an edited one is checked: one line, 1 to 200 characters) and pushes the branch; a failed push keeps the commit and offers Push again. Mark as done closes the feature and shows the shipped card with its follow-ups and Copy ticket.
+  - Ask for changes opens a notes field (one change per line) and runs a change round from the live build. Not yet focuses the message box.
+  - The chat keeps the "Build finished", "Approved the result" and "Marked as done" lines, each with its ship reply or shipped card. The Next bar at closed offers Copy ticket.
+  - The `approve-result` request gains an optional `message` (D60, amends D33 and D38); the other feature actions keep their shape.
+
 - **Build from the Workspace** (`p6-build-start`, D59): Start build on the Next bar runs the feature's build in the app, with the dev spike model for both the writer and the reviewer.
   - The "Who does what" card shows at approval, with the model and a Change button that is disabled until the models settings come (phase 8). Not now focuses the message box.
   - The chat shows a "Started the build" receipt with a build card: one card per review round up to the limit, the live round outlined with its phase, the tasks' progress, and See every step, which opens `build-ledger.md` in the reader. The Tasks tab counts up as the writer ticks `tasks.md`.

@@ -34,6 +34,7 @@ import { createHumanActionChannel, type HumanActionSender } from './human/channe
 import { createGestureTracker } from './human/gesture';
 import { createShipHandlers } from './human/ship-handlers';
 import { createSpecHandlers } from './human/spec-handlers';
+import { SHIP_REASONS } from './workflow/ship';
 import { log } from './log';
 import { createSessionStore, type SessionStore } from './sessions/store';
 import { specLockedTrigger } from './sessions/spec-locked';
@@ -496,6 +497,9 @@ function registerIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.buildResume, (event: IpcMainInvokeEvent, raw: unknown) =>
     buildCallsOrThrow().resume(buildSender(event), raw),
   );
+  ipcMain.handle(IPC_CHANNELS.buildChanges, (event: IpcMainInvokeEvent, raw: unknown) =>
+    buildCallsOrThrow().changes(buildSender(event), raw),
+  );
   ipcMain.handle(IPC_CHANNELS.buildState, (event: IpcMainInvokeEvent, raw: unknown) =>
     buildCallsOrThrow().state(buildSender(event), raw),
   );
@@ -785,6 +789,23 @@ async function setUpProjects(): Promise<void> {
     })();
   }
 
+  /** Saves one ship receipt (D60) in the feature's linked session. A failed save is logged only. */
+  async function appendShipReceipt(
+    projectId: string,
+    feature: string,
+    receipt: 'approved-result' | 'marked-done',
+  ): Promise<void> {
+    const linked = sessionStore.findByFeature(projectId, feature);
+    if (linked === null) return;
+    try {
+      const saved = await sessionStore.receipt(projectId, linked.id, { receipt, feature });
+      if (!saved.ok) log.error(`chat: the ${receipt} receipt could not be saved`);
+    } catch {
+      log.error(`chat: the ${receipt} receipt could not be saved`);
+    }
+    notifySessionsChanged();
+  }
+
   /**
    * Saves the amber approved-spec receipt (D58) in the session linked to an approved feature, and tells the window. Only
    * the app's own approval gets one: an approval made outside the app (the plugin's CLI) gets the event line and no
@@ -945,6 +966,9 @@ async function setUpProjects(): Promise<void> {
     // The read's build.live follows the controller in memory (D59); a change is pushed by changed() below.
     buildLive: (projectId, feature) =>
       buildCalls?.controllerOf(projectId, feature)?.isLive() ?? false,
+    // The ship facts (D60) use the project's commit format, as approve-result does.
+    commitFormatOf: (projectId) =>
+      createdRegistry.projects().find((project) => project.id === projectId)?.rules.commitFormat,
     logger: log,
   });
   createdRegistry.onStateChange((event) => {
@@ -976,8 +1000,24 @@ async function setUpProjects(): Promise<void> {
     environmentOf: (projectId) => createdRegistry.environmentOf(projectId),
     rootOf: (projectId) => createdRegistry.buildOptionsFor(projectId)?.root ?? null,
   };
-  humanActions.register('approve-result', createdRegistry.handlerFor('approve-result'));
-  humanActions.register('mark-done', createdRegistry.handlerFor('mark-done'));
+  // The ship receipts (D60): Approved the result after a commit (or a kept commit whose push failed), and Marked as done
+  // after the close (or a kept close commit). Each is saved in the feature's linked session, and nothing else changes.
+  const approveResultHandler = createdRegistry.handlerFor('approve-result');
+  humanActions.register('approve-result', async (request) => {
+    const result = await approveResultHandler(request);
+    if (result.ok || result.reason === SHIP_REASONS.pushKept) {
+      await appendShipReceipt(request.project, request.feature, 'approved-result');
+    }
+    return result;
+  });
+  const markDoneHandler = createdRegistry.handlerFor('mark-done');
+  humanActions.register('mark-done', async (request) => {
+    const result = await markDoneHandler(request);
+    if (result.ok || result.reason === SHIP_REASONS.pushKeptClose) {
+      await appendShipReceipt(request.project, request.feature, 'marked-done');
+    }
+    return result;
+  });
 
   // The overview (D46) recomputes a project after its watcher refreshes, its state changes or an action on it.
   // Each finished recompute tells the main window, if it is still open.

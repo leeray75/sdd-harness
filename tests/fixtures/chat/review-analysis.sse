@@ -1,0 +1,7 @@
+data: {"id":"review-analysis","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{"role":"assistant","content":"## Findings analysis (round U1)\n| Finding | Decision | Reasoning (evidence) | Action taken |\n| --- | --- | --- | --- |\n| U1-1 | ACCEPT | The label is in the demo file. | Changed the label. |\n| U1-2 | ACCEPT | The demo value needs a test. | Added the test. |\nChanges file: docs/specs/build-demo/changes.md; rows added or updated this round: 0\nChecks run: pnpm test -> pass\n"},"finish_reason":null}]}
+
+data: {"id":"review-analysis","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: {"id":"review-analysis","object":"chat.completion.chunk","created":1,"model":"fake","choices":[],"usage":{"prompt_tokens":120,"total_tokens":154,"completion_tokens":34}}
+
+data: [DONE]

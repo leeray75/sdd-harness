@@ -62,6 +62,8 @@ export function createShipHandlers(deps: ShipHandlersDeps): ShipHandlers {
       outcome = await step(deps.env, deps.root, request.feature, {
         controllerNode: () => deps.controllerNode(request.feature),
         commitFormat: deps.commitFormat ?? DEFAULT_RULES.commitFormat,
+        // Only approve-result carries a message (D60); the guard has checked it.
+        ...(request.message === undefined ? {} : { message: request.message }),
       });
     } catch {
       outcome = { ok: false, reason: ACTION_FAILED };

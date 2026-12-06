@@ -275,6 +275,7 @@ function processPart(): ProcessPart {
 
 const gitPart: Environment['git'] = {
   currentBranch: (root) => git.currentBranch(root),
+  headCommit: (root) => git.headCommit(root),
   defaultBranch: (root) => git.defaultBranch(root),
   changedPaths: (root) => git.changedPaths(root),
   stage: (root, paths) => git.stage(root, paths),

@@ -46,6 +46,39 @@ export interface HumanActionRequest {
   action: FeatureActionId;
   project: string;
   feature: string;
+  /**
+   * The commit message the user approved (D60). Only approve-result takes it; it is trimmed and
+   * checked by checkCommitMessage. Absent, the commit uses the formatted message (D38).
+   */
+  message?: string;
+}
+
+/** Longest commit message, in characters, after trimming (D60). */
+export const COMMIT_MESSAGE_MAX_CHARS = 200;
+
+/** The fixed reason for a commit message that fails checkCommitMessage. It echoes nothing. */
+export const COMMIT_MESSAGE_REASON =
+  'the commit message must be one line of 1 to 200 characters with no control characters';
+
+/**
+ * Checks a commit message the user typed (D60): it is a string, and after trimming it is 1 to 200
+ * characters with no character below U+0020 and no U+007F, so no line break. Returns the trimmed
+ * message, which is what is committed verbatim, or the fixed reason.
+ */
+export function checkCommitMessage(
+  value: unknown,
+): { ok: true; message: string } | { ok: false; reason: string } {
+  if (typeof value !== 'string') return { ok: false, reason: COMMIT_MESSAGE_REASON };
+  const message = value.trim();
+  const chars = Array.from(message);
+  if (chars.length === 0 || chars.length > COMMIT_MESSAGE_MAX_CHARS) {
+    return { ok: false, reason: COMMIT_MESSAGE_REASON };
+  }
+  for (const char of chars) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code < 0x20 || code === 0x7f) return { ok: false, reason: COMMIT_MESSAGE_REASON };
+  }
+  return { ok: true, message };
 }
 
 /**
@@ -93,17 +126,28 @@ function fail(reason: string): { ok: false; reason: string } {
   return { ok: false, reason };
 }
 
+/** The sorted keys of a feature action with its optional commit message (D60). */
+const FEATURE_KEYS = 'action,feature,project';
+const FEATURE_WITH_MESSAGE_KEYS = 'action,feature,message,project';
+
 /**
  * Checks a feature action received over IPC. It must have exactly the keys `action`, `project` and `feature`, an id
  * from the four feature actions, a project that is `dev` or a project id, and a feature slug of at most 64 characters.
+ * The one exception (D60): approve-result may also carry `message`, checked by checkCommitMessage. No other action
+ * takes it.
  */
 function parseFeatureRequest(record: Record<string, unknown>, keys: string[]): HumanActionParse {
-  if (keys.length !== 3 || keys[0] !== 'action' || keys[1] !== 'feature' || keys[2] !== 'project') {
+  const joined = keys.join(',');
+  if (joined !== FEATURE_KEYS && joined !== FEATURE_WITH_MESSAGE_KEYS) {
     return fail('the request must have exactly the fields action, project and feature');
   }
   const action = record['action'];
   if (!isFeatureActionId(action)) {
     return fail(`action must be one of ${HUMAN_ACTION_IDS.join(', ')}`);
+  }
+  const withMessage = joined === FEATURE_WITH_MESSAGE_KEYS;
+  if (withMessage && action !== 'approve-result') {
+    return fail('only approve-result takes a message');
   }
   const project = record['project'];
   if (!isProjectId(project)) {
@@ -119,7 +163,12 @@ function parseFeatureRequest(record: Record<string, unknown>, keys: string[]): H
       `feature must be a lowercase slug of letters, digits and single dashes, at most ${MAX_FEATURE_LENGTH} characters`,
     );
   }
-  return { ok: true, request: { action, project, feature } };
+  if (!withMessage) {
+    return { ok: true, request: { action, project, feature } };
+  }
+  const message = checkCommitMessage(record['message']);
+  if (!message.ok) return fail(message.reason);
+  return { ok: true, request: { action, project, feature, message: message.message } };
 }
 
 /**

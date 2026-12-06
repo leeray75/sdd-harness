@@ -1,0 +1,30 @@
+/* The ship reply under the "Approved the result" receipt (p6-review-and-ship, D60). Tokens only: no hex in this file. */
+
+.ship-reply {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-width: 640px;
+  margin-left: auto;
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--bg-surface);
+  font-family: var(--font-ui);
+  font-size: var(--size-meta);
+  color: var(--text-secondary);
+}
+
+.ship-reply__line {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ship-reply__line--alert {
+  color: var(--amber-text);
+}
+
+.ship-reply__code {
+  font-family: var(--font-mono);
+  color: var(--text-primary);
+}

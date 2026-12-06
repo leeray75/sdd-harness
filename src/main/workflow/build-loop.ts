@@ -655,6 +655,7 @@ class BuildLoop implements BuildController {
       verdict: review.verdict,
       findings: review.findings,
       decisions: change ? change.holder.decisions : [],
+      criteria: review.criteria,
       runtimeNotes: review.runtimeNotes,
     };
     const entry: LedgerEntry = change

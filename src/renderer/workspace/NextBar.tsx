@@ -44,6 +44,14 @@ export interface NextBarProps {
   onRevise: () => Promise<NextBarOutcome>;
   /** Stop the build (D59): the paused build's stop. */
   onStopBuild: () => Promise<NextBarOutcome>;
+  /** Approve and push, or Push again (D60): the human-only approve-result, from the click. */
+  onApproveResult: () => Promise<NextBarOutcome>;
+  /** Mark as done (D60): the human-only mark-done, from the click. */
+  onMarkDone: () => Promise<NextBarOutcome>;
+  /** Not yet (D60): focuses the message box and changes nothing else. */
+  onNotYet: () => void;
+  /** Copy ticket (D60): copies the child ticket draft to the clipboard. */
+  onCopyTicket: () => Promise<NextBarOutcome>;
 }
 
 /** The icon tile of the bar: a spinner while Claude works, a check when it is done, a dot otherwise. */
@@ -101,6 +109,7 @@ function NextButton({
       <Button
         variant={button.variant}
         size="small"
+        data-next-action={button.action}
         disabled={reason !== null || busy}
         title={reason ?? undefined}
         aria-describedby={reason === null ? undefined : reasonId}
@@ -131,6 +140,10 @@ export function NextBarView({
   onContinue,
   onRevise,
   onStopBuild,
+  onApproveResult,
+  onMarkDone,
+  onNotYet,
+  onCopyTicket,
 }: NextBarProps): ReactNode {
   const barRef = useRef<HTMLElement>(null);
   const [pending, setPending] = useState<NextBarAction | null>(null);
@@ -162,6 +175,10 @@ export function NextBarView({
       onSeeEverySteps();
       return;
     }
+    if (action === 'not-yet') {
+      onNotYet();
+      return;
+    }
     setRefusal(null);
     setPending(action);
     const handler = handlerOf(action);
@@ -179,11 +196,17 @@ export function NextBarView({
 
   /** The call behind a button that goes through a result: its handler, given by the parent. */
   function handlerOf(
-    action: Exclude<NextBarAction, 'ask-for-changes' | 'not-now' | 'see-every-step'>,
+    action: Exclude<NextBarAction, 'ask-for-changes' | 'not-now' | 'see-every-step' | 'not-yet'>,
   ): () => Promise<NextBarOutcome> {
     switch (action) {
       case 'stop':
         return onStop;
+      case 'approve-result':
+        return onApproveResult;
+      case 'mark-done':
+        return onMarkDone;
+      case 'copy-ticket':
+        return onCopyTicket;
       case 'approve-plan':
         return onApprovePlan;
       case 'approve-spec':

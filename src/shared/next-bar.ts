@@ -5,7 +5,8 @@
 // The buttons of the build (p6-build-start, D59) are here too: Start build, Not now, See every step, Pause, the paused
 // choices. The buttons of the review and the ship (rows 5 and 6) are not here: those nodes give no buttons yet.
 
-import { MAX_REVISIONS } from './build-run';
+import { BUILD_REASONS, MAX_REVISIONS } from './build-run';
+import type { ShipState } from './bridge';
 import { CHAT_RUN_REASONS } from './chat-run';
 import { CHAT_REASONS, type ChatParse } from './chat-sessions';
 import { isProjectId } from './human-actions';
@@ -25,7 +26,11 @@ export type NextBarAction =
   | 'pause'
   | 'continue'
   | 'revise'
-  | 'stop-build';
+  | 'stop-build'
+  | 'approve-result'
+  | 'mark-done'
+  | 'not-yet'
+  | 'copy-ticket';
 export type NextBarVariant = 'gate' | 'primary' | 'secondary' | 'ghost';
 
 export interface NextBarButton {
@@ -78,6 +83,13 @@ export interface NextBarInput {
   noModel: boolean;
   /** The feature's build, or null when it has none (D59). */
   build: NextBarBuild | null;
+  /** The ship facts of a build-done or closed feature (D60), or null. */
+  ship: ShipState | null;
+  /**
+   * A build controller exists in this session for the feature (D60). False after a restart: Ask for changes is then
+   * disabled with the fixed reason of BUILD_REASONS.noLive.
+   */
+  buildLive: boolean;
 }
 
 /** The texts of the Next bar. The tests and the e2e tests read them from here. */
@@ -137,13 +149,27 @@ export const NEXT_BAR_TEXTS = {
       sentence: 'The build is paused on a spec problem',
       explanation: 'Choose in the chat: revise the spec, continue, or stop.',
     },
-    'build-done': {
-      sentence: 'Review the result',
-      explanation: 'Nothing is committed until you approve it.',
+  },
+  /**
+   * The review and ship bars (p6-review-and-ship, D60, design-notes §8 rule 4): build-done before and after the approval,
+   * and closed. The sentences and explanations are the ones of Design §7.
+   */
+  review: {
+    approve: {
+      sentence: 'Approve the result to commit and push',
+      explanation: 'Ask for changes sends your notes back for one more build and review.',
     },
-    closed: {
-      sentence: 'Shipped. Start the next feature?',
-      explanation: 'Starts fresh with a short summary of this one.',
+    pushed: {
+      sentence: 'Committed and pushed. Mark the feature done',
+      explanation: 'That closes the spec and unlocks the project for the next feature.',
+    },
+    pushFailed: {
+      sentence: 'The push failed',
+      explanation: 'The commit is kept. Push again to retry.',
+    },
+    shipped: {
+      sentence: 'Shipped',
+      explanation: 'Copy the child ticket to paste it into the tracker.',
     },
   },
   buttons: {
@@ -159,6 +185,11 @@ export const NEXT_BAR_TEXTS = {
     continueDeviation: 'Continue as a deviation',
     reviseSpec: 'Revise the spec',
     stopBuild: 'Stop the build',
+    approveAndPush: 'Approve and push',
+    markDone: 'Mark as done',
+    pushAgain: 'Push again',
+    notYet: 'Not yet',
+    copyTicket: 'Copy ticket',
   },
   /** The placeholder the message box shows after Ask for changes, until the next send or a change of selection. */
   changePlaceholder: 'Say what to change',
@@ -172,6 +203,8 @@ export const NEXT_BAR_TEXTS = {
     pausing: 'Pausing after this step',
     /** Revise with no revisions left (D59). */
     revisionLimit: 'The spec has been revised twice, which is the limit',
+    /** Copy ticket with no SUBTASK.md to copy (D60). */
+    noTicket: 'There is no child ticket draft to copy',
   },
   /** The build's bars (D59). The round line is "Building · review round n of m" when both are known. */
   build: {
@@ -197,6 +230,8 @@ export const NEXT_BAR_TEXTS = {
 
 /** The reason a button is disabled, checked in order (Design §2, D59): read-only; no model (Start build and the chat's own actions); then the build's own reasons. */
 function reasonOf(action: Exclude<NextBarAction, 'stop'>, input: NextBarInput): string | null {
+  // Not yet and Copy ticket change nothing and read only the saved texts, so a read-only project does not disable them.
+  if (action === 'not-yet' || action === 'copy-ticket') return null;
   if (input.readOnly) return NEXT_BAR_TEXTS.reasons.readOnly;
   if (action === 'approve-spec') return null;
   if (
@@ -231,6 +266,10 @@ function actionButton(
     continue: NEXT_BAR_TEXTS.buttons.continue,
     revise: NEXT_BAR_TEXTS.buttons.reviseSpec,
     'stop-build': NEXT_BAR_TEXTS.buttons.stopBuild,
+    'approve-result': NEXT_BAR_TEXTS.buttons.approveAndPush,
+    'mark-done': NEXT_BAR_TEXTS.buttons.markDone,
+    'not-yet': NEXT_BAR_TEXTS.buttons.notYet,
+    'copy-ticket': NEXT_BAR_TEXTS.buttons.copyTicket,
   };
   return {
     action,
@@ -282,6 +321,52 @@ function buildingBar(input: NextBarInput): NextBar {
       actionButton('see-every-step', 'secondary', input),
       actionButton('pause', 'ghost', input),
     ],
+  };
+}
+
+/**
+ * The amber bars of a finished build (D60, design-notes §8 rule 4): Approve and push before the approval; after it,
+ * Mark as done once the work is pushed, or Push again after a failed push. A change round that runs gives the build's
+ * working bar (D59), so the buttons follow the round. The ship facts of null count as not approved.
+ */
+function buildDoneBar(input: NextBarInput): NextBar {
+  if (input.build?.live === true) return buildingBar(input);
+  const text = NEXT_BAR_TEXTS.review;
+  const ship = input.ship;
+  if (ship === null || !ship.approved) {
+    return {
+      style: 'amber',
+      ...text.approve,
+      buttons: [
+        actionButton('approve-result', 'gate', input, NEXT_BAR_TEXTS.buttons.approveAndPush),
+        buildChangesButton(input),
+        actionButton('not-yet', 'ghost', input),
+      ],
+    };
+  }
+  if (ship.pushed === true) {
+    return {
+      style: 'amber',
+      ...text.pushed,
+      buttons: [actionButton('mark-done', 'gate', input)],
+    };
+  }
+  return {
+    style: 'amber',
+    ...text.pushFailed,
+    buttons: [actionButton('approve-result', 'gate', input, NEXT_BAR_TEXTS.buttons.pushAgain)],
+  };
+}
+
+/**
+ * Ask for changes at build-done (D60). It is disabled with the fixed reason of BUILD_REASONS.noLive when no build of the
+ * feature is live in this session; the other reasons of the bar come first. It is not the chat's own Ask for changes.
+ */
+function buildChangesButton(input: NextBarInput): NextBarButton {
+  const button = actionButton('ask-for-changes', 'secondary', input);
+  return {
+    ...button,
+    disabledReason: button.disabledReason ?? (input.buildLive ? null : BUILD_REASONS.noLive),
   };
 }
 
@@ -364,9 +449,13 @@ function nodeBar(node: PathId, input: NextBarInput): NextBar {
     case 'paused':
       return pausedBar(input);
     case 'build-done':
-      return { style: 'amber', ...text['build-done'], buttons: [] };
+      return buildDoneBar(input);
     case 'closed':
-      return { style: 'green', ...text.closed, buttons: [] };
+      return {
+        style: 'green',
+        ...NEXT_BAR_TEXTS.review.shipped,
+        buttons: [actionButton('copy-ticket', 'primary', input)],
+      };
   }
 }
 

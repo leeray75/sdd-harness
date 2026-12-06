@@ -15,6 +15,7 @@ import {
 import type { PathId } from '../../shared/workflow';
 import type { FeatureDocFile, FeatureDocName, FeatureDocs } from '../../shared/bridge';
 import { inspectSpecFile } from './spec-folders';
+import { readShipState } from './ship';
 
 /** The documents the pane reads, in the order of the tabs' files. */
 const DOC_NAMES: readonly FeatureDocName[] = [
@@ -38,7 +39,8 @@ async function isRealDir(env: Environment, path: string): Promise<boolean> {
 /**
  * One feature's documents: the five the pane shows, with the text of each one that is present (capped), and the node
  * and facts the pane derives its tabs from. Null for a feature name that is not a slug, or when docs/specs or the feature
- * folder is missing or a symbolic link. A folder with none of the files gives its documents as absent, at `idle`.
+ * folder is missing or a symbolic link. A folder with none of the files gives its documents as absent, at `idle`. The
+ * ship facts (D60) are read only at build-done and closed, with the project's commit format.
  */
 export async function readFeatureDocs(
   env: Environment,
@@ -46,6 +48,7 @@ export async function readFeatureDocs(
   feature: string,
   approval: Approval = 'none',
   live = false,
+  commitFormat?: string,
 ): Promise<FeatureDocs | null> {
   if (!isFeatureSlug(feature)) return null;
   const specsDir = env.path.join(root, SPECS_DIR);
@@ -91,9 +94,14 @@ export async function readFeatureDocs(
     !live &&
     approval === 'approved';
   const summaryOutcome = parseLedger(files['SUMMARY.md'].text).outcome;
+  const ship =
+    node === 'build-done' || node === 'closed'
+      ? await readShipState(env, root, feature, commitFormat)
+      : null;
   return {
     feature,
     node,
+    ship,
     ledgerRunning: ledger.state === 'running',
     planApproved: plan.status === 'approved',
     tasks: { checked: tasks.checked, open: tasks.open },

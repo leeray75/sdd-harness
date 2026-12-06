@@ -167,6 +167,8 @@ export interface WatchPart {
 
 export interface GitPart {
   currentBranch(root: string): Promise<GitResult<{ branch: string } | { detached: true }>>;
+  /** The short id of HEAD's commit, read-only (p6-review-and-ship, D60). */
+  headCommit(root: string): Promise<GitResult<string>>;
   defaultBranch(root: string): Promise<GitResult<string | null>>;
   changedPaths(root: string): Promise<GitResult<string[]>>;
   stage(root: string, paths: readonly string[]): Promise<GitStatus>;

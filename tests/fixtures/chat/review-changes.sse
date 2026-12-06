@@ -1,0 +1,9 @@
+data: {"id":"review-changes","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"id":"call_changes_1","type":"function","index":0,"function":{"name":"write_file","arguments":""}}]},"finish_reason":null}]}
+
+data: {"id":"review-changes","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"path\": \"docs/specs/build-demo/changes.md\", \"content\": \"| File | Action | What and why | Task |\\n| --- | --- | --- | --- |\\n| src/review-demo.ts | created | The demo value. | T1 |\\n\"}"}}]},"finish_reason":null}]}
+
+data: {"id":"review-changes","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
+
+data: {"id":"review-changes","object":"chat.completion.chunk","created":1,"model":"fake","choices":[],"usage":{"prompt_tokens":90,"total_tokens":130,"completion_tokens":40}}
+
+data: [DONE]

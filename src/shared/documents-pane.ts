@@ -3,7 +3,7 @@
 // Node, Electron or DOM API. No text here holds a node id, an event id or a file path (docs/design-notes.md §6).
 
 import type { PathId } from './workflow';
-import { parseTasks } from './spec-docs';
+import { parseTasks, type SummaryFile } from './spec-docs';
 
 /** The six tabs, in order. */
 export type DocId = 'story' | 'plan' | 'spec' | 'tasks' | 'ticket' | 'report';
@@ -410,4 +410,90 @@ export function capInForce(input: { free: number; userOpened: boolean }): number
   return input.userOpened
     ? Math.max(PANE_MIN_BODY, input.free)
     : Math.max(PANE_MIN_BODY, input.free - CHAT_MIN_HEIGHT);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The review result (p6-review-and-ship, Design §3): the four headline numbers and the Report
+// tab's criteria rows, read from SUMMARY.md and SPECS.md.
+// ---------------------------------------------------------------------------------------------
+
+/** The value of a headline with no source: a dash, with the label beside it. */
+export const NO_VALUE = '—';
+
+/** The longest criterion title the Report tab shows, in characters. */
+export const CRITERION_TITLE_CHARS = 80;
+
+/** One headline number: its label and its value as text. */
+export interface Headline {
+  label: string;
+  value: string;
+}
+
+/** One row of the Report tab's criteria: the AC id, its title from SPECS.md, and its result. */
+export interface CriterionRow {
+  id: string;
+  title: string;
+  result: 'pass' | 'fail';
+}
+
+/**
+ * The four headline numbers of the review result: criteria pass (n / m), files changed, review
+ * rounds, and issues fixed (a / b). A source that is missing, or has no rows, shows the dash.
+ */
+export function reviewHeadlines(summary: SummaryFile | null): Headline[] {
+  const criteria = summary?.criteria ?? [];
+  const passing = criteria.filter((row) => row.result === 'pass').length;
+  const files = summary?.files ?? null;
+  const rounds = summary?.reviewRounds ?? null;
+  const findings = summary?.findings ?? null;
+  return [
+    {
+      label: 'Criteria pass',
+      value: criteria.length === 0 ? NO_VALUE : `${passing} / ${criteria.length}`,
+    },
+    { label: 'Files changed', value: files === null ? NO_VALUE : String(files.length) },
+    { label: 'Review rounds', value: rounds === null ? NO_VALUE : String(rounds) },
+    {
+      label: 'Issues fixed',
+      value: findings === null ? NO_VALUE : `${findings.fixed} / ${findings.total}`,
+    },
+  ];
+}
+
+/** The title of a criterion: its text in SPECS.md, cut at the first sentence end or the cap. */
+function criterionTitle(rest: string): string {
+  const flat = rest.replace(/[*`]/g, '').trim();
+  const end = /[.!?](\s|$)/.exec(flat);
+  const sentence = end ? flat.slice(0, end.index + 1) : flat;
+  return sentence.slice(0, CRITERION_TITLE_CHARS).trim();
+}
+
+/** The titles of the AC bullets in SPECS.md, by id (the first bullet of each id). */
+function criterionTitles(specsText: string | null): Map<string, string> {
+  const titles = new Map<string, string>();
+  if (typeof specsText !== 'string') return titles;
+  for (const line of specsText.replace(/\r\n?/g, '\n').split('\n')) {
+    const match = /^\s*[-*]\s+\**(AC\d+)\**:?\**\s*(.*)$/.exec(line);
+    const id = match?.[1] ?? '';
+    if (id === '' || titles.has(id)) continue;
+    const title = criterionTitle(match?.[2] ?? '');
+    if (title !== '') titles.set(id, title);
+  }
+  return titles;
+}
+
+/**
+ * The Report tab's criteria rows: each AC of SUMMARY's table, with its title from SPECS.md. An AC
+ * that SPECS.md does not name keeps its id as its title. It never throws.
+ */
+export function criteriaRowsOf(
+  summary: SummaryFile | null,
+  specsText: string | null,
+): CriterionRow[] {
+  const titles = criterionTitles(specsText);
+  return (summary?.criteria ?? []).map((row) => ({
+    id: row.id,
+    title: titles.get(row.id) ?? row.id,
+    result: row.result,
+  }));
 }

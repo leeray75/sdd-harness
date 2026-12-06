@@ -6,6 +6,8 @@ import {
   type NextBarInput,
 } from '../../src/shared/next-bar';
 import { CHAT_RUN_REASONS } from '../../src/shared/chat-run';
+import { BUILD_REASONS } from '../../src/shared/build-run';
+import type { ShipState } from '../../src/shared/bridge';
 import { READ_ONLY_TEXT } from '../../src/shared/workspace-sidebar';
 import { PATH_IDS } from '../../src/shared/workflow';
 
@@ -14,6 +16,21 @@ import { PATH_IDS } from '../../src/shared/workflow';
 
 const PROJECT = '0b8f7a3e-2c4d-4e5f-8a9b-1c2d3e4f5a6b';
 const TEXTS = NEXT_BAR_TEXTS.nodes;
+
+const SHIP_NOT_APPROVED: ShipState = {
+  approved: false,
+  pushed: null,
+  commit: null,
+  branch: 'feature/x',
+  proposedMessage: 'T-1: Ship',
+};
+const SHIP_PUSHED: ShipState = {
+  ...SHIP_NOT_APPROVED,
+  approved: true,
+  pushed: true,
+  commit: 'abc1234',
+};
+const SHIP_PUSH_FAILED: ShipState = { ...SHIP_NOT_APPROVED, approved: true, pushed: false };
 
 function feature(overrides: Partial<NextBarInput> = {}): NextBarInput {
   return {
@@ -25,6 +42,8 @@ function feature(overrides: Partial<NextBarInput> = {}): NextBarInput {
     readOnly: false,
     noModel: false,
     build: null,
+    ship: null,
+    buildLive: false,
     ...overrides,
   };
 }
@@ -138,17 +157,81 @@ describe('nextBarOf: the node table (Design §2)', () => {
     expect(bar.sentence).toBe('The build is paused on a spec problem');
   });
 
-  it('gives build-done the amber bar with no buttons (row 5)', () => {
-    const bar = nextBarOf(feature({ node: 'build-done' }));
-    expect(bar).toEqual({ style: 'amber', ...TEXTS['build-done'], buttons: [] });
-    expect(bar.sentence).toBe('Review the result');
+  it('gives build-done the amber approve bar with its three buttons before the approval (row 5)', () => {
+    const bar = nextBarOf(
+      feature({ node: 'build-done', ship: SHIP_NOT_APPROVED, buildLive: true }),
+    );
+    expect(bar).toEqual({
+      style: 'amber',
+      ...NEXT_BAR_TEXTS.review.approve,
+      buttons: [
+        {
+          action: 'approve-result',
+          label: 'Approve and push',
+          variant: 'gate',
+          disabledReason: null,
+        },
+        {
+          action: 'ask-for-changes',
+          label: 'Ask for changes',
+          variant: 'secondary',
+          disabledReason: null,
+        },
+        { action: 'not-yet', label: 'Not yet', variant: 'ghost', disabledReason: null },
+      ],
+    });
   });
 
-  it('gives closed the green bar with no buttons (row 6)', () => {
-    const bar = nextBarOf(feature({ node: 'closed' }));
-    expect(bar).toEqual({ style: 'green', ...TEXTS.closed, buttons: [] });
-    expect(bar.sentence).toBe('Shipped. Start the next feature?');
-    expect(bar.explanation).toBe('Starts fresh with a short summary of this one.');
+  it('disables Ask for changes at build-done with the noLive reason when no build is live here', () => {
+    const bar = nextBarOf(
+      feature({ node: 'build-done', ship: SHIP_NOT_APPROVED, buildLive: false }),
+    );
+    const ask = bar.buttons.find((button) => button.action === 'ask-for-changes');
+    expect(ask?.disabledReason).toBe(BUILD_REASONS.noLive);
+  });
+
+  it('shows Mark as done once the approved work is pushed, and Push again after a failed push', () => {
+    const pushed = nextBarOf(feature({ node: 'build-done', ship: SHIP_PUSHED, buildLive: true }));
+    expect(pushed.sentence).toBe('Committed and pushed. Mark the feature done');
+    expect(pushed.buttons).toEqual([
+      { action: 'mark-done', label: 'Mark as done', variant: 'gate', disabledReason: null },
+    ]);
+    const failed = nextBarOf(
+      feature({ node: 'build-done', ship: SHIP_PUSH_FAILED, buildLive: true }),
+    );
+    expect(failed.sentence).toBe('The push failed');
+    expect(failed.buttons).toEqual([
+      { action: 'approve-result', label: 'Push again', variant: 'gate', disabledReason: null },
+    ]);
+  });
+
+  it('gives the build working bar while a change round runs at build-done (D59)', () => {
+    const bar = nextBarOf(
+      feature({ node: 'build-done', build: buildOf({ live: true }), buildLive: true }),
+    );
+    expect(bar.style).toBe('working');
+    expect(bar.buttons.map((button) => button.action)).toEqual(['see-every-step', 'pause']);
+  });
+
+  it('gives closed the green bar with Copy ticket (row 6)', () => {
+    const bar = nextBarOf(feature({ node: 'closed', ship: SHIP_PUSHED, buildLive: false }));
+    expect(bar).toEqual({
+      style: 'green',
+      ...NEXT_BAR_TEXTS.review.shipped,
+      buttons: [
+        { action: 'copy-ticket', label: 'Copy ticket', variant: 'primary', disabledReason: null },
+      ],
+    });
+    expect(bar.sentence).toBe('Shipped');
+  });
+
+  it('keeps Not yet and Copy ticket enabled on a read-only project', () => {
+    const notYet = nextBarOf(
+      feature({ node: 'build-done', ship: SHIP_NOT_APPROVED, readOnly: true }),
+    );
+    expect(notYet.buttons.find((button) => button.action === 'not-yet')?.disabledReason).toBeNull();
+    const copy = nextBarOf(feature({ node: 'closed', ship: SHIP_PUSHED, readOnly: true }));
+    expect(copy.buttons[0]?.disabledReason).toBeNull();
   });
 
   it('gives every path node a bar with a style, a sentence and an explanation', () => {
