@@ -259,7 +259,14 @@ test('chat: the bubble, the card, the labels, the avatar, the separator and the 
             pick(sel) as unknown as { getBoundingClientRect(): { left: number; width: number } }
           ).getBoundingClientRect();
         const column = rectOf('.chat__column');
-        const scroll = rectOf('.chat__scroll');
+        // The centre of the scroll box's visible width: a scrollbar that the documents pane above the chat brings in is
+        // not part of the chat's width (p6-documents-pane).
+        const scroll = pick('.chat__scroll') as unknown as {
+          getBoundingClientRect(): { left: number };
+          clientLeft: number;
+          clientWidth: number;
+        };
+        const scrollLeft = scroll.getBoundingClientRect().left + scroll.clientLeft;
         return {
           bubbleBg: style('.chat-msg--user .chat-msg__bubble').backgroundColor,
           bubbleText: style('.chat-msg--user .chat-msg__bubble').color,
@@ -274,7 +281,7 @@ test('chat: the bubble, the card, the labels, the avatar, the separator and the 
           sendBg: style('.message-box__send').backgroundColor,
           sendText: style('.message-box__send').color,
           columnWidth: column.width,
-          columnCentre: column.left + column.width / 2 - (scroll.left + scroll.width / 2),
+          columnCentre: column.left + column.width / 2 - (scrollLeft + scroll.clientWidth / 2),
         };
       });
 

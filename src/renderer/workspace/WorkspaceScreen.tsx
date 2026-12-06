@@ -28,6 +28,7 @@ import { ChatView, type LiveReply } from './ChatView';
 import { LockChip, TicketChip } from './HeaderChips';
 import { MessageBox, type SendOutcome } from './MessageBox';
 import { StageStepper } from './StageStepper';
+import { DocumentsPane, type DocsSelection } from './DocumentsPane';
 import { Sidebar, type Selection } from './Sidebar';
 import { StartScreen } from './StartScreen';
 import './Workspace.css';
@@ -594,6 +595,22 @@ export function WorkspaceScreen({
     if (!result.ok) setTicketRefusal({ key: persistedKey, text: result.reason });
   }
 
+  // The documents pane (D57) shows the feature's documents, a chat-only session's Story, the New item, or nothing.
+  let docsSelection: DocsSelection = { kind: 'none' };
+  if (project !== null && featureName !== null && featureNode !== null) {
+    docsSelection = {
+      kind: 'feature',
+      projectId: project.id,
+      feature: featureName,
+      node: featureNode,
+      session: shownSession,
+    };
+  } else if (project !== null && selection?.kind === 'session') {
+    docsSelection = { kind: 'session', projectId: project.id, session: selection.session };
+  } else if (selection?.kind === 'new') {
+    docsSelection = { kind: 'new' };
+  }
+
   const title =
     selection === null
       ? 'Pick a feature or start a new one'
@@ -673,6 +690,7 @@ export function WorkspaceScreen({
               )}
               {stepperInput === null ? null : <StageStepper items={stepperOf(stepperInput)} />}
             </header>
+            <DocumentsPane selection={docsSelection} sessionsVersion={sessionsVersion} />
             <section role="region" aria-label="Chat" className="workspace__chat">
               {selection === null ? null : selection.kind === 'new' ? (
                 <>

@@ -55,12 +55,14 @@ test('shell boots with the bridge and no Node access in the renderer', async () 
       module: 'undefined',
     });
 
-    // window.harness has exactly the declared members and nothing else (addProject: p4-add-project-wizard).
+    // window.harness has exactly the declared members and nothing else (addProject: p4-add-project-wizard;
+    // featureDocs: p6-documents-pane).
     const harnessKeys = await page.evaluate(() =>
       Object.keys((globalThis as unknown as RendererGlobal).harness).sort(),
     );
     expect(harnessKeys).toEqual([
       'addProject',
+      'featureDocs',
       'getVersion',
       'humanAction',
       'platform',

@@ -27,6 +27,7 @@
   "exclude": [
     "node_modules",
     "tests/unit/chat-blocks-render.test.ts",
-    "tests/unit/stage-stepper-render.test.ts"
+    "tests/unit/stage-stepper-render.test.ts",
+    "tests/unit/markdown-view-render.test.ts"
   ]
 }

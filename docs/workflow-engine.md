@@ -399,9 +399,31 @@ The bridge exposes `projects.list`, `projects.action`, `projects.onChanged` and 
 
 **The open-ticket call and `issueNumberFor` (D56, `p6-stepper-and-header`).** `issueNumberFor(ticket, repo)` in `src/shared/tracker.ts` gives the issue number a SPECS.md ticket names in the project's repository: `<n>`, `#<n>` or `<owner>/<name>#<n>` (1 to 10 digits, no leading zero, case-insensitive), and null for anything else. `harness:open-ticket` (`harness.tracker.openTicket(projectId, feature)`) takes exactly those two keys. `openTicket` in `src/main/tracker/calls.ts` checks the sender and the shape, reads the ticket from the overview, the repository from `repoOf` in the service, and the number from `issueNumberFor`, builds the URL, checks it against the D56 pattern, and calls the injected opener (`shell.openExternal` in `src/main/index.ts`). A refusal is one fixed text from `TRACKER_TEXTS` (`noTicket` is new), and each call logs its outcome key only.
 
+## Documents pane
+
+**The derivations (D57, `p6-documents-pane`).** `src/shared/documents-pane.ts` derives the six tabs (`docTabsOf`) and their statuses, the stage's tab (`stageDocOf`, which falls back to the nearest enabled tab before it when the file is absent), the tasks rows (`taskRowsOf`), the changed lines of a document (`changedLinesOf`, a line LCS that is skipped above 4,000,000 cells), the SPECS.md facts (`specChecksOf`) and the fixed texts (`DOC_TEXTS`). A spinner or a dashed tab is disabled.
+
+**The Markdown subset.** `src/shared/markdown-lite.ts` parses headings, paragraphs, lists with task boxes (four levels), fenced code, tables, rules, quotes and YAML front matter into blocks, each with its source line range (`parseMarkdown`), and the inline runs (`parseInline`). Raw HTML, links, autolinks and images are text, and nothing is loaded. The parse is linear: nesting and link scans are bounded.
+
+**The reads (D41).** `src/main/workflow/feature-docs.ts` reads the five files of a feature (PLAN.md, SPECS.md, tasks.md, SUBTASK.md and SUMMARY.md) through the project's environment, each capped at 256 KiB by `inspectSpecFile` in `spec-folders.ts`, and detects the node the way the scanner does. It is null for a bad slug, or a missing or linked `docs/specs/` or feature folder.
+
+**The watch.** `createFeatureDocsWatcher` calls `env.watch.watchDir` on `docs/specs/` and on the feature's folder when it exists, with a 150 ms debounce, and no polling. A watch that errors is armed again on the next event or on `refresh()`.
+
+**The handlers (`src/main/workflow/feature-docs-calls.ts`).** Three channels, bridged as `harness.featureDocs`: `harness:feature-docs` (`{ projectId, feature }`), `harness:feature-docs-watch` (the pair, or `null` to stop) and `harness:story-source` (`{ projectId, sessionId }`). Each one checks the sender first, then the exact request shape, then the project and the feature, and refuses with a fixed `DOC_TEXTS` text. The window keeps one watch: a new one replaces it, and it is closed when the window closes, when the project is removed (`projectRemoved`) or when its connection leaves `connected`; it is armed and pushed again when the connection comes back. The push `harness:feature-docs-changed` carries `{ projectId, feature }`.
+
+**The Story.** The session's start line gives it: a ticket is read through the tracker service (a failed read keeps the title and its reason in `note`), a file is read through the environment only when its path is inside the project root, and pasted text is used as it is. A session without a start line gives its first user message, and no message gives `none`.
+
+**The pane.** `src/renderer/workspace/DocumentsPane.tsx` sits under the stepper and above the chat. Its tabs are a `tablist` with roving focus and Left, Right, Home and End. A pick holds until the stage's tab changes. A changed block is highlighted against the text the pane last showed for that document in this run, which lives in the renderer's memory. The height and the collapsed state are kept in `localStorage`, and the pane writes nothing to disk.
+
 ## Where the code is
 
 - `src/shared/workflow.ts`: the ids, the table, the functions, the stages, the event kinds and the human map.
+- `src/shared/markdown-lite.ts`: the Markdown subset (`parseMarkdown`, `parseInline`), with no HTML output (D57).
+- `src/shared/documents-pane.ts`: the pane's tabs, stage tab, tasks rows, changed lines, SPECS.md facts and fixed texts (D57).
+- `src/main/workflow/feature-docs.ts`: `readFeatureDocs` and `createFeatureDocsWatcher` (D57).
+- `src/main/workflow/feature-docs-calls.ts`: the documents pane's three handlers, the window's watch and the Story sources (D57).
+- `src/renderer/workspace/DocumentsPane.tsx`, `MarkdownView.tsx`, `TasksRows.tsx`, `DocReader.tsx` and `DocumentsPane.css`: the pane, its preview, its tasks rows, the Open full dialog and its styles (D57).
+- `tests/unit/markdown-lite.test.ts`, `documents-pane.test.ts`, `feature-docs.test.ts`, `feature-docs-calls.test.ts`, `markdown-view-render.test.ts` and `tests/e2e/documents-pane.spec.ts`: the parser, the derivations, the reads and watch, the handlers, the render, and the pane in the built app.
 - `src/shared/project-rules.ts`: the project rules, their defaults, `parseRules`, `checkRoundLimit` and `formatCommitMessage` (D40).
 - `src/main/projects/store.ts`: the project store, its file, its load and set-aside, and its add, rename, rules and remove (D40).
 - `src/main/projects/registry.ts`: the project registry, the watchers, the per-project handlers, `handlerFor` and `buildOptionsFor` (D40).

@@ -79,7 +79,7 @@ async function isRealDir(env: Environment, path: string): Promise<boolean> {
 
 // readCapped: the first MAX_SPEC_FILE_BYTES bytes of a file, as text. An error is returned as its
 // code, never thrown.
-async function readCapped(
+export async function readCapped(
   env: Environment,
   path: string,
   size: number,
@@ -97,8 +97,8 @@ async function readCapped(
   }
 }
 
-// inspect: the state of one known file, and its text when wanted. Never throws.
-async function inspect(
+// inspectSpecFile: the state of one known file, and its text when wanted (capped, p6-documents-pane). Never throws.
+export async function inspectSpecFile(
   env: Environment,
   path: string,
   wantText: boolean,
@@ -156,7 +156,7 @@ export async function readSpecFolderAt(
     'build-ledger.md',
   ]);
   for (const name of SPEC_FILES) {
-    const inspected = await inspect(env, env.path.join(dir, name), wanted.has(name));
+    const inspected = await inspectSpecFile(env, env.path.join(dir, name), wanted.has(name));
     files[name] = inspected.file;
     texts[name] = inspected.text;
   }
