@@ -32,7 +32,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
+  // Every test that starts a build waits for its outcome first (outcomesLogged); the retries cover a slow file system.
+  await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 async function lockFeature(): Promise<void> {
@@ -115,6 +116,26 @@ function harnessWith(
 
 const START = { project: PROJECT, feature: FEATURE };
 
+/** The outcome lines `build: <kind>` the calls log once a background build returns (not started, pause or changes). */
+const OUTCOME_LOG = /^build: (?!started$|pause requested$|changes requested$)/;
+
+/**
+ * Waits until `count` background builds have returned their outcome. The controller writes its files before it returns,
+ * so after this nothing more is written into the temp folder. A fixed number of timer turns is not enough on a loaded
+ * CI runner, where the folder was removed under a build still writing (ENOTEMPTY).
+ */
+async function outcomesLogged(info: ReturnType<typeof vi.fn>, count = 1): Promise<void> {
+  await vi.waitFor(
+    () => {
+      const lines = info.mock.calls.filter(
+        ([line]) => typeof line === 'string' && OUTCOME_LOG.test(line),
+      );
+      expect(lines.length).toBeGreaterThanOrEqual(count);
+    },
+    { timeout: 20_000, interval: 25 },
+  );
+}
+
 /** Lets the background build finish: the outcome is awaited by a few microtask turns. */
 async function settle(): Promise<void> {
   for (let turn = 0; turn < 20; turn += 1) {
@@ -175,8 +196,9 @@ describe('the build start call (D59)', () => {
     });
     release();
     // Wait until the background build has finished writing, so the temp folder is not removed under it (a load race).
+    await outcomesLogged(harness.log.info);
     await vi.waitFor(() => expect(harness.events).toEqual(['build-failed']), { timeout: 10_000 });
-  });
+  }, 30_000);
 
   it('starts in the background, saves the started-build receipt, and returns at once', async () => {
     await lockFeature();
@@ -185,7 +207,7 @@ describe('the build start call (D59)', () => {
     expect(harness.receipts).toEqual(['started-build']);
     expect(harness.changed).toHaveBeenCalledWith(PROJECT, FEATURE);
     expect(harness.calls.controllerOf(PROJECT, FEATURE)).toBeDefined();
-    await settle();
+    await outcomesLogged(harness.log.info);
     // The stub job fails, so the build ends failed. A failed build passes through build-done (END_BUILD), but it saves
     // only the build-failed line, never build-finished, and the outcome is logged once (D60, row 5 fix).
     await vi.waitFor(() => expect(harness.events).toEqual(['build-failed']), {
@@ -195,7 +217,7 @@ describe('the build start call (D59)', () => {
     expect(harness.events).toEqual(['build-failed']);
     expect(harness.log.info).toHaveBeenCalledWith('build: failed');
     expect(existsSync(folderPath('SUMMARY.md'))).toBe(true);
-  }, 20_000);
+  }, 30_000);
 
   it('saves the build-interrupted line before the receipt when the ledger was interrupted', async () => {
     await lockFeature();
@@ -203,12 +225,13 @@ describe('the build start call (D59)', () => {
     expect(await harness.calls.start(TRUSTED, START)).toEqual({ ok: true });
     expect(harness.events[0]).toBe('build-interrupted');
     expect(harness.receipts).toEqual(['started-build']);
-    await settle();
-  });
+    await outcomesLogged(harness.log.info);
+  }, 30_000);
 
   it('gives no receipt or line when the feature has no linked session', async () => {
     await lockFeature();
     const sessions = { findByFeature: () => null, event: vi.fn(), receipt: vi.fn() };
+    const info = vi.fn();
     const unlinked = createBuildCalls({
       isTrustedSender: () => true,
       stateOf: () => 'connected',
@@ -220,16 +243,17 @@ describe('the build start call (D59)', () => {
       interruptedOf: async () => true,
       ticketSourceOf: () => ({ read: async () => ({ ok: false, reason: 'none' }) }) as never,
       sessions: sessions as unknown as Pick<SessionStore, 'findByFeature' | 'event' | 'receipt'>,
-      log: { info: vi.fn(), error: vi.fn(), warn: vi.fn() } as unknown as RuleLogger,
+      log: { info, error: vi.fn(), warn: vi.fn() } as unknown as RuleLogger,
       changed: vi.fn(),
       now: () => new Date(),
       createRunner: async () => failingRunner(),
     });
     expect(await unlinked.start(TRUSTED, START)).toEqual({ ok: true });
+    await outcomesLogged(info);
     await settle();
     expect(sessions.event).not.toHaveBeenCalled();
     expect(sessions.receipt).not.toHaveBeenCalled();
-  });
+  }, 30_000);
 });
 
 describe('the ask-for-changes call (D60)', () => {
@@ -272,10 +296,13 @@ describe('the ask-for-changes call (D60)', () => {
       reason: BUILD_REASONS.notDone,
     });
     release();
-    await settle();
+    // Wait for the first build's outcome and its line, not a fixed number of timer turns (a load race on CI).
+    await outcomesLogged(harness.log.info);
+    await vi.waitFor(() => expect(harness.events).toEqual(['build-failed']), { timeout: 10_000 });
     // The failed build still ends at build-done, so the change round is accepted and runs in the background. The round
     // fails too, so each failure saves one build-failed line and no build-finished line (row 5 fix).
     expect(await harness.calls.changes(TRUSTED, CHANGE)).toEqual({ ok: true });
+    await outcomesLogged(harness.log.info, 2);
     await vi.waitFor(
       () => expect(harness.events.filter((event) => event === 'build-failed')).toHaveLength(2),
       { timeout: 10_000 },
@@ -283,7 +310,7 @@ describe('the ask-for-changes call (D60)', () => {
     expect(harness.events.filter((event) => event === 'build-finished')).toHaveLength(0);
     expect(harness.log.info).toHaveBeenCalledWith('build: changes requested');
     expect(harness.receipts).toEqual(['started-build']);
-  }, 20_000);
+  }, 45_000);
 });
 
 describe('the pause and the paused choices (D59)', () => {
@@ -321,8 +348,8 @@ describe('the pause and the paused choices (D59)', () => {
       reason: BUILD_REASONS.notPaused,
     });
     release();
-    await settle();
-  });
+    await outcomesLogged(harness.log.info);
+  }, 30_000);
 
   it('refuses a choice that is not one of the three', async () => {
     const harness = harnessWith();
