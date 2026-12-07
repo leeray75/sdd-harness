@@ -22,10 +22,12 @@ import {
   CHAT_REASONS,
   answerPromptOf,
   cardHistoryText,
+  carryHistoryText,
   isSessionId,
   planApprovedPrompt,
   specRevisePrompt,
   type AskCard,
+  type CarryLine,
   type ChatItem,
   type ChatReplyStatus,
   type ChatStep,
@@ -99,9 +101,10 @@ export interface ChatRuns {
    * The start call of the New feature screen (D55). Checks, in order: the project is reachable, a model is set, and for
    * a file, that it is a regular file of the project. Then it creates a chat-only session with the start line and runs
    * the planner with the start prompt. A refusal writes nothing. `reachable` is main's own check of the project. Logs one
-   * line with the way and the outcome, and no path, title, number or text.
+   * line with the way and the outcome, and no path, title, number or text. `carry` (D61) is the summary main built for
+   * the request's carry feature; it becomes the first user turn.
    */
-  startFrom(request: StartRequest, reachable: boolean): Promise<StartResult>;
+  startFrom(request: StartRequest, reachable: boolean, carry?: CarryLine): Promise<StartResult>;
   /**
    * Answers the session's open card (D53) with an option's index, and starts the planner with the answer as its prompt.
    * Refused, with no write, when there is no model, the session has a run, the project is unreachable or unknown, the
@@ -191,7 +194,10 @@ function historyFrom(items: readonly ChatItem[]): Message[] {
   for (const item of items) {
     const skip = skipBubble;
     skipBubble = false;
-    if (item.kind === 'start') {
+    if (item.kind === 'carry') {
+      // The carried summary (D61) is the first user turn, framed as background and not as instructions.
+      out.push({ role: 'user', text: carryHistoryText(item.from, item.summary) });
+    } else if (item.kind === 'start') {
       out.push({ role: 'user', text: startPromptOf(item.line) });
       skipBubble = item.line.way === 'paste';
     } else if (item.kind === 'message') {
@@ -585,7 +591,7 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
       return revised('started', { ok: true });
     },
 
-    async startFrom(request, reachable) {
+    async startFrom(request, reachable, carry) {
       const way = request.way;
       const refused = (code: string, reason: string): StartResult => {
         logRule.info(`chat start ${way}: refused (${code})`);
@@ -612,11 +618,16 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
       } else {
         line = { kind: 'start', way: 'paste', text: request.text, at };
       }
-      const made = await store.createStartedSession(request.project, line);
+      const made = await store.createStartedSession(request.project, line, carry);
       if (!made.ok) return refused('create', made.reason);
       const run = newRun(request.project, made.session.id);
       runs.set(made.session.id, run);
-      void execute(run, startPromptOf(line), [], null);
+      // The carry (D61) is the planner's first user turn; the start's prompt follows it.
+      const background: Message[] =
+        carry === undefined
+          ? []
+          : [{ role: 'user', text: carryHistoryText(carry.from, carry.summary) }];
+      void execute(run, startPromptOf(line), background, null);
       logRule.info(`chat start ${way}: accepted`);
       return { ok: true, session: made.session };
     },

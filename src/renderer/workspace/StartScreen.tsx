@@ -89,10 +89,12 @@ interface TicketViewProps {
   onBack: () => void;
   onConnect: () => void;
   onStarted: (session: SessionSummary) => void;
+  /** The carried feature (D61), or null. */
+  carry: string | null;
 }
 
 /** The ticket view (Design §8): a search over the open issues, radio rows, and Use this ticket. */
-function TicketView({ projectId, version, onBack, onConnect, onStarted }: TicketViewProps) {
+function TicketView({ projectId, version, onBack, onConnect, onStarted, carry }: TicketViewProps) {
   const [issues, setIssues] = useState<IssueListItem[]>([]);
   const [error, setError] = useState<TrackerText | null>(null);
   const [loading, setLoading] = useState(true);
@@ -154,6 +156,7 @@ function TicketView({ projectId, version, onBack, onConnect, onStarted }: Ticket
       way: 'ticket',
       ticket: issue.number,
       title: titleForStart(issue.title),
+      ...(carry === null ? {} : { carry }),
     });
     setStarting(false);
     if (result.ok) onStarted(result.session);
@@ -244,10 +247,12 @@ interface SpecViewProps {
   projectId: string;
   onBack: () => void;
   onStarted: (session: SessionSummary) => void;
+  /** The carried feature (D61), or null. */
+  carry: string | null;
 }
 
 /** The spec view (Design §8): a project Markdown file or pasted text, and Start planning. */
-function SpecView({ projectId, onBack, onStarted }: SpecViewProps) {
+function SpecView({ projectId, onBack, onStarted, carry }: SpecViewProps) {
   const [mode, setMode] = useState<'file' | 'paste'>('file');
   const [files, setFiles] = useState<SpecFileList | null>(null);
   const [query, setQuery] = useState('');
@@ -289,8 +294,18 @@ function SpecView({ projectId, onBack, onStarted }: SpecViewProps) {
     if (!canStart) return;
     const request: StartRequest =
       mode === 'file'
-        ? { project: projectId, way: 'file', path: path ?? '' }
-        : { project: projectId, way: 'paste', text: pasted };
+        ? {
+            project: projectId,
+            way: 'file',
+            path: path ?? '',
+            ...(carry === null ? {} : { carry }),
+          }
+        : {
+            project: projectId,
+            way: 'paste',
+            text: pasted,
+            ...(carry === null ? {} : { carry }),
+          };
     setStarting(true);
     setRefusal(null);
     const result = await window.harness.sessions.start(request);
@@ -420,6 +435,8 @@ export interface StartScreenProps {
   onStarted: (session: SessionSummary) => void;
   /** Focuses the message box, for Describe an idea. */
   onIdea: () => void;
+  /** The carried feature (D61), or null: a start names it, and main carries its summary into the new session. */
+  carry: string | null;
 }
 
 export function StartScreen({
@@ -431,6 +448,7 @@ export function StartScreen({
   onSelectFeature,
   onStarted,
   onIdea,
+  carry,
 }: StartScreenProps) {
   const [view, setView] = useState<View>('cards');
   // The card that opened the view it leaves, so its focus can return when the cards show again (Design §8).
@@ -539,6 +557,7 @@ export function StartScreen({
           onBack={back}
           onConnect={connect}
           onStarted={onStarted}
+          carry={carry}
         />
         {dialog ? (
           <TrackerDialog project={{ id: projectId, name: projectName }} onDone={closeDialog} />
@@ -547,7 +566,7 @@ export function StartScreen({
     );
   }
   if (view === 'spec') {
-    return <SpecView projectId={projectId} onBack={back} onStarted={onStarted} />;
+    return <SpecView projectId={projectId} onBack={back} onStarted={onStarted} carry={carry} />;
   }
 
   return (

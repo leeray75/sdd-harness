@@ -202,7 +202,7 @@ async function buildToReview(page: Page): Promise<void> {
   await expect(nextBar(page)).toContainText('Start the build', { timeout: 15_000 });
   await nextBar(page).getByRole('button', { name: 'Start build', exact: true }).click();
   await expect(
-    nextBar(page).getByRole('button', { name: 'Approve and push', exact: true }),
+    nextBar(page).getByRole('button', { name: 'Approve & push', exact: true }),
   ).toBeVisible(LONG);
 }
 
@@ -266,7 +266,7 @@ test.describe('the review result and the ship step with the fake model server', 
       await card.getByRole('textbox', { name: 'Commit message' }).fill('Ship the review demo');
       await card.getByRole('button', { name: 'Save', exact: true }).click();
       await expect(card.locator('code')).toHaveText('Ship the review demo');
-      await nextBar(page).getByRole('button', { name: 'Approve and push', exact: true }).click();
+      await nextBar(page).getByRole('button', { name: 'Approve & push', exact: true }).click();
       await expect(page.locator('.receipt--amber', { hasText: 'Approved the result' })).toBeVisible(
         LONG,
       );
@@ -291,7 +291,7 @@ test.describe('the review result and the ship step with the fake model server', 
     try {
       const page = await openWorkspace(app);
       await buildToReview(page);
-      await nextBar(page).getByRole('button', { name: 'Approve and push', exact: true }).click();
+      await nextBar(page).getByRole('button', { name: 'Approve & push', exact: true }).click();
       await nextBar(page).getByRole('button', { name: 'Mark as done', exact: true }).click(LONG);
       const shipped = page.getByRole('region', { name: `${FEATURE} shipped` });
       await expect(shipped).toBeVisible(LONG);
@@ -300,6 +300,18 @@ test.describe('the review result and the ship step with the fake model server', 
         readFileSync(join(fixture.alpha, 'docs', 'specs', FEATURE, 'SPECS.md'), 'utf8'),
       ).toContain('status: done');
       await expect(nextBar(page)).toHaveClass(/next-bar--green/, LONG);
+      // The closed bar (D61, AC4): the new sentence, and Start next feature, Open pull request, Copy ticket in order. This
+      // project has no GitHub repository, so Open pull request is disabled.
+      await expect(nextBar(page)).toContainText('Shipped. Start the next feature?');
+      await expect(nextBar(page).getByRole('button')).toHaveText([
+        'Start next feature',
+        'Open pull request',
+        'Copy ticket',
+      ]);
+      await expect(
+        nextBar(page).getByRole('button', { name: 'Open pull request', exact: true }),
+      ).toBeDisabled();
+      await expect(shipped).toContainText('When you start the next feature');
       // The copy goes through the clipboard API. A spy records the text it is given, so the check does not depend on
       // reading the shared system clipboard back (another test may write it in parallel).
       // The spy is a script string, run in the page: the test's own types have no DOM lib.
@@ -338,7 +350,7 @@ test.describe('the review result and the ship step with the fake model server', 
         LONG,
       );
       await expect(
-        nextBar(page).getByRole('button', { name: 'Approve and push', exact: true }),
+        nextBar(page).getByRole('button', { name: 'Approve & push', exact: true }),
       ).toBeVisible(LONG);
     } finally {
       await app.close();
@@ -352,7 +364,7 @@ test.describe('the review result and the ship step with the fake model server', 
       const page = await openWorkspace(app);
       await buildToReview(page);
       git(fixture.alpha, ['remote', 'set-url', 'origin', join(fixture.base, 'missing.git')]);
-      await nextBar(page).getByRole('button', { name: 'Approve and push', exact: true }).click();
+      await nextBar(page).getByRole('button', { name: 'Approve & push', exact: true }).click();
       await expect(nextBar(page)).toContainText('The push failed', LONG);
       await expect(page.locator('.receipt--amber', { hasText: 'Approved the result' })).toBeVisible(
         LONG,
@@ -365,6 +377,31 @@ test.describe('the review result and the ship step with the fake model server', 
       await expect(
         nextBar(page).getByRole('button', { name: 'Mark as done', exact: true }),
       ).toBeVisible(LONG);
+      // Push again saves no second "Approved the result" (row 5 fix, AC6): the receipt of the kept push stays alone.
+      await expect(page.locator('.receipt--amber', { hasText: 'Approved the result' })).toHaveCount(
+        1,
+      );
+    } finally {
+      await app.close();
+    }
+  });
+
+  test('(g) a rejected clipboard write on Copy ticket shows "Could not copy. Try again." (row 5 fix, AC6)', async () => {
+    server.enqueue(...CLEAN_BUILD);
+    const app = await launchApp(fixture.userData, fakeModelEnv(server.url));
+    try {
+      const page = await openWorkspace(app);
+      await buildToReview(page);
+      await nextBar(page).getByRole('button', { name: 'Approve & push', exact: true }).click();
+      await nextBar(page).getByRole('button', { name: 'Mark as done', exact: true }).click(LONG);
+      const shipped = page.getByRole('region', { name: `${FEATURE} shipped` });
+      await expect(shipped).toBeVisible(LONG);
+      // The clipboard write is refused in the page; the copy shows the fixed reason, not an unhandled rejection.
+      await page.evaluate(`(() => {
+        navigator.clipboard.writeText = () => Promise.reject(new Error('refused'));
+      })()`);
+      await shipped.getByRole('button', { name: 'Copy ticket', exact: true }).click();
+      await expect(shipped.getByRole('alert')).toHaveText('Could not copy. Try again.', LONG);
     } finally {
       await app.close();
     }

@@ -13,6 +13,8 @@ import {
 } from '../shared/chat-run';
 import {
   CHAT_REASONS,
+  hasApprovalSinceBuild,
+  type CarryLine,
   parseAnswerRequest,
   parseListRequest,
   parseReadRequest,
@@ -71,6 +73,7 @@ import { readFeatureDocs } from './workflow/feature-docs';
 import { approvalOf, scanSpecFoldersWithLock } from './workflow/spec-lock';
 import { createSpecLockWatcher, type SpecLockWatcher } from './workflow/spec-watch';
 import { createFeatureDocsCalls, type FeatureDocsCalls } from './workflow/feature-docs-calls';
+import { createNextFeatureCalls, type NextFeatureCalls } from './workflow/next-feature-calls';
 
 /**
  * The app-data folder for an unpackaged run (p4-projects-screen, D46). HARNESS_USER_DATA, when it is an absolute
@@ -141,6 +144,31 @@ let featureDocsCalls: FeatureDocsCalls | null = null;
 function featureDocsCallsOrThrow(): FeatureDocsCalls {
   if (featureDocsCalls === null) throw new Error('the projects are not set up yet');
   return featureDocsCalls;
+}
+
+/** The closed bar's next-step calls (p6-next-feature-and-walk, D61). Set up with the projects; a call before that is refused. */
+let nextFeatureCalls: NextFeatureCalls | null = null;
+
+function nextFeatureCallsOrThrow(): NextFeatureCalls {
+  if (nextFeatureCalls === null) throw new Error('the projects are not set up yet');
+  return nextFeatureCalls;
+}
+
+/**
+ * The carry line of a start or a new send that names a closed feature (D61): main builds the summary, and a refusal is the
+ * fixed reason of the carry. A request with no carry gives no line and no refusal.
+ */
+async function carryLineOf(
+  project: string,
+  feature: string | undefined,
+): Promise<{ ok: true; line: CarryLine | undefined } | { ok: false; reason: string }> {
+  if (feature === undefined) return { ok: true, line: undefined };
+  const built = await nextFeatureCallsOrThrow().carryFor(project, feature);
+  if (!built.ok) return { ok: false, reason: built.reason };
+  return {
+    ok: true,
+    line: { from: built.value.feature, summary: built.value.summary, at: Date.now() },
+  };
 }
 
 /** The Projects screen's action channel (p4-projects-screen, D46). Set up with the registry; a call before that is refused. */
@@ -482,6 +510,20 @@ function registerIpcHandlers(): void {
     );
   });
 
+  // The closed bar's next steps (p6-next-feature-and-walk, D61). Main builds the summary and the URL; each is a user event.
+  ipcMain.handle(IPC_CHANNELS.carrySummary, (event: IpcMainInvokeEvent, raw: unknown) => {
+    return nextFeatureCallsOrThrow().carrySummary(
+      { senderId: event.sender.id, frameUrl: event.senderFrame?.url },
+      raw,
+    );
+  });
+  ipcMain.handle(IPC_CHANNELS.openPullRequest, (event: IpcMainInvokeEvent, raw: unknown) => {
+    return nextFeatureCallsOrThrow().openPullRequest(
+      { senderId: event.sender.id, frameUrl: event.senderFrame?.url },
+      raw,
+    );
+  });
+
   // The Workspace build (p6-build-start, D59). Each call is a user event: it checks the sender and the exact request
   // itself, and a refusal is a fixed text. None is a human-only action (D3), so none takes a gesture.
   const buildSender = (event: IpcMainInvokeEvent) => ({
@@ -566,7 +608,15 @@ function registerIpcHandlers(): void {
       const answersCard =
         busyView !== null && 'summary' in busyView ? (busyView.openCard ?? undefined) : undefined;
       // Main gives the store the reachability: an unreachable project refuses the send and writes nothing (D43, D51).
-      const result = await calls.store.send(request.value, state === 'connected', answersCard);
+      // A carry (D61) is built here, so a refusal writes nothing, not even the message.
+      const carry = await carryLineOf(request.value.project, request.value.carry);
+      if (!carry.ok) return { ok: false, reason: carry.reason };
+      const result = await calls.store.send(
+        request.value,
+        state === 'connected',
+        answersCard,
+        carry.line,
+      );
       if (result.ok) {
         notifySessionsChanged();
         // The planner answers the saved message (D52). A start that is refused leaves the message as it is.
@@ -666,7 +716,10 @@ function registerIpcHandlers(): void {
         log.info(`chat start ${request.value.way}: refused (noProject)`);
         return { ok: false, reason: CHAT_REASONS.noProject };
       }
-      const result = await calls.runs.startFrom(request.value, state === 'connected');
+      // A carry (D61): main builds the summary from the closed feature's files; a refusal starts nothing.
+      const carry = await carryLineOf(request.value.project, request.value.carry);
+      if (!carry.ok) return { ok: false, reason: carry.reason };
+      const result = await calls.runs.startFrom(request.value, state === 'connected', carry.line);
       if (result.ok) notifySessionsChanged();
       return result;
     },
@@ -888,7 +941,12 @@ async function setUpProjects(): Promise<void> {
     ...sessionStore,
     appendAssistant: async (project, session, reply) => {
       const result = await sessionStore.appendAssistant(project, session, reply);
-      if (result.ok) notifySessionsChanged();
+      if (result.ok) {
+        // The planner's turn may have written the feature's files (p6-next-feature-and-walk): the project's spec watcher
+        // is refreshed, so a folder made in a fresh project is watched and the overview counts the feature.
+        createdRegistry.refreshSpecs(project);
+        notifySessionsChanged();
+      }
       return result;
     },
     link: async (project, session, feature) => {
@@ -971,6 +1029,19 @@ async function setUpProjects(): Promise<void> {
       createdRegistry.projects().find((project) => project.id === projectId)?.rules.commitFormat,
     logger: log,
   });
+  // The closed bar's next steps (D61): the carried summary and the pull request page. Each call checks the sender itself.
+  nextFeatureCalls = createNextFeatureCalls({
+    isTrustedSender: senderOf,
+    stateOf: (projectId) => createdRegistry.stateOf(projectId),
+    environmentOf: (projectId) => createdRegistry.environmentOf(projectId),
+    rootOf: (projectId) => createdRegistry.buildOptionsFor(projectId)?.root ?? null,
+    approvalOf: (env, root, feature) => approvalOf(env, root, feature),
+    commitFormatOf: (projectId) =>
+      createdRegistry.projects().find((project) => project.id === projectId)?.rules.commitFormat,
+    repoOf: (projectId) => trackerService.repoOf(projectId),
+    openExternal: (url) => shell.openExternal(url),
+    logger: log,
+  });
   createdRegistry.onStateChange((event) => {
     featureDocsCalls?.stateChanged(event.projectId, event.state);
   });
@@ -1002,11 +1073,18 @@ async function setUpProjects(): Promise<void> {
   };
   // The ship receipts (D60): Approved the result after a commit (or a kept commit whose push failed), and Marked as done
   // after the close (or a kept close commit). Each is saved in the feature's linked session, and nothing else changes.
+  // The approved-result receipt is saved once per build (D60): not again when the session already has one after its last
+  // build-finished line, such as Push again after a kept push failure.
   const approveResultHandler = createdRegistry.handlerFor('approve-result');
   humanActions.register('approve-result', async (request) => {
     const result = await approveResultHandler(request);
     if (result.ok || result.reason === SHIP_REASONS.pushKept) {
-      await appendShipReceipt(request.project, request.feature, 'approved-result');
+      const linked = sessionStore.findByFeature(request.project, request.feature);
+      const view = linked === null ? null : sessionStore.read(request.project, linked.id);
+      const approvedSince = view !== null && 'items' in view && hasApprovalSinceBuild(view.items);
+      if (!approvedSince) {
+        await appendShipReceipt(request.project, request.feature, 'approved-result');
+      }
     }
     return result;
   });

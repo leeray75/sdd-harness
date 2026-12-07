@@ -52,6 +52,10 @@ export interface NextBarProps {
   onNotYet: () => void;
   /** Copy ticket (D60): copies the child ticket draft to the clipboard. */
   onCopyTicket: () => Promise<NextBarOutcome>;
+  /** Start next feature (D61): reads the carried summary and opens the New feature screen with it. */
+  onStartNextFeature: () => Promise<NextBarOutcome>;
+  /** Open pull request (D61): opens GitHub's new pull request page for the pushed branch. */
+  onOpenPullRequest: () => Promise<NextBarOutcome>;
 }
 
 /** The icon tile of the bar: a spinner while Claude works, a check when it is done, a dot otherwise. */
@@ -144,10 +148,14 @@ export function NextBarView({
   onMarkDone,
   onNotYet,
   onCopyTicket,
+  onStartNextFeature,
+  onOpenPullRequest,
 }: NextBarProps): ReactNode {
   const barRef = useRef<HTMLElement>(null);
   const [pending, setPending] = useState<NextBarAction | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
+  // Open pull request's success status (D61): shown until the next press.
+  const [opened, setOpened] = useState(false);
   const allowFocus = useRef(focusOnAmber);
   useEffect(() => {
     allowFocus.current = focusOnAmber;
@@ -180,12 +188,14 @@ export function NextBarView({
       return;
     }
     setRefusal(null);
+    setOpened(false);
     setPending(action);
     const handler = handlerOf(action);
     handler().then(
       (result) => {
         setPending(null);
         if (!result.ok) setRefusal(result.reason);
+        else if (action === 'open-pull-request') setOpened(true);
       },
       () => {
         setPending(null);
@@ -207,6 +217,10 @@ export function NextBarView({
         return onMarkDone;
       case 'copy-ticket':
         return onCopyTicket;
+      case 'start-next-feature':
+        return onStartNextFeature;
+      case 'open-pull-request':
+        return onOpenPullRequest;
       case 'approve-plan':
         return onApprovePlan;
       case 'approve-spec':
@@ -259,6 +273,11 @@ export function NextBarView({
           {refusal}
         </p>
       )}
+      {opened ? (
+        <p role="status" className="next-bar__status">
+          Opened in your browser
+        </p>
+      ) : null}
     </section>
   );
 }

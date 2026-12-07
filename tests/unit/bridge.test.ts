@@ -69,6 +69,7 @@ describe('the preload bridge', () => {
       'featureDocs',
       'getVersion',
       'humanAction',
+      'nextFeature',
       'platform',
       'projects',
       'servers',

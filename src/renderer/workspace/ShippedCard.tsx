@@ -10,14 +10,28 @@ export interface ShippedCardProps {
   feature: string;
   /** SUMMARY.md's runtime checks and open issues. Empty when there are none. */
   followUps: string[];
+  /** The feature's branch when it is pushed (D61), or null: the pull request line is drawn only then. */
+  branch: string | null;
   /** Copies SUBTASK.md's text. */
   onCopyTicket: () => Promise<NextBarOutcome>;
+  /** Start next feature (D61): the same handler as the bar's. */
+  onStartNextFeature: () => Promise<NextBarOutcome>;
+  /** Open pull request (D61): the same handler as the bar's. */
+  onOpenPullRequest: () => Promise<NextBarOutcome>;
 }
 
-export function ShippedCard({ feature, followUps, onCopyTicket }: ShippedCardProps): ReactNode {
+export function ShippedCard({
+  feature,
+  followUps,
+  branch,
+  onCopyTicket,
+  onStartNextFeature,
+  onOpenPullRequest,
+}: ShippedCardProps): ReactNode {
   const headingId = useId();
   const [refusal, setRefusal] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [opened, setOpened] = useState(false);
 
   async function copy(): Promise<void> {
     setRefusal(null);
@@ -25,6 +39,20 @@ export function ShippedCard({ feature, followUps, onCopyTicket }: ShippedCardPro
     const result = await onCopyTicket();
     if (result.ok) setCopied(true);
     else setRefusal(result.reason);
+  }
+
+  async function openPullRequest(): Promise<void> {
+    setRefusal(null);
+    setOpened(false);
+    const result = await onOpenPullRequest();
+    if (result.ok) setOpened(true);
+    else setRefusal(result.reason);
+  }
+
+  async function startNext(): Promise<void> {
+    setRefusal(null);
+    const result = await onStartNextFeature();
+    if (!result.ok) setRefusal(result.reason);
   }
 
   return (
@@ -42,13 +70,31 @@ export function ShippedCard({ feature, followUps, onCopyTicket }: ShippedCardPro
           ))}
         </ul>
       )}
+      {branch === null ? null : (
+        <p className="shipped-card__label">Pull request ready to open from {branch}</p>
+      )}
+      <p className="shipped-card__none">
+        When you start the next feature, I&apos;ll carry over a short summary of this one and drop
+        the rest, so the conversation stays fast.
+      </p>
       <div className="shipped-card__actions">
-        <Button variant="primary" size="small" onClick={() => void copy()}>
+        <Button variant="primary" size="small" onClick={() => void startNext()}>
+          Start next feature
+        </Button>
+        <Button variant="secondary" size="small" onClick={() => void openPullRequest()}>
+          Open pull request
+        </Button>
+        <Button variant="secondary" size="small" onClick={() => void copy()}>
           Copy ticket
         </Button>
         {copied ? (
           <span role="status" className="shipped-card__status">
             Copied
+          </span>
+        ) : null}
+        {opened ? (
+          <span role="status" className="shipped-card__status">
+            Opened in your browser
           </span>
         ) : null}
       </div>

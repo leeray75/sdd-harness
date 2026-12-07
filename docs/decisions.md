@@ -928,3 +928,21 @@ Format: **Decision** · **Outcome** · **Why** · **Date**.
   - Letting the user edit only the summary after the ticket prefix: the whole commit message would still not be the one approved.
   - A test count on the review card: nothing records one, so the review rounds number stands in (a kept difference of design-notes §7).
 - **Leaves out:** Start next feature and its summary carry-over, Open pull request and the clicks-only walk (row 6); publishing the child ticket to the tracker (v1.1, D8); a multi-line commit message; and keeping an edited message across a restart.
+
+## D61 · Start next feature and Open pull request: a carried summary built by main, and GitHub's new pull request page opened by main
+
+- **Outcome:** `p6-next-feature-and-walk` (D61) adds the two next steps of a closed feature. Both are user events, not human-only actions (D3), so neither takes a gesture and neither is a git-host API call (D38, D54).
+  - **Open pull request** is `harness:open-pull-request` with the request `{ project, feature }`. Main checks the sender, the shape, that the project is reachable and not read-only, that `readShipState` reports `pushed: true` with a branch, and that the project's GitHub repository is set (`repoOf`, D56). It builds `https://github.com/<owner>/<name>/pull/new/<branch>`, encoding each `/`-separated segment of the branch with `encodeURIComponent`, checks the URL against a fixed pattern, and opens it with the same `openExternal` the ticket chip uses. The refusals are fixed texts that name no path, branch or URL.
+  - **Start next feature** is `harness:carry-summary` with `{ project, feature }`. It returns a short summary built by main (`carrySummaryOf`, `src/shared/next-feature.ts`) from the feature's SUMMARY.md and SPECS.md, read through the project's environment. The summary is capped at 1,500 characters. The renderer shows the text and sends back only the feature slug: a start or a new-target send with `carry` makes main rebuild the summary, and the session file gets a `carry` line before its first line of work. The planner reads that line as framed background in its first user turn. Nothing else of the old feature is carried.
+- **Why:**
+  - Creating the pull request through the GitHub API would give the stored token a write use and amend D38 and D54. The browser page needs no token and no new write path.
+  - Main builds the URL and the summary, so the renderer never supplies a URL or a summary the model could read as instructions.
+  - A carried summary keeps the new session short and drops the old conversation, which is the point of the closed bar (workflow.md).
+- **Date:** 2026-12-06
+- **Alternatives not taken:**
+  - Creating the pull request with the stored token: amends D38 and D54 and adds a token write path.
+  - Leaving Open pull request out as a kept difference: the design's closed bar offers it, and the user needs the page to open the pull request.
+  - A model-written summary: a second model call on every close, and a summary the user did not read before it is carried.
+  - Carrying the old session's messages: slow to start and the reason for the new session is to drop them.
+- **Overview trigger (a note on D46's freshness rule; not an amendment):** a saved planner reply refreshes the project's spec watcher (`refreshSpecs`, `src/main/projects/registry.ts`), so a docs/specs folder the planner creates in a fresh project is watched from then on and the overview counts the feature. The refresh goes through the watcher's own refresh, so nothing polls.
+- **Leaves out:** the pull request on any host other than GitHub, and a pull request created by the app; the model's reading of the carried summary (checked by eye, the checklist of phase 6); and the time and cost lines of the shipped card (phase 8).

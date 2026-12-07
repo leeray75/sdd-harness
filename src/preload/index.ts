@@ -34,6 +34,7 @@ import type {
 import type { SpecFileList, StartRequest, StartResult } from '../shared/start-flow';
 import type { ChatRunEvent, ModelState, RunState } from '../shared/chat-run';
 import type { HumanActionResult, HumanRequest } from '../shared/human-actions';
+import type { CarrySummaryResult, OpenPullRequestResult } from '../shared/next-feature';
 import type {
   ProjectActionRequest,
   ProjectActionResult,
@@ -265,6 +266,18 @@ const harness: HarnessBridge = {
       ipcRenderer.invoke(IPC_CHANNELS.trackerOpenTicket, { projectId, feature }) as Promise<
         TrackerResult<null>
       >,
+  },
+  nextFeature: {
+    carrySummary: (projectId: string, feature: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.carrySummary, {
+        project: projectId,
+        feature,
+      }) as Promise<CarrySummaryResult>,
+    openPullRequest: (projectId: string, feature: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.openPullRequest, {
+        project: projectId,
+        feature,
+      }) as Promise<OpenPullRequestResult>,
   },
   window: {
     minimize: () => ipcRenderer.invoke(IPC_CHANNELS.windowMinimize) as Promise<void>,

@@ -6,6 +6,16 @@ All notable changes to SDD Harness are recorded here. The format follows [Keep a
 
 ### Added
 
+- **Start the next feature and open the pull request, and the clicks-only walk** (`p6-next-feature-and-walk`, D61): a shipped feature's bar reads "Shipped. Start the next feature?" and offers Start next feature, Open pull request and Copy ticket.
+  - Start next feature opens the New feature screen with a carried card: a short summary of the shipped feature, built by main from its SUMMARY.md and SPECS.md (capped at 1,500 characters). The new chat holds the summary as background in its first turn, and drops the old conversation. Remove drops the carry.
+  - Open pull request opens GitHub's new pull request page for the pushed branch, built and checked in main, in the browser. It needs a pushed branch and the project's GitHub repository.
+  - The shipped card has the pull request line, the carry-over sentence and the same three buttons.
+  - A failed build saves only "The build could not finish"; Push again saves no second "Approved the result"; a rejected clipboard write on Copy ticket shows "Could not copy. Try again.".
+  - A new e2e walk runs New feature to Start next feature with clicks only (the one typed text is the idea), and the design captures of Main and Flows 3 to 6 are compared with their designs.
+  - The bar's approval button reads "Approve & push", as the design does (it was "Approve and push" in row 5).
+  - A saved planner reply refreshes the project's spec watcher, so a docs/specs folder the planner creates is watched and counted from then on.
+  - The manual checks that no build can run are in `docs/phases/phase-06-checks.md`.
+
 - **Review and ship from the Workspace** (`p6-review-and-ship`, D60): when a build is done, a review card under "Build finished" shows four numbers (criteria pass, files changed, review rounds, issues fixed), the commit message with Edit, and the Report tab's pass row per acceptance criterion. The reviewer now reports an Acceptance criteria table, which SUMMARY.md carries.
   - Approve and push commits the message the card shows (an edited one is checked: one line, 1 to 200 characters) and pushes the branch; a failed push keeps the commit and offers Push again. Mark as done closes the feature and shows the shipped card with its follow-ups and Copy ticket.
   - Ask for changes opens a notes field (one change per line) and runs a change round from the live build. Not yet focuses the message box.

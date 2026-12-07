@@ -43,6 +43,8 @@ function feature(overrides: Partial<NextBarInput> = {}): NextBarInput {
     noModel: false,
     build: null,
     ship: null,
+    pushed: false,
+    hasRepo: false,
     buildLive: false,
     ...overrides,
   };
@@ -167,7 +169,7 @@ describe('nextBarOf: the node table (Design §2)', () => {
       buttons: [
         {
           action: 'approve-result',
-          label: 'Approve and push',
+          label: 'Approve & push',
           variant: 'gate',
           disabledReason: null,
         },
@@ -213,25 +215,64 @@ describe('nextBarOf: the node table (Design §2)', () => {
     expect(bar.buttons.map((button) => button.action)).toEqual(['see-every-step', 'pause']);
   });
 
-  it('gives closed the green bar with Copy ticket (row 6)', () => {
-    const bar = nextBarOf(feature({ node: 'closed', ship: SHIP_PUSHED, buildLive: false }));
+  it('gives closed the green bar: Start next feature, Open pull request, then Copy ticket (D61, AC4)', () => {
+    const bar = nextBarOf(
+      feature({ node: 'closed', ship: SHIP_PUSHED, pushed: true, hasRepo: true, buildLive: false }),
+    );
     expect(bar).toEqual({
       style: 'green',
-      ...NEXT_BAR_TEXTS.review.shipped,
+      sentence: 'Shipped. Start the next feature?',
+      explanation: 'Starts fresh with a short summary of this one.',
       buttons: [
-        { action: 'copy-ticket', label: 'Copy ticket', variant: 'primary', disabledReason: null },
+        {
+          action: 'start-next-feature',
+          label: 'Start next feature',
+          variant: 'primary',
+          disabledReason: null,
+        },
+        {
+          action: 'open-pull-request',
+          label: 'Open pull request',
+          variant: 'secondary',
+          disabledReason: null,
+        },
+        { action: 'copy-ticket', label: 'Copy ticket', variant: 'secondary', disabledReason: null },
       ],
     });
-    expect(bar.sentence).toBe('Shipped');
+    expect(NEXT_BAR_TEXTS.buttons.startNextFeature).toBe('Start next feature');
+    expect(NEXT_BAR_TEXTS.buttons.openPullRequest).toBe('Open pull request');
   });
 
-  it('keeps Not yet and Copy ticket enabled on a read-only project', () => {
+  it('disables Open pull request with its reason when the branch is not pushed, or the project has no repository', () => {
+    const notPushed = nextBarOf(
+      feature({ node: 'closed', ship: SHIP_PUSH_FAILED, pushed: false, hasRepo: true }),
+    );
+    expect(notPushed.buttons[1]?.disabledReason).toBe('The branch has not been pushed yet');
+    const noRepo = nextBarOf(
+      feature({ node: 'closed', ship: SHIP_PUSHED, pushed: true, hasRepo: false }),
+    );
+    expect(noRepo.buttons[1]?.disabledReason).toBe('This project has no GitHub repository');
+    expect(noRepo.buttons[0]?.disabledReason).toBeNull();
+    expect(noRepo.buttons[2]?.disabledReason).toBeNull();
+  });
+
+  it('disables Start next feature and Open pull request with the read-only text, and keeps Copy ticket and Not yet', () => {
+    const closed = nextBarOf(
+      feature({ node: 'closed', ship: SHIP_PUSHED, pushed: true, hasRepo: true, readOnly: true }),
+    );
+    expect(closed.buttons[0]?.disabledReason).toBe(READ_ONLY_TEXT);
+    expect(closed.buttons[1]?.disabledReason).toBe(READ_ONLY_TEXT);
+    expect(closed.buttons[2]?.disabledReason).toBeNull();
     const notYet = nextBarOf(
       feature({ node: 'build-done', ship: SHIP_NOT_APPROVED, readOnly: true }),
     );
     expect(notYet.buttons.find((button) => button.action === 'not-yet')?.disabledReason).toBeNull();
-    const copy = nextBarOf(feature({ node: 'closed', ship: SHIP_PUSHED, readOnly: true }));
-    expect(copy.buttons[0]?.disabledReason).toBeNull();
+  });
+
+  it('gives the texts of the copy and the pull request reasons the same wording as the calls', () => {
+    expect(NEXT_BAR_TEXTS.reasons.copyFailed).toBe('Could not copy. Try again.');
+    expect(NEXT_BAR_TEXTS.reasons.notPushed).toBe('The branch has not been pushed yet');
+    expect(NEXT_BAR_TEXTS.reasons.noRepo).toBe('This project has no GitHub repository');
   });
 
   it('gives every path node a bar with a style, a sentence and an explanation', () => {
@@ -347,6 +388,7 @@ describe('nextBarOf: disabled reasons, in order', () => {
     expect(NEXT_BAR_TEXTS.reasons.readOnly).toBe(READ_ONLY_TEXT);
     expect(NEXT_BAR_TEXTS.reasons.noModel).toBe(CHAT_RUN_REASONS.noModel);
     expect(NEXT_BAR_TEXTS.changePlaceholder).toBe('Say what to change');
+    expect(NEXT_BAR_TEXTS.reasons.copyFailed).toBe('Could not copy. Try again.');
   });
 });
 

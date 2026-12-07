@@ -10,6 +10,7 @@ import type { ShipState } from './bridge';
 import { CHAT_RUN_REASONS } from './chat-run';
 import { CHAT_REASONS, type ChatParse } from './chat-sessions';
 import { isProjectId } from './human-actions';
+import { NEXT_FEATURE_TEXTS } from './next-feature';
 import { isFeatureSlug } from './spec-docs';
 import { READ_ONLY_TEXT } from './workspace-sidebar';
 import type { PathId } from './workflow';
@@ -30,7 +31,9 @@ export type NextBarAction =
   | 'approve-result'
   | 'mark-done'
   | 'not-yet'
-  | 'copy-ticket';
+  | 'copy-ticket'
+  | 'start-next-feature'
+  | 'open-pull-request';
 export type NextBarVariant = 'gate' | 'primary' | 'secondary' | 'ghost';
 
 export interface NextBarButton {
@@ -85,6 +88,10 @@ export interface NextBarInput {
   build: NextBarBuild | null;
   /** The ship facts of a build-done or closed feature (D60), or null. */
   ship: ShipState | null;
+  /** The feature's branch is pushed, with a branch name (the ship facts; p6-next-feature-and-walk, D61). */
+  pushed: boolean;
+  /** The project has a GitHub repository (the tracker's repository of the project; D61). */
+  hasRepo: boolean;
   /**
    * A build controller exists in this session for the feature (D60). False after a restart: Ask for changes is then
    * disabled with the fixed reason of BUILD_REASONS.noLive.
@@ -168,11 +175,13 @@ export const NEXT_BAR_TEXTS = {
       explanation: 'The commit is kept. Push again to retry.',
     },
     shipped: {
-      sentence: 'Shipped',
-      explanation: 'Copy the child ticket to paste it into the tracker.',
+      sentence: 'Shipped. Start the next feature?',
+      explanation: 'Starts fresh with a short summary of this one.',
     },
   },
   buttons: {
+    startNextFeature: 'Start next feature',
+    openPullRequest: 'Open pull request',
     stop: 'Stop',
     approvePlan: 'Approve plan',
     approveSpec: 'Approve spec',
@@ -185,7 +194,8 @@ export const NEXT_BAR_TEXTS = {
     continueDeviation: 'Continue as a deviation',
     reviseSpec: 'Revise the spec',
     stopBuild: 'Stop the build',
-    approveAndPush: 'Approve and push',
+    // The design's copy (Flow5Done, Main): "Approve & push" (p6-next-feature-and-walk, the design check, AC9).
+    approveAndPush: 'Approve & push',
     markDone: 'Mark as done',
     pushAgain: 'Push again',
     notYet: 'Not yet',
@@ -205,6 +215,12 @@ export const NEXT_BAR_TEXTS = {
     revisionLimit: 'The spec has been revised twice, which is the limit',
     /** Copy ticket with no SUBTASK.md to copy (D60). */
     noTicket: 'There is no child ticket draft to copy',
+    /** Open pull request before the branch is pushed (D61). The same text as the call's refusal. */
+    notPushed: NEXT_FEATURE_TEXTS.reasons.notPushed,
+    /** Open pull request with no GitHub repository (D61). The same text as the call's refusal. */
+    noRepo: NEXT_FEATURE_TEXTS.reasons.noRepo,
+    /** Copy ticket when the clipboard write is refused (row 5 fix, p6-next-feature-and-walk). */
+    copyFailed: 'Could not copy. Try again.',
   },
   /** The build's bars (D59). The round line is "Building · review round n of m" when both are known. */
   build: {
@@ -233,6 +249,11 @@ function reasonOf(action: Exclude<NextBarAction, 'stop'>, input: NextBarInput): 
   // Not yet and Copy ticket change nothing and read only the saved texts, so a read-only project does not disable them.
   if (action === 'not-yet' || action === 'copy-ticket') return null;
   if (input.readOnly) return NEXT_BAR_TEXTS.reasons.readOnly;
+  if (action === 'open-pull-request') {
+    if (!input.pushed) return NEXT_BAR_TEXTS.reasons.notPushed;
+    if (!input.hasRepo) return NEXT_BAR_TEXTS.reasons.noRepo;
+    return null;
+  }
   if (action === 'approve-spec') return null;
   if (
     input.noModel &&
@@ -270,6 +291,8 @@ function actionButton(
     'mark-done': NEXT_BAR_TEXTS.buttons.markDone,
     'not-yet': NEXT_BAR_TEXTS.buttons.notYet,
     'copy-ticket': NEXT_BAR_TEXTS.buttons.copyTicket,
+    'start-next-feature': NEXT_BAR_TEXTS.buttons.startNextFeature,
+    'open-pull-request': NEXT_BAR_TEXTS.buttons.openPullRequest,
   };
   return {
     action,
@@ -454,7 +477,12 @@ function nodeBar(node: PathId, input: NextBarInput): NextBar {
       return {
         style: 'green',
         ...NEXT_BAR_TEXTS.review.shipped,
-        buttons: [actionButton('copy-ticket', 'primary', input)],
+        // The closed bar (AC4): Start next feature, Open pull request, then Copy ticket.
+        buttons: [
+          actionButton('start-next-feature', 'primary', input),
+          actionButton('open-pull-request', 'secondary', input),
+          actionButton('copy-ticket', 'secondary', input),
+        ],
       };
   }
 }

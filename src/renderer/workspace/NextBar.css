@@ -153,3 +153,10 @@
   font-size: var(--size-meta);
   color: var(--amber-text);
 }
+
+/* A status line (Opened in your browser): text, not an alert, so it is not coloured as one (D61). */
+.next-bar__status {
+  margin: 0;
+  font-size: var(--size-meta);
+  color: var(--text-secondary);
+}
