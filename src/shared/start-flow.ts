@@ -15,6 +15,7 @@ import {
 } from './chat-sessions';
 import { CHAT_RUN_REASONS } from './chat-run';
 import { isProjectId } from './human-actions';
+import { isFeatureSlug } from './spec-docs';
 import { parseRepo, parseTicketId, type RepoRef, type TrackerStatus } from './tracker';
 import { READ_ONLY_TEXT } from './workspace-sidebar';
 
@@ -50,10 +51,13 @@ export type SpecFileList =
   { ok: true; files: string[]; truncated: boolean } | { ok: false; reason: string };
 
 /** A start request from the renderer (D55). The ticket title is the picked row's, for the receipt only. */
-export type StartRequest =
+type StartRequestBody =
   | { project: string; way: 'ticket'; ticket: number; title: string }
   | { project: string; way: 'file'; path: string }
   | { project: string; way: 'paste'; text: string };
+
+/** A start (D55). The optional `carry` (p6-next-feature-and-walk, D61) names the closed feature to carry into the session. */
+export type StartRequest = StartRequestBody & { carry?: string };
 
 /** The fixed refusal reasons of a start. The send refusals are reused from their own sets (D55). */
 export const START_REASONS = {
@@ -144,6 +148,20 @@ export function parseStartRequest(value: unknown): ChatParse<StartRequest> {
   const refused = { ok: false as const, reason: START_REASONS.request };
   const record = plainRecord(value);
   if (record === null) return refused;
+  // The optional carry key (D61) is read apart; the other keys stay exact, as before.
+  const carryKey = Object.prototype.hasOwnProperty.call(record, 'carry');
+  const carry = record['carry'];
+  const core: Record<string, unknown> = { ...record };
+  delete core['carry'];
+  const parsed = parseStartWay(core);
+  if (!parsed.ok || !carryKey) return parsed;
+  if (!isFeatureSlug(carry)) return refused;
+  return { ok: true, value: { ...parsed.value, carry } };
+}
+
+/** The start's way and its own keys (D55), without the carry key. */
+function parseStartWay(record: Record<string, unknown>): ChatParse<StartRequestBody> {
+  const refused = { ok: false as const, reason: START_REASONS.request };
   if (!isProjectId(record['project'])) return refused;
   const project = record['project'];
   const way = record['way'];

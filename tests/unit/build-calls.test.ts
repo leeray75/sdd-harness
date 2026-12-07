@@ -174,7 +174,8 @@ describe('the build start call (D59)', () => {
       reason: BUILD_REASONS.running,
     });
     release();
-    await settle();
+    // Wait until the background build has finished writing, so the temp folder is not removed under it (a load race).
+    await vi.waitFor(() => expect(harness.events).toEqual(['build-failed']), { timeout: 10_000 });
   });
 
   it('starts in the background, saves the started-build receipt, and returns at once', async () => {
@@ -185,11 +186,13 @@ describe('the build start call (D59)', () => {
     expect(harness.changed).toHaveBeenCalledWith(PROJECT, FEATURE);
     expect(harness.calls.controllerOf(PROJECT, FEATURE)).toBeDefined();
     await settle();
-    // The stub job fails, so the build ends failed. A failed build still reaches build-done (END_BUILD), so the
-    // build-finished line is saved first, then the build-failed line, and the outcome is logged once (D60).
-    await vi.waitFor(() => expect(harness.events).toEqual(['build-finished', 'build-failed']), {
+    // The stub job fails, so the build ends failed. A failed build passes through build-done (END_BUILD), but it saves
+    // only the build-failed line, never build-finished, and the outcome is logged once (D60, row 5 fix).
+    await vi.waitFor(() => expect(harness.events).toEqual(['build-failed']), {
       timeout: 10_000,
     });
+    await settle();
+    expect(harness.events).toEqual(['build-failed']);
     expect(harness.log.info).toHaveBeenCalledWith('build: failed');
     expect(existsSync(folderPath('SUMMARY.md'))).toBe(true);
   }, 20_000);
@@ -270,12 +273,14 @@ describe('the ask-for-changes call (D60)', () => {
     });
     release();
     await settle();
-    // The failed build still ends at build-done, so the change round is accepted and runs in the background.
+    // The failed build still ends at build-done, so the change round is accepted and runs in the background. The round
+    // fails too, so each failure saves one build-failed line and no build-finished line (row 5 fix).
     expect(await harness.calls.changes(TRUSTED, CHANGE)).toEqual({ ok: true });
     await vi.waitFor(
-      () => expect(harness.events.filter((event) => event === 'build-finished')).toHaveLength(2),
+      () => expect(harness.events.filter((event) => event === 'build-failed')).toHaveLength(2),
       { timeout: 10_000 },
     );
+    expect(harness.events.filter((event) => event === 'build-finished')).toHaveLength(0);
     expect(harness.log.info).toHaveBeenCalledWith('build: changes requested');
     expect(harness.receipts).toEqual(['started-build']);
   }, 20_000);

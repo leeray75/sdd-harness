@@ -1,0 +1,12 @@
+data: {"id":"chat-walk-ask","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{"role":"assistant","content":"One item to start from."},"finish_reason":null}]}
+
+data: {"id":"chat-walk-ask","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_walk_ask_1","type":"function","index":0,"function":{"name":"ask_user","arguments":""}}]},"finish_reason":null}]}
+
+data: {"id":"chat-walk-ask","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"kind\": \"choice\", \"question\": \"Which item?\", \"options\": [\"Alpha\", \"Beta\"], \"details\": [\"The first one\", \"The second one\"], \"recommended\": 0, \"index\": 2, \"total\": 2}"}}]},"finish_reason":null}]}
+
+data: {"id":"chat-walk-ask","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
+
+data: {"id":"chat-walk-ask","object":"chat.completion.chunk","created":1,"model":"fake","choices":[],"usage":{"prompt_tokens":90,"total_tokens":130,"completion_tokens":40}}
+
+data: [DONE]
+

@@ -26,6 +26,7 @@ import { Receipt } from './Receipt';
 import { ReviewResultCard } from './ReviewResultCard';
 import type { NextBarOutcome } from './NextBar';
 import { ShipReply } from './ShipReply';
+import { CarriedCard } from './CarriedCard';
 import { ShippedCard } from './ShippedCard';
 import { WhoDoesWhatCard } from './WhoDoesWhatCard';
 import './Chat.css';
@@ -83,6 +84,10 @@ export interface ChatReview {
   /** SUMMARY.md's runtime checks and open issues, for the shipped card. */
   followUps: string[];
   onCopyTicket: () => Promise<NextBarOutcome>;
+  /** The feature's branch when it is pushed (D61), or null. */
+  branch: string | null;
+  onStartNextFeature: () => Promise<NextBarOutcome>;
+  onOpenPullRequest: () => Promise<NextBarOutcome>;
 }
 
 export interface ChatViewProps {
@@ -396,6 +401,15 @@ export function ChatView({
       );
       return;
     }
+    if (item.kind === 'carry') {
+      // The carried summary (D61) is drawn as its read-only card at the top of the session (AC5).
+      rows.push(
+        <li key={`carry-${at}`} className="chat__card">
+          <CarriedCard feature={item.from} summary={item.summary} />
+        </li>,
+      );
+      return;
+    }
     if (item.kind === 'start') {
       // A start (D55) shows its receipt, right-aligned, with its time; a paste's bubble follows as a user message.
       rows.push(
@@ -439,7 +453,10 @@ export function ChatView({
               <ShippedCard
                 feature={item.feature}
                 followUps={build.review.followUps}
+                branch={build.review.branch}
                 onCopyTicket={build.review.onCopyTicket}
+                onStartNextFeature={build.review.onStartNextFeature}
+                onOpenPullRequest={build.review.onOpenPullRequest}
               />
             </li>,
           );

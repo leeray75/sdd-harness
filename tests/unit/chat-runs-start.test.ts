@@ -7,7 +7,7 @@ import { createChatRuns, type ChatRuns } from '../../src/main/chat/runs';
 import { localEnvironment } from '../../src/main/env';
 import type { RuleLogger } from '../../src/main/policy/rule-event';
 import { createSessionStore, type SessionStore } from '../../src/main/sessions/store';
-import { CHAT_REASONS } from '../../src/shared/chat-sessions';
+import { CHAT_REASONS, carryHistoryText } from '../../src/shared/chat-sessions';
 import { START_REASONS, startPromptOf, type StartRequest } from '../../src/shared/start-flow';
 import { createScriptedProvider, type ScriptedTurn } from '../support/scripted-provider';
 
@@ -127,6 +127,30 @@ describe('startFrom accepted', () => {
     expect(view.items[0]).toMatchObject({ kind: 'start', line: { way: 'ticket', ticket: 7 } });
     expect(view.messages.map((message) => message.role)).toEqual(['assistant']);
     expect(made.rule).toContain('chat start ticket: accepted');
+  });
+
+  it('a start with a carry writes the carry line first, and the planner gets the framed summary as its first user turn', async () => {
+    const made = harness({ planner: [{ text: 'I read the issue.' }] });
+    const carry = { from: 'p6-demo', summary: 'p6-demo shipped.', at: 0 };
+    const result = await made.runs.startFrom(TICKET, true, carry);
+    if (!result.ok) throw new Error(`refused: ${result.reason}`);
+    await until(() => !made.runs.isRunning(PROJECT, result.session.id));
+    expect(made.provider.requests[0]?.messages).toEqual([
+      { role: 'user', text: carryHistoryText('p6-demo', 'p6-demo shipped.') },
+      {
+        role: 'user',
+        text: startPromptOf({ kind: 'start', way: 'ticket', ticket: 7, title: 'Fix login', at: 0 }),
+      },
+    ]);
+    const view = made.store.read(PROJECT, result.session.id);
+    if (!('items' in view)) throw new Error('the session should be read');
+    expect(view.items[0]).toEqual({
+      kind: 'carry',
+      from: 'p6-demo',
+      summary: 'p6-demo shipped.',
+      at: 0,
+    });
+    expect(view.items[1]).toMatchObject({ kind: 'start', line: { way: 'ticket', ticket: 7 } });
   });
 
   it('a file start checks the file and gives the file prompt', async () => {

@@ -989,6 +989,20 @@ describe('spec refreshes and renaming (AC3, p4-projects-screen)', () => {
     expect(later).not.toHaveBeenCalled();
   });
 
+  it('refreshes a connected project watcher on refreshSpecs (the walk finding), and does nothing for an unknown project', async () => {
+    const { registry, watchers } = await makeRegistry();
+    const added = await registry.addProject({ name: 'A', environment: LOCAL, root: projA });
+    if (!added.ok) throw new Error('add failed');
+    const watcher = watchers[0];
+    if (watcher === undefined) throw new Error('no watcher');
+    const calls = () => vi.mocked(watcher.refresh).mock.calls.length;
+    const before = calls();
+    registry.refreshSpecs(added.project.id);
+    expect(calls()).toBe(before + 1);
+    registry.refreshSpecs(UNKNOWN);
+    expect(calls()).toBe(before + 1);
+  });
+
   it('renames a stored project through the store and returns the renamed project', async () => {
     const { registry } = await makeRegistry();
     const added = await registry.addProject({ name: 'A', environment: LOCAL, root: projA });

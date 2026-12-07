@@ -1,0 +1,36 @@
+/* The carried card (p6-next-feature-and-walk, D61, AC5): the closed feature's summary on the New feature screen and at the top
+   of the carried session. Tokens only: no hex in this file. */
+
+.carried-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  max-width: 640px;
+  padding: var(--space-14) var(--space-16);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-card);
+  background: var(--bg-surface);
+  font-family: var(--font-ui);
+  color: var(--text-primary);
+}
+
+.carried-card__title {
+  margin: 0;
+  font-size: var(--size-body);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+/* The summary is plain text: the line breaks are kept, nothing is parsed. */
+.carried-card__text {
+  margin: 0;
+  white-space: pre-wrap;
+  font-size: var(--size-meta);
+  color: var(--text-secondary);
+}
+
+.carried-card__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}

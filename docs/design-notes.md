@@ -132,13 +132,13 @@ Monospace is reserved for file paths, branch names, model ids, URLs, hashes, tas
 
 ### Buttons
 
-| Variant     | Style                                         | Use                                                                                                |
-| ----------- | --------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Primary     | `accent` fill, `accent/on` text, 600          | One per view: New feature, Add project, Start build, Test connection                               |
-| Gate        | `#F0A247` fill, `#1A1206` text, 600           | Human-only: Approve spec, Approve and push, Update the spec, Ask for changes after the round limit |
-| Secondary   | Transparent, `border/control`, `text/primary` | Everything else                                                                                    |
-| Ghost       | Transparent, no border, `text/muted`          | Low-weight alternatives: Not now, Not yet, Pause, Cancel                                           |
-| Danger text | Transparent, `border/control`, `#F2767A` text | Remove provider                                                                                    |
+| Variant     | Style                                         | Use                                                                                              |
+| ----------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Primary     | `accent` fill, `accent/on` text, 600          | One per view: New feature, Add project, Start build, Test connection                             |
+| Gate        | `#F0A247` fill, `#1A1206` text, 600           | Human-only: Approve spec, Approve & push, Update the spec, Ask for changes after the round limit |
+| Secondary   | Transparent, `border/control`, `text/primary` | Everything else                                                                                  |
+| Ghost       | Transparent, no border, `text/muted`          | Low-weight alternatives: Not now, Not yet, Pause, Cancel                                         |
+| Danger text | Transparent, `border/control`, `#F2767A` text | Remove provider                                                                                  |
 
 ### Chips and badges
 
@@ -199,7 +199,7 @@ A rounded bar directly above the message box (or at the bottom of Build and wiza
 
 **Built so far (p6-next-bar, D58).** The bar is built in `src/renderer/workspace/NextBar.tsx` (styles in `NextBar.css`, tokens only), derived by `nextBarOf` in `src/shared/next-bar.ts`. It is a labelled region with `aria-live="polite"`, and sits in the message box's 800 px column. The four styles use the design's tokens: amber (the gate button and the lock tile), blue, working (the spinner tile with Stop) and green (the check tile). The texts are the table of `NEXT_BAR_TEXTS`. A disabled button shows its reason as its title and in a visually hidden description, and a refusal shows in an alert line under the bar. Approve plan, Approve spec, Ask for changes and Stop are wired; the build, review and ship buttons wait for rows 4 to 6 (§7).
 
-**Built so far (p6-review-and-ship, D60).** The review and ship rows are built: at build-done the amber bar offers Approve and push, Ask for changes and Not yet, and then Mark as done or Push again; at closed the green bar offers Copy ticket. The buttons follow `ship` (the documents read's ship facts) and `buildLive` (a controller is in this session). The Next bar's `NextBar.tsx` carries the new handlers.
+**Built so far (p6-review-and-ship, D60).** The review and ship rows are built: at build-done the amber bar offers Approve & push, Ask for changes and Not yet, and then Mark as done or Push again; at closed the green bar offers Start next feature, Open pull request and Copy ticket, in that order (p6-next-feature-and-walk, D61: the closed row reads "Shipped. Start the next feature?" with "Starts fresh with a short summary of this one."). The buttons follow `ship` (the documents read's ship facts) and `buildLive` (a controller is in this session). The Next bar's `NextBar.tsx` carries the new handlers.
 
 ### Choice cards and wizards
 
@@ -239,7 +239,7 @@ Labels above fields (12px, `text/muted`). Inputs 38–40px, `bg/app` fill, `bord
 3. **Plan, then approve the spec.** One question at a time with choices; free-text answers also work. The plan summary appears in the reply and the Plan tab; approving it is a button in the reply. The spec opens in the Spec tab with new lines highlighted. Next bar: amber Approve spec and Ask for changes.
 4. **Start the build.** A receipt, the "Spec locked" event, the child ticket (a draft in the Ticket tab in v1; created in the tracker from v1.1), and a "Who does what" card with Change buttons. Next bar: Start build.
 5. **Building.** A live build card in the reply; tasks tick off in the Tasks tab. The user can keep chatting; answers come from the changes and review notes. Next bar: progress with See every step and Pause.
-6. **Review the result.** Four headline numbers, the Report tab with a pass row per criterion, and the commit message, editable. Next bar: amber Approve and push, Ask for changes, Not yet.
+6. **Review the result.** Four headline numbers, the Report tab with a pass row per criterion, and the commit message, editable. Next bar: amber Approve & push, Ask for changes, Not yet.
 7. **Shipped.** Receipts for approve and mark as done, a shipped summary with the follow-ups, Copy ticket (v1 keeps the child ticket as a draft for the user to paste into the tracker), and Start next feature, which carries a short summary forward and drops the rest of the context.
 
 **Built so far (p5-workspace-shell, D50).** The sidebar of Flow0Empty is built with its own values: the switcher, New feature, search, In progress (each feature's word, tone and next step) and History (`shipped · <date>`), with Models & settings at the foot. The main column has the feature's name in its header, the read-only banner of an unreachable project, and an empty chat region for `p5-chat-sessions`. Below 1024 px the rail replaces the sidebar. The rail's four pages are enabled, and Builds and Models are placeholders until phases 7 and 8.
@@ -267,7 +267,7 @@ Labels above fields (12px, `text/muted`). Inputs 38–40px, `bg/app` fill, `bord
 
 **Built so far (p6-build-start, D59): steps 4 and 5.** Step 4 (the spec is approved, and Start build) is built: the Next bar's Start build and Not now, and the "Who does what" card in the chat, with its Change disabled until phase 8. Step 5 (the build runs) is built: the "Started the build" receipt with the build card (the rounds, the tasks' progress and See every step), the working bar with See every step and Pause, the Tasks tab counting up as tasks.md is ticked, and the paused choices. The Build view and the Tasks panel's states (phase 7) are not built yet.
 
-**Built so far (p6-review-and-ship, D60): steps 6 and 7.** The review result is built: the card under "Build finished" with the four numbers (criteria pass, files changed, review rounds, issues fixed), the sentence that names the Report tab, and the commit message with Edit, which keeps an edit for the Approve click. Ask for changes opens a notes field (one change per line) and runs a change round. The amber bar offers Approve and push, Ask for changes and Not yet; after the push it offers Mark as done, and after a failed push Push again. The receipts "Approved the result" (amber, with the ship reply: the commit, the push and the ticket draft) and "Marked as done" (green, with the shipped card: the follow-ups from SUMMARY, or "No follow-ups", and Copy ticket) are saved in the chat, and the bar at closed is green with Copy ticket.
+**Built so far (p6-review-and-ship, D60): steps 6 and 7.** The review result is built: the card under "Build finished" with the four numbers (criteria pass, files changed, review rounds, issues fixed), the sentence that names the Report tab, and the commit message with Edit, which keeps an edit for the Approve click. Ask for changes opens a notes field (one change per line) and runs a change round. The amber bar offers Approve & push, Ask for changes and Not yet; after the push it offers Mark as done, and after a failed push Push again. The receipts "Approved the result" (amber, with the ship reply: the commit, the push and the ticket draft) and "Marked as done" (green, with the shipped card: the follow-ups from SUMMARY, or "No follow-ups", and Copy ticket) are saved in the chat, and the bar at closed is green with Copy ticket.
 
 ### Kept differences from the review and shipped designs (p6-review-and-ship, AC9)
 
@@ -275,7 +275,6 @@ Labels above fields (12px, `text/muted`). Inputs 38–40px, `bg/app` fill, `bord
 - **No time or cost lines** on the review or shipped cards; they wait for phase 8 (models and cost).
 - **No View diff.** The changed lines are not offered from the review card; the Report tab and the changed files are the review's record.
 - **Files changed is in SUMMARY's body,** as the list of its changes table, not a list with line counts.
-- **No Start next feature and no Open pull request.** They are row 6. The shipped card and the closed bar offer Copy ticket only.
 - **No "Claude · time" header on the review card.** The card is drawn in the chat column without the assistant's avatar and time line, as the cards of the build are; Flow5Done draws it under a Claude message.
 - **The commit row is inline, not boxed.** The message in mono and its Edit button sit in one row under the tiles, not in a bordered box.
 - **No check tile on the shipped card.** The shipped card has its title in green and the follow-ups, with no check icon tile as Flow6Closed draws.
@@ -405,7 +404,7 @@ The pane was compared with the documents section of `docs/design/screens/Main.dc
 The bar was compared with Main (the amber gate on a spec) and Flow1Start (the working bar), at 1440 by 900. The saved captures are `test-results/next-bar/scenario-d-amber-spec.png` and `scenario-c-working.png`, from the e2e run. The differences that are kept, and why:
 
 - **The bar's texts that the design does not draw are this row's own.** Those are the sentences and explanations of the planning, plan-approved, spec-changed, paused, build-done and closed nodes, the start screen and the chat-only session, and the working bar's "Claude is working". They are the table in `src/shared/next-bar.ts`, written from the spec's Design §2; the design shows only the amber and working bars.
-- **The buttons for rows 4 to 6 are not drawn yet.** Start build, Not now, Pause, See every step, Approve and push, Mark as done, Start next feature, Open pull request and Copy ticket, and Ask for changes after the build, come with those rows. Until then, their nodes show their style, sentence and explanation with no button.
+- **The buttons for rows 4 to 6 were not drawn yet (row 6 later drew Start next feature and Open pull request, D61).** Start build, Not now, Pause, See every step, Approve & push, Mark as done, Start next feature, Open pull request and Copy ticket, and Ask for changes after the build, come with those rows. Until then, their nodes show their style, sentence and explanation with no button.
 - **The blue style's tile shows a dot,** because no design capture draws a blue tile icon; the working tile is a spinner, as drawn in Flow1Start, and the amber tile is the gate's lock, as drawn in Main. The green tile is a check.
 - **Each button is disabled with its reason,** shown as its title and in a visually hidden description. The design does not draw a disabled Next bar.
 
@@ -419,6 +418,16 @@ The build's cards and bar were compared with Flow3Approved (the "Who does what" 
 - **The build card has no time and no cost line** ("6 min 40 s · $0.31" in Flow4Building). The app does not time or price a build yet; the round cards, the tasks' progress and the outcome are the part it shows.
 - **The round cards show "Writing code" or "Reviewing"** for the live round, as the ledger's phase says, and "Round n only if needed" for the later rounds while the build runs. No round card shows a per-step detail, such as "Fixed both issues", because the ledger does not record one.
 - **The choice cards show a plain one-line text per choice** (two lines in the design), and the confirm button is one button for the choice that is selected, not a button per card.
+
+### Kept differences from the full flow (p6-next-feature-and-walk, AC9)
+
+The walk (`tests/e2e/full-walk.spec.ts`) captures the five moments of the design at 1440 by 900 (`test-results/full-walk/`) and each is compared with its design PNG and HTML. Copy and token gaps were fixed in place: the bar's button reads "Approve & push", as the design does. Nothing else was found to differ in copy or in tokens by eye. These structural differences are kept:
+
+- **Main (`main.png`, Main.dc.html).** The design's header chips (the branch chip, the ticket chip PROJ-482) and the Models button with its ⋯ menu are not drawn: the ticket is empty in the walk, and the Models button is phase 8. The Spec tab's facts column (Status, Checks, Version, Compare with plan, Comment on a line) is later work. The walk captures the Plan tab, which the planner's plan opens in.
+- **Flow3 Approved (`flow3-approved.png`).** The same header omissions. The blue bar's tile shows a dot where the design draws an arrow: an icon, not a token, and not drawn yet.
+- **Flow4 Building (`flow4-building.png`).** The capture is taken when the build has just started (round 1 now, 0 of 2 done); the design shows round 2 with 5 of 7 done. The data differs and the layout matches: the stepper, the round tiles, the Building bar with See every step and Pause. The header omissions as above.
+- **Flow5 Done (`flow5-done.png`).** The review card's line reads "Build finished" where the design reads "Build finished · all checks passed": the line text is a fixed event text (D60), and the outcome suffix needs a fact the spec does not define. The commit row has no ticket prefix in the walk (no ticket). The documents pane starts collapsed at 1440 by 900 (D57, phase 6 check 2); the design shows it open. The header omissions as above.
+- **Flow6 Closed (`flow6-closed.png`).** The closed bar's three buttons carry no icons (the design draws an external-link icon on Open pull request and a copy icon on Copy ticket). The shipped card's time and cost line ("32 minutes from ticket to push · $0.58") and the session total are phase 8, as the spec says. The card's title and follow-ups come from the walk's feature, not the design's.
 
 ## 8. Rules the app enforces (and the UI must show)
 

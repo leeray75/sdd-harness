@@ -108,6 +108,13 @@ export interface ProjectRegistry {
    * (p4-projects-screen). Returns the function that stops it.
    */
   onSpecsRefresh(listener: (projectId: string) => void): () => void;
+  /**
+   * Refreshes a connected project's spec-lock watcher now (p6-next-feature-and-walk, the walk's finding). A spec folder
+   * that did not exist at the last refresh (a fresh project's docs/specs, made by the planner) is watched from now on, and
+   * the refresh listeners, the overview among them, recompute the project. Nothing happens for an unknown or unreachable
+   * project.
+   */
+  refreshSpecs(projectId: string): void;
   /** The options a build controller takes for a project: its root and round limit (G3). Null when unreachable. */
   buildOptionsFor(id: string): { root: string; roundLimit: RoundLimit } | null;
   /** The project's environment (D41), or null for an unknown or unreachable project. */
@@ -414,6 +421,12 @@ export function createProjectRegistry(deps: ProjectRegistryDeps): ProjectRegistr
       const changed = await store.setRules(id, rules);
       // The entry keeps its old rules on purpose: live() compares them with the store's and rebuilds the handlers.
       return changed;
+    },
+
+    refreshSpecs(projectId) {
+      const entry = live(projectId);
+      if (entry === undefined || entry.watcher === null || entry.state !== 'connected') return;
+      refreshOnce(entry.watcher);
     },
 
     onSpecsRefresh(listener) {

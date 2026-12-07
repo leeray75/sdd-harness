@@ -1,0 +1,12 @@
+data: {"id":"chat-walk-spec","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
+
+data: {"id":"chat-walk-spec","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_walk_spec_1","type":"function","index":0,"function":{"name":"write_file","arguments":""}}]},"finish_reason":null}]}
+
+data: {"id":"chat-walk-spec","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"path\": \"docs/specs/build-demo/SPECS.md\", \"content\": \"---\\nstatus: draft\\nticket:\\n---\\n\\n# build-demo\\n\\n## Goals\\n\\n- **G1:** Show the review.\\n\\n## Acceptance criteria\\n\\n- **AC1:** The review shows.\\n\"}"}}]},"finish_reason":null}]}
+
+data: {"id":"chat-walk-spec","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
+
+data: {"id":"chat-walk-spec","object":"chat.completion.chunk","created":1,"model":"fake","choices":[],"usage":{"prompt_tokens":80,"total_tokens":100,"completion_tokens":20}}
+
+data: [DONE]
+

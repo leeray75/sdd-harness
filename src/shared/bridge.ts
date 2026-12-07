@@ -41,6 +41,7 @@ import type {
 import type { IssueListItem, TrackerResult, TrackerStatus } from './tracker';
 import type { StorySource } from './documents-pane';
 import type { LedgerFile } from './spec-docs';
+import type { CarrySummaryResult, OpenPullRequestResult } from './next-feature';
 import type { PathId } from './workflow';
 
 /** The five documents the pane reads, by file name (D57). */
@@ -180,6 +181,8 @@ export const IPC_CHANNELS = {
   featureDocsWatch: 'harness:feature-docs-watch',
   storySource: 'harness:story-source',
   approvePlan: 'harness:approve-plan',
+  carrySummary: 'harness:carry-summary',
+  openPullRequest: 'harness:open-pull-request',
 } as const;
 
 /** The result of Approve plan (D58): done, or the fixed reason it was refused. */
@@ -403,5 +406,15 @@ export interface HarnessBridge {
      * from its overview and builds the URL, and refuses any ticket that is not an issue of the project's repository.
      */
     openTicket(projectId: string, feature: string): Promise<TrackerResult<null>>;
+  };
+  /**
+   * The closed bar's two next steps (p6-next-feature-and-walk, D61). Only the project and the feature cross; main builds
+   * the carried summary and the pull request URL, and refuses with a fixed text.
+   */
+  nextFeature: {
+    /** The carried summary of a closed feature, for the New feature screen (AC1). */
+    carrySummary(projectId: string, feature: string): Promise<CarrySummaryResult>;
+    /** Opens GitHub's new pull request page for the feature's pushed branch (AC3). */
+    openPullRequest(projectId: string, feature: string): Promise<OpenPullRequestResult>;
   };
 }

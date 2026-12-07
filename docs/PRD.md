@@ -125,11 +125,11 @@ Built so far: the GitHub Issues tracker (`p5-tracker-read`, D54): one token in t
 
 - Next bar above the message box with the one recommended action as buttons; amber for human-only actions.
 - Ticket picker, question cards with choices, click receipts in the chat, streaming replies, chat history per feature.
-- "Start next feature" carries a short summary forward and drops the rest of the context.
+- "Start next feature" carries a short summary forward and drops the rest of the context; "Open pull request" opens GitHub's new pull request page for the pushed branch. Both, and the clicks-only walk from New feature to Start next feature, are built in `p6-next-feature-and-walk` (D61), with the checks that need a person in `docs/phases/phase-06-checks.md`.
 
 Acceptance:
 
-- [ ] No step needs a typed command.
+- [x] No step needs a typed command (checked by `tests/e2e/full-walk.spec.ts`: the one typed text is the idea).
 - [ ] The documents pane reflects a file change within 2 seconds.
 - [ ] Reopening the app restores every session.
 

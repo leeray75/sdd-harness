@@ -33,7 +33,7 @@ Finish the Workspace: the stage stepper, the always-visible documents pane, the 
 
 ## Decide during planning
 
-- How "Start next feature" builds its summary and what context it drops
+- How "Start next feature" builds its summary and what context it drops (decided in `p6-next-feature-and-walk`, D61: main builds a capped summary from SUMMARY.md and SPECS.md and drops everything else)
 
 ## Suggested subtasks
 

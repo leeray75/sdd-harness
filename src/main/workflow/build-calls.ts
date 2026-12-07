@@ -157,20 +157,29 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
   const finishedKeys = new Set<string>();
 
   /**
-   * Saves the build-finished line once each time a controller reaches build-done (D60): a change round that ends at
-   * build-done saves another one. It runs from the controller's change callback.
+   * A controller that leaves build-done is not finished any more (D60): its next arrival there saves one more line. It
+   * runs from the controller's change callback. A failed build passes through build-done too, so it saves nothing here.
    */
-  function noteFinished(projectId: string, feature: string): void {
+  function noteChange(projectId: string, feature: string): void {
     const key = keyOf(projectId, feature);
     const controller = controllers.get(key);
-    const atDone = controller !== undefined && controller.node() === 'build-done';
-    if (!atDone) {
+    if (controller === undefined || controller.node() !== 'build-done') finishedKeys.delete(key);
+  }
+
+  /**
+   * Saves the build-finished line once each time a build ends with a done outcome at build-done (D60): a change round
+   * that ends cleanly saves another one. A failed build never reaches this (the build-failed line only).
+   */
+  async function noteFinished(projectId: string, feature: string): Promise<void> {
+    const key = keyOf(projectId, feature);
+    const controller = controllers.get(key);
+    if (controller === undefined || controller.node() !== 'build-done') {
       finishedKeys.delete(key);
       return;
     }
     if (finishedKeys.has(key)) return;
     finishedKeys.add(key);
-    void saveEvent(projectId, feature, 'build-finished');
+    await saveEvent(projectId, feature, 'build-finished');
   }
 
   /** Saves one event line in the feature's linked session, if there is one. A failed save is logged only. */
@@ -193,6 +202,7 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
       .then(async (outcome) => {
         deps.log.info(`build: ${outcome.kind}`);
         if (outcome.kind === 'failed') await saveEvent(projectId, feature, 'build-failed');
+        if (outcome.kind === 'done') await noteFinished(projectId, feature);
         deps.changed(projectId, feature);
       })
       .catch(() => deps.log.error('build: the outcome could not be read'));
@@ -255,7 +265,7 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
           now: deps.now,
           onChange: () => {
             deps.changed(project, feature);
-            noteFinished(project, feature);
+            noteChange(project, feature);
           },
         });
         if (!created.ok) return refused(created.reason);

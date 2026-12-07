@@ -41,6 +41,7 @@ import { NextBarView, type NextBarOutcome } from './NextBar';
 import { StageStepper } from './StageStepper';
 import { DocumentsPane, type DocsSelection } from './DocumentsPane';
 import { Sidebar, type Selection } from './Sidebar';
+import { CarriedCard } from './CarriedCard';
 import { StartScreen } from './StartScreen';
 import './Workspace.css';
 
@@ -246,6 +247,12 @@ export function WorkspaceScreen({
   // The repository of the selected project, read once per project selection (p6-stepper-and-header, D56), and the
   // refusal of the ticket chip, kept with the selection it was made on so the next selection clears it.
   const [repoRead, setRepoRead] = useState<{ project: string; repo: string | null } | null>(null);
+  // The carried summary of a closed feature (D61), held by the New feature screen until a start or a send takes it.
+  const [carried, setCarried] = useState<{
+    project: string;
+    feature: string;
+    summary: string;
+  } | null>(null);
   const [ticketRefusal, setTicketRefusal] = useState<{ key: string; text: string } | null>(null);
 
   /** Asks for the overview. Only the newest request may write the screen, so an older answer never wins. */
@@ -460,8 +467,16 @@ export function WorkspaceScreen({
   async function sendMessage(text: string): Promise<SendOutcome> {
     const target = sendTargetOf(selection);
     if (activeId === null || target === null) return { ok: false, reason: CHAT_REASONS.request };
-    const result = await window.harness.sessions.send({ project: activeId, target, text });
+    // A new chat takes the carried summary (D61); a refused send keeps it on the screen.
+    const carry =
+      target.kind === 'new' && carried?.project === activeId ? carried?.feature : undefined;
+    const result = await window.harness.sessions.send(
+      carry === undefined
+        ? { project: activeId, target, text }
+        : { project: activeId, target, text, carry },
+    );
     if (!result.ok) return { ok: false, reason: result.reason };
+    if (carry !== undefined) setCarried(null);
     setChangeAsk(null);
     if (selection?.kind === 'new' && sameProject) {
       // The new session is added to the list in the same batch as the selection, so the selection never resolves to
@@ -491,6 +506,8 @@ export function WorkspaceScreen({
    */
   function startedWith(session: SessionSummary) {
     if (activeId === null) return;
+    // A start took the carried summary, if there was one (D61).
+    setCarried(null);
     setSessionList((prev) =>
       prev !== null && prev.project === activeId
         ? {
@@ -737,6 +754,8 @@ export function WorkspaceScreen({
       noModel,
       build: null,
       ship: null,
+      pushed: false,
+      hasRepo: false,
       buildLive: false,
     };
   } else if (selection?.kind === 'session' && linkedFeature === null) {
@@ -750,6 +769,8 @@ export function WorkspaceScreen({
       noModel,
       build: null,
       ship: null,
+      pushed: false,
+      hasRepo: false,
       buildLive: false,
     };
   } else if (selection !== null) {
@@ -763,6 +784,9 @@ export function WorkspaceScreen({
       noModel,
       build: nextBuild,
       ship: buildShip,
+      // The branch is pushed and named (D61): the pull request page needs both. The repository is the project's (D56).
+      pushed: buildShip !== null && buildShip.pushed === true && buildShip.branch !== null,
+      hasRepo: repo !== null,
       buildLive: buildHasController,
     };
   }
@@ -853,6 +877,29 @@ export function WorkspaceScreen({
       });
   }
 
+  /**
+   * Start next feature (D61): main builds the carried summary from the closed feature's files, and the New feature screen
+   * opens with it as a carried card. The renderer sends only the feature; a refusal is returned to the bar.
+   */
+  async function startNextFeatureNow(): Promise<NextBarOutcome> {
+    if (activeId === null || featureName === null) {
+      return { ok: false, reason: CHAT_REASONS.request };
+    }
+    const result = await window.harness.nextFeature.carrySummary(activeId, featureName);
+    if (!result.ok) return { ok: false, reason: result.reason };
+    setCarried({ project: activeId, feature: result.value.feature, summary: result.value.summary });
+    startNew();
+    return { ok: true };
+  }
+
+  /** Open pull request (D61): main builds and checks GitHub's page for the pushed branch, and opens it. */
+  async function openPullRequestNow(): Promise<NextBarOutcome> {
+    if (activeId === null || featureName === null) {
+      return { ok: false, reason: CHAT_REASONS.request };
+    }
+    return window.harness.nextFeature.openPullRequest(activeId, featureName);
+  }
+
   /** Copy ticket (D60): copies SUBTASK.md's text, read from the feature's documents. */
   async function copyTicketNow(): Promise<NextBarOutcome> {
     if (activeId === null || featureName === null) {
@@ -861,7 +908,11 @@ export function WorkspaceScreen({
     const read = await window.harness.featureDocs.read(activeId, featureName);
     const text = read.ok && read.docs !== null ? read.docs.files['SUBTASK.md'].text : null;
     if (text === null) return { ok: false, reason: NEXT_BAR_TEXTS.reasons.noTicket };
-    await navigator.clipboard.writeText(text);
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      return { ok: false, reason: NEXT_BAR_TEXTS.reasons.copyFailed };
+    }
     return { ok: true };
   }
 
@@ -959,7 +1010,14 @@ export function WorkspaceScreen({
           onSendChanges: sendChangesNow,
           followUps: [...buildSummary.runtimeChecks, ...buildSummary.openIssues],
           onCopyTicket: copyTicketNow,
+          // The pull request line is drawn only when the branch is pushed (D61).
+          branch: buildShip?.pushed === true && buildShip.branch !== null ? buildShip.branch : null,
+          onStartNextFeature: startNextFeatureNow,
+          onOpenPullRequest: openPullRequestNow,
         };
+
+  // The carried card of this project (D61), drawn above the New feature screen until a start or a send takes it.
+  const carriedHere = carried !== null && carried.project === activeId ? carried : null;
 
   // The build's cards in the chat (D59): the feature's node, its build and the choices. Null for a chat with no feature.
   const chatBuild: ChatBuildView | null =
@@ -1013,6 +1071,8 @@ export function WorkspaceScreen({
           onMarkDone={markDoneNow}
           onNotYet={() => messageBox.current?.focus()}
           onCopyTicket={copyTicketNow}
+          onStartNextFeature={startNextFeatureNow}
+          onOpenPullRequest={openPullRequestNow}
         />
         {ledgerReader}
       </>
@@ -1105,8 +1165,18 @@ export function WorkspaceScreen({
             <section role="region" aria-label="Chat" className="workspace__chat">
               {selection === null ? null : selection.kind === 'new' ? (
                 <>
+                  {carriedHere === null ? null : (
+                    <div>
+                      <CarriedCard
+                        feature={carriedHere.feature}
+                        summary={carriedHere.summary}
+                        onRemove={() => setCarried(null)}
+                      />
+                    </div>
+                  )}
                   <StartScreen
                     projectId={project.id}
+                    carry={carriedHere?.feature ?? null}
                     projectName={project.name}
                     noModel={noModel}
                     reachable={!unreachable}

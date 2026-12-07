@@ -18,8 +18,11 @@ import {
   SESSION_FILE_VERSION,
   isSessionId,
   openCardOf,
+  type CarryLine,
+  carryLineText,
   parseAnswerLine,
   parseAskCard,
+  parseCarryLine,
   parseEventLine,
   parseHeaderLine,
   parseLinkLine,
@@ -102,7 +105,12 @@ export interface SessionStore {
    * session's open card, D53), an answer line with the message's id is written after the message, in the same write.
    * Refuses with `notOpen` when that card is not the session's open card.
    */
-  send(request: SendRequest, reachable: boolean, answersCard?: string): Promise<SendResult>;
+  send(
+    request: SendRequest,
+    reachable: boolean,
+    answersCard?: string,
+    carry?: CarryLine,
+  ): Promise<SendResult>;
   /**
    * Appends an answer to the session's open card (D53): a click (`choice`, the option's index) or a typed answer
    * (`message`, the id of a user message of the session). Refuses with `noSession`, `notOpen` for a card that is not
@@ -145,9 +153,14 @@ export interface SessionStore {
   /**
    * Creates a chat-only session for a start (D55): its header, then its start line, and for pasted text the text as a
    * user message, in one append. Refuses with `create` when the session cannot be saved, `save` when the append fails,
-   * `full` past the limits, and START_REASONS.request for a bad line. Nothing is written for a refusal.
+   * `full` past the limits, and START_REASONS.request for a bad line. Nothing is written for a refusal. With `carry`
+   * (D61), the carry line is written before the start line, in the same append.
    */
-  createStartedSession(project: string, line: StartLine): Promise<StartCreateResult>;
+  createStartedSession(
+    project: string,
+    line: StartLine,
+    carry?: CarryLine,
+  ): Promise<StartCreateResult>;
 }
 
 /** The result of a start: the new session's summary, or the fixed reason it was refused. */
@@ -382,10 +395,22 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
         continue;
       }
       const kind = kindOfLine(parsed);
+      if (kind === 'carry') {
+        // A carry line (D61) is only the first item of the file; one anywhere else is skipped and counted.
+        const carry = valid ? parseCarryLine(parsed) : null;
+        if (carry === null || !carry.ok || items.length > 0) {
+          skipped++;
+          continue;
+        }
+        items.push({ kind: 'carry', ...carry.value });
+        continue;
+      }
       if (kind === 'start') {
-        // A start line (D55) is only the first item of the file; one anywhere else is skipped and counted.
+        // A start line (D55) is only the first item of the file, or the second after a carry line (D61); one anywhere
+        // else is skipped and counted.
         const start = valid ? parseStartLine(parsed) : null;
-        if (start === null || !start.ok || items.length > 0) {
+        const afterCarry = items.length === 1 && items[0]?.kind === 'carry';
+        if (start === null || !start.ok || (items.length > 0 && !afterCarry)) {
           skipped++;
           continue;
         }
@@ -674,14 +699,19 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
   }
 
   /** Creates a chat-only session for a start (D55), through the send queue. See SessionStore.createStartedSession. */
-  async function createStarted(project: string, line: StartLine): Promise<StartCreateResult> {
+  async function createStarted(
+    project: string,
+    line: StartLine,
+    carry?: CarryLine,
+  ): Promise<StartCreateResult> {
     const checked = parseStartLine(line);
     if (!checked.ok) return fail(START_REASONS.request);
     const start = checked.value;
     const made = await createSession(project, null, startTitleOf(start));
     if (made === null) return fail(CHAT_REASONS.create);
     const at = start.at;
-    let text = startLineText(start);
+    // A carry line (D61) comes first, before the start line and any pasted message.
+    let text = (carry === undefined ? '' : carryLineText(carry)) + startLineText(start);
     let message: ChatMessage | null = null;
     if (start.way === 'paste') {
       message = { id: newId(), role: 'user', text: start.text, at };
@@ -697,6 +727,7 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       return fail(full);
     }
     const saved = await appendLine(made, text, () => {
+      if (carry !== undefined) made.items.push({ kind: 'carry', ...carry });
       made.items.push({ kind: 'start', line: start });
       if (message !== null) {
         made.messages.push(message);
@@ -799,7 +830,7 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       };
     },
 
-    send: (request, reachable, answersCard) =>
+    send: (request, reachable, answersCard, carry) =>
       enqueue(SENDS_KEY, async (): Promise<SendResult> => {
         try {
           if (!reachable) return fail(CHAT_REASONS.unreachable);
@@ -824,9 +855,14 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
             answersCard === undefined
               ? ''
               : answerLine({ card: answersCard, message: message.id }, message.at);
-          const full = checkLimits(entry, line + answerText);
+          // A carry (D61) goes first in a session this send creates, in the same write as the message.
+          const carryText = carry !== undefined && resolved.created ? carryLineText(carry) : '';
+          const written = carryText + line + answerText;
+          const full = checkLimits(entry, written);
           if (full !== null) return fail(full);
-          const saved = await appendLine(entry, line + answerText, () => {
+          const saved = await appendLine(entry, written, () => {
+            if (carryText !== '' && carry !== undefined)
+              entry.items.push({ kind: 'carry', ...carry });
             entry.messages.push(message);
             entry.items.push({ kind: 'message', message });
             if (answersCard !== undefined) {
@@ -837,7 +873,7 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
                 message: message.id,
               });
             }
-            entry.bytes += Buffer.byteLength(line + answerText, 'utf8');
+            entry.bytes += Buffer.byteLength(written, 'utf8');
           });
           if (!saved) {
             logger.error(`chat: a message to session ${entry.id} could not be saved`);
@@ -888,10 +924,10 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       }
     },
 
-    createStartedSession: (project, line) =>
+    createStartedSession: (project, line, carry) =>
       enqueue(SENDS_KEY, async (): Promise<StartCreateResult> => {
         try {
-          return await createStarted(project, line);
+          return await createStarted(project, line, carry);
         } catch {
           return fail(CHAT_REASONS.create);
         }
