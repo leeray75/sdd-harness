@@ -130,8 +130,8 @@ Built so far: the GitHub Issues tracker (`p5-tracker-read`, D54): one token in t
 Acceptance:
 
 - [x] No step needs a typed command (checked by `tests/e2e/full-walk.spec.ts`: the one typed text is the idea).
-- [ ] The documents pane reflects a file change within 2 seconds.
-- [ ] Reopening the app restores every session.
+- [x] The documents pane reflects a file change within 2 seconds (`tests/e2e/documents-pane.spec.ts` (b), on a local project; remote backends are check 3 of `docs/phases/phase-06-checks.md`).
+- [x] Reopening the app restores every session (the restart test in `tests/e2e/chat-sessions.spec.ts`).
 
 ### F5 · Build view
 

@@ -1,15 +1,15 @@
 # Phase 6 progress: Workspace part 2: documents pane, Next bar and the full flow (F4)
 
-Status: in progress · Started: 2026-12-05
+Status: done · Started: 2026-12-05 · Done: 2026-12-07
 
-| #   | Feature                  | Goal                                                                                                                                                                                                     | Status  | Spec                                                 | Commit                                                                  |
-| --- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ---------------------------------------------------- | ----------------------------------------------------------------------- |
-| 1   | p6-stepper-and-header    | Stage stepper (six dots, status lines, amber when the stage waits on the user) under the feature name, and the header's lock state ("Code changes allowed") from the engine                              | done    | [SUMMARY](../specs/p6-stepper-and-header/SUMMARY.md) | `c1fa63a` (PR #48; work `fce3346`), close `3f72ba5` (PR #49; `0570645`) |
-| 2   | p6-documents-pane        | Documents pane: Story, Plan, Spec, Tasks, Ticket and Report tabs with statuses, a live preview that follows file changes within 2 s, highlighted changes, collapse and resize, facts column, Ticket Copy | done    | [SUMMARY](../specs/p6-documents-pane/SUMMARY.md)     | `8a6ad83` (PR #50; work `fc5eebd`, CI fix `5dd02d9`, close `97b6df1`)   |
-| 3   | p6-next-bar              | Next bar driven by the engine's node (four styles); Stop moves there; Approve plan; Approve spec and Ask for changes through the human-only channel; amber and green receipts                            | done    | [SUMMARY](../specs/p6-next-bar/SUMMARY.md)           | `a9a0864` (PR #51; work `a3b7e45`, CI fix `9d311f7`, close `321b5fb`)   |
-| 4   | p6-build-start           | The build loop wired into the app: Start build, the "Who does what" card, the live build card, tasks ticking off in the Tasks tab, Pause and the paused choices                                          | done    | [SUMMARY](../specs/p6-build-start/SUMMARY.md)        | `3dae613` (PR #52; work `982c8dc`, close `dc6921b`)                     |
-| 5   | p6-review-and-ship       | Review result: four headline numbers, the Report tab, an editable commit message (amends D38), Approve and push, Ask for changes, Not yet, Mark as done, the shipped summary and Copy ticket             | done    | [SUMMARY](../specs/p6-review-and-ship/SUMMARY.md)    | `a8d0bc1` (PR #53; work `4c77962`, close `61a8bce`)                     |
-| 6   | p6-next-feature-and-walk | Start next feature with a short summary carried forward; a clicks-only e2e walk from start to shipped; Main and Flow3–Flow6 checked against their designs                                                | pending |                                                      |                                                                         |
+| #   | Feature                  | Goal                                                                                                                                                                                                     | Status | Spec                                                    | Commit                                                                  |
+| --- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------- | ----------------------------------------------------------------------- |
+| 1   | p6-stepper-and-header    | Stage stepper (six dots, status lines, amber when the stage waits on the user) under the feature name, and the header's lock state ("Code changes allowed") from the engine                              | done   | [SUMMARY](../specs/p6-stepper-and-header/SUMMARY.md)    | `c1fa63a` (PR #48; work `fce3346`), close `3f72ba5` (PR #49; `0570645`) |
+| 2   | p6-documents-pane        | Documents pane: Story, Plan, Spec, Tasks, Ticket and Report tabs with statuses, a live preview that follows file changes within 2 s, highlighted changes, collapse and resize, facts column, Ticket Copy | done   | [SUMMARY](../specs/p6-documents-pane/SUMMARY.md)        | `8a6ad83` (PR #50; work `fc5eebd`, CI fix `5dd02d9`, close `97b6df1`)   |
+| 3   | p6-next-bar              | Next bar driven by the engine's node (four styles); Stop moves there; Approve plan; Approve spec and Ask for changes through the human-only channel; amber and green receipts                            | done   | [SUMMARY](../specs/p6-next-bar/SUMMARY.md)              | `a9a0864` (PR #51; work `a3b7e45`, CI fix `9d311f7`, close `321b5fb`)   |
+| 4   | p6-build-start           | The build loop wired into the app: Start build, the "Who does what" card, the live build card, tasks ticking off in the Tasks tab, Pause and the paused choices                                          | done   | [SUMMARY](../specs/p6-build-start/SUMMARY.md)           | `3dae613` (PR #52; work `982c8dc`, close `dc6921b`)                     |
+| 5   | p6-review-and-ship       | Review result: four headline numbers, the Report tab, an editable commit message (amends D38), Approve and push, Ask for changes, Not yet, Mark as done, the shipped summary and Copy ticket             | done   | [SUMMARY](../specs/p6-review-and-ship/SUMMARY.md)       | `a8d0bc1` (PR #53; work `4c77962`, close `61a8bce`)                     |
+| 6   | p6-next-feature-and-walk | Start next feature with a short summary carried forward; a clicks-only e2e walk from start to shipped; Main and Flow3–Flow6 checked against their designs                                                | done   | [SUMMARY](../specs/p6-next-feature-and-walk/SUMMARY.md) | `18b78ab` (PR #54; work `0433f93`, close `116760e`)                     |
 
 ## Decisions added
 
@@ -19,6 +19,7 @@ Status: in progress · Started: 2026-12-05
 
 - D59 (row 4, `p6-build-start`): the build runs from the Workspace. Start build, Pause and the paused choices are user events with their own calls, the controller runs in main with the app's runner and the chat model for both jobs, a `PAUSE` event (kind user) takes effect after the current step, and a build is live only while its controller is in memory: a ledger left running or paused is interrupted after a restart.
 - D60 (row 5, `p6-review-and-ship`): the approved commit message is one checked field of `approve-result` (amends D33 and D38: one line, 1 to 200 characters, committed verbatim; the other three feature actions keep their three keys), and the review and ship states are read from SUMMARY.md and local git (`readShipState`), with the reviewer's Acceptance criteria table carried into SUMMARY.md.
+- D61 (row 6, `p6-next-feature-and-walk`): Open pull request opens GitHub's new pull request page (`…/pull/new/<branch>`) for a pushed branch. Main builds and checks the URL from the project's repository and the ship state, with no git-host API and no token use. A note on D46: a saved planner reply refreshes the project's spec watcher, through the watcher's own refresh.
 
 ## Decide during planning
 
@@ -77,7 +78,32 @@ The checks that need a person (the "Not checked by eye" notes of rows 1 to 5, an
   - **Merged:** `a8d0bc1` (PR #53) holds the work `4c77962` and the close `61a8bce` (which changes only the spec's status line). CI run `47672378294` on `61a8bce` passed all four jobs (`check`, and `unit, e2e and package` on Windows, macOS and Linux); the run on `4c77962`, `47672337633`, was cancelled when the close was pushed, so `47672378294` is the work's check. The push run on `main`, `47673869702`, was queued when this was written.
   - **The build:** two review rounds, no spec revision. Round 1 covered the main side and had two minor findings: R1-1 (the "Build finished" line on a failed build) was rejected, as the spec saves it on every arrival at build-done, and R1-2 (a JSDoc separated from its function in `src/main/index.ts`) was accepted. The reviewer's note that three visual differences were missing from design-notes §7 was accepted too. Round 2 covered the rest and passed. The implementor's full check: 3123 unit tests passed, e2e 95 passed, 2 skipped.
   - **Not checked by eye:** the review card and the shipped card against Flow5Done and Flow6Closed beyond the implementor's comparison, a real paste of Copy ticket, a real push to a hosted remote (the e2e uses a local bare origin), and a real-model review that writes the Acceptance criteria table. Check them in row 6.
+- From row 6 (`p6-next-feature-and-walk`): Start next feature carries a summary of at most 1,500 characters, built by main from the closed feature's SUMMARY.md, SPECS.md and ship state, with no model call; the old chat, steps, spec text, tasks and ledger are dropped. Open pull request opens GitHub's page (D61). The bar's button now reads "Approve & push", as in the design. The walk found and fixed an earlier defect: in a fresh project, a feature folder the planner created never reached the overview, so Approve plan never showed; a saved planner reply now refreshes the spec watcher. The kept differences from Main and Flow3–Flow6 are in design-notes §7, "Kept differences from the full flow".
+- From row 6: the carried summary reaches the planner as two user turns in a row (the framed background, then the start's prompt or the first message), as the spec says. A model in the Anthropic format may merge or reject them; checklist item 12. The carried card stays until a start, a send or Remove, including when you leave the New feature screen.
+  - **Merged:** `18b78ab` (PR #54) holds the work `0433f93` and the close `116760e` (which changes only the spec's status line). CI run `47768389841` on `0433f93` passed all four jobs (`check`, and `unit, e2e and package` on Windows, macOS and Linux). The PR was merged while run `47769473427` on `116760e` was still running: `check` and Linux had passed, and Windows and macOS had not finished.
+  - **The build:** two review rounds, no spec revision. The first implementation pass stopped at the walk on the Approve plan defect, and was sent on to fix it at its root. Round 1 had four minor findings. R1-1 (the untracked `bash.exe.stackdump`) was rejected. R1-2 (the planner-reply refresh missing from the docs), R1-3 ("Approve and push" left in design-notes) and R1-4 (two misplaced doc comments) were accepted. Round 2 passed. The implementor's full check: 3170 unit tests passed; e2e 97 passed, 2 skipped (macOS only).
+  - **Not checked by eye:** everything in `docs/phases/phase-06-checks.md` (twelve checks), for the user to run.
 
 ## Phase summary
 
-(written when the phase is done)
+Phase 6 is done (2026-12-07). The Workspace now runs a feature from New feature to shipped and into the next feature with clicks only:
+
+- **The header:** the stage stepper and the lock chip (row 1, D56).
+- **The documents pane** with its six tabs, live preview and highlights (row 2, D57).
+- **The Next bar** with Approve plan and Approve spec (row 3, D58).
+- **The build** started, paused and shown from the Workspace (row 4, D59).
+- **The review card,** the editable commit message, Approve & push and Mark as done (row 5, D60).
+- **Start next feature with a carried summary,** and Open pull request (row 6, D61).
+
+Definition of done:
+
+- **All F4 acceptance criteria pass:**
+  - no typed command: `tests/e2e/full-walk.spec.ts`;
+  - the 2 s live update: documents-pane e2e (b), on a local project;
+  - every session restored: the chat-sessions restart e2e.
+- **Main and Flow3–Flow6 match their designs:** compared with the walk's captures, with the kept differences written in design-notes §7.
+- **A full feature runs with clicks only:** the walk.
+
+Left for the user: the twelve manual checks in `docs/phases/phase-06-checks.md`. These are real-model runs, a real paste, a real hosted push and the real GitHub page, the pane on remote backends, and a screen reader. Record each result there; a failure becomes a follow-up for phase 7 or 9.
+
+Decisions added: D56 to D61. Carried to later phases: the Build view (phase 7); models, the time and cost lines and the "Workflow rules on" chip (phase 8); publishing the child ticket (v1.1).
