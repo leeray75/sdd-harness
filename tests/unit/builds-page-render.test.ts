@@ -12,6 +12,7 @@ import {
   buildsTitleOf,
   type BuildsViewProps,
 } from '../../src/renderer/builds/BuildsPage';
+import { buildMainOf } from '../../src/shared/build-main';
 import type { BuildTasks } from '../../src/shared/build-tasks';
 
 const TASKS: BuildTasks = {
@@ -109,8 +110,19 @@ describe('the Builds page body (G3, G6)', () => {
     expect(markup).not.toContain('Cost');
   });
 
-  it('keeps the main column placeholder for the later rows', () => {
-    expect(render(viewOf())).toContain(BUILDS_TEXTS.mainPlaceholder);
+  it('draws the main column (rounds, agents, issues, files) and no placeholder (p7-rounds-agents-issues)', () => {
+    const main = buildMainOf({
+      ledgerText: '# Build ledger: demo\n',
+      changesText: null,
+      feature: 'demo',
+      lineCounts: null,
+    });
+    const markup = render(viewOf({ main }));
+    expect(markup).toContain('Review rounds');
+    expect(markup).toContain('Who is working');
+    expect(markup).toContain('Issues found');
+    expect(markup).toContain('Files changed');
+    expect(markup).not.toContain('are added here');
   });
 
   it('draws the empty state that points back when there is no ledger', () => {

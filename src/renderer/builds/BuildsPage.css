@@ -59,15 +59,6 @@
   gap: var(--space-18);
 }
 
-.builds-page__placeholder {
-  margin: 0;
-  padding: var(--space-16);
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-panel);
-  font-size: var(--size-control);
-  color: var(--text-faint);
-}
-
 .builds-page__side {
   flex: 1 1 380px;
   max-width: 440px;

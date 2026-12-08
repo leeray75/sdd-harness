@@ -264,6 +264,37 @@ export interface LedgerRoundRef {
   verdict: 'PASS' | 'ISSUES';
 }
 
+/**
+ * One row of a review's findings table. The Problem column is the table's last column; a ledger
+ * written before it has no such column, so `problem` is null there (p7-rounds-agents-issues).
+ */
+export interface LedgerFindingRow {
+  finding: string;
+  severity: string;
+  location: string;
+  /** The writer's decision word, or '' while the row says not analysed. */
+  decision: string;
+  reasoning: string;
+  action: string;
+  /** The finding's problem text; null in a ledger without the Problem column. */
+  problem: string | null;
+}
+
+/** One review section of the ledger: a round, or a user-requested change round. */
+export interface LedgerReviewSection {
+  kind: 'round' | 'change';
+  /** The revision the section belongs to; a change round takes the revision of the heading above it. */
+  revision: number;
+  /** The round number of a round; null for a change round. */
+  round: number | null;
+  /** The U number of a change round; null for a round. */
+  change: number | null;
+  verdict: 'PASS' | 'ISSUES';
+  /** The ids on the `Failing criteria:` line; null when the ledger has no such line (an old ledger). */
+  failing: string[] | null;
+  findings: LedgerFindingRow[];
+}
+
 export interface LedgerFile {
   present: boolean;
   /** The `state:` word, '' when absent. */
@@ -283,6 +314,10 @@ export interface LedgerFile {
   rounds: LedgerRoundRef[];
   /** The `Outcome:` line, when the ledger has one; null otherwise. */
   outcome: 'Clean' | 'Open issues remain' | 'Stopped by the user' | null;
+  /** The models of the header's `Writer:` (or the plugin's `Implementor:`) and `Reviewer:` values; '' when absent. */
+  models: { writer: string; reviewer: string };
+  /** Every review section (round and change round), in the ledger's order, with its findings (p7-rounds-agents-issues). */
+  reviews: LedgerReviewSection[];
   problems: string[];
 }
 
@@ -386,6 +421,120 @@ export function parseTasks(text: string | null): TasksFile {
   };
 }
 
+/** The cells of a table row, with `\|` read as a pipe, or null when the line is not a row. */
+function ledgerCellsOf(line: string): string[] | null {
+  const trimmed = line.trim();
+  if (!trimmed.startsWith('|')) return null;
+  return trimmed
+    .replace(/^\|/, '')
+    .replace(/(?<!\\)\|$/, '')
+    .split(/(?<!\\)\|/)
+    .map((cell) => cell.trim().replace(/\\\|/g, '|'));
+}
+
+/** The ids on a review section's `Failing criteria:` line; null when the section has no such line. */
+function failingOf(lines: string[]): string[] | null {
+  const line = lines
+    .map((text) => text.trim())
+    .find((text) => text.startsWith('Failing criteria:'));
+  if (line === undefined) return null;
+  const value = line.replace(/^Failing criteria:[ \t]*/, '');
+  if (value === '' || value === 'none') return [];
+  return value
+    .split(',')
+    .map((id) => id.trim())
+    .filter((id) => id !== '');
+}
+
+/**
+ * The rows of a review section's findings table. The header names the columns, so the Problem
+ * column is read where it is and a ledger without it gives null problems. A row with no finding id is skipped.
+ */
+function findingRowsOf(lines: string[]): LedgerFindingRow[] {
+  const rows: LedgerFindingRow[] = [];
+  let columns: string[] | null = null;
+  for (const text of lines) {
+    const cells = ledgerCellsOf(text);
+    if (cells === null) continue;
+    if (columns === null) {
+      if (cells[0] === 'Finding') columns = cells;
+      continue;
+    }
+    if (cells.every((cell) => /^:?-+:?$/.test(cell))) continue;
+    const at = (name: string): string => cells[columns?.indexOf(name) ?? -1] ?? '';
+    const finding = at('Finding');
+    if (finding === '') continue;
+    const decision = at('Implementor decision');
+    rows.push({
+      finding,
+      severity: at('Severity'),
+      location: at('Location'),
+      decision: decision === 'not analysed' ? '' : decision,
+      reasoning: at('Reasoning'),
+      action: at('Action'),
+      problem: columns.includes('Problem') ? at('Problem') : null,
+    });
+  }
+  return rows;
+}
+
+/** The models on the ledger header's `Writer:` (or `Implementor:`) line, with its `Reviewer:` value after it. */
+function modelsOf(body: string): { writer: string; reviewer: string } {
+  const value = firstValue(body, /^(?:Writer|Implementor):[ \t]*(.*)$/m) ?? '';
+  // The writer's value may be empty, so the Reviewer label may come first on the line.
+  const split = /^(.*?)\s*Reviewer:\s*(.*)$/.exec(value);
+  if (split === null) return { writer: value.trim(), reviewer: '' };
+  return { writer: (split[1] ?? '').trim(), reviewer: (split[2] ?? '').trim() };
+}
+
+/** Every review section of the ledger (a round or a change round), with the revision it belongs to. */
+function reviewsOf(body: string): LedgerReviewSection[] {
+  const reviews: LedgerReviewSection[] = [];
+  let revision = 0;
+  let head = '';
+  let lines: string[] = [];
+  const flush = (): void => {
+    const round = /^## Revision (\d+), round (\d+) \((PASS|ISSUES)\)\s*$/.exec(head);
+    const change = /^## User-requested change round U(\d+) \((PASS|ISSUES)\)\s*$/.exec(head);
+    if (round) {
+      revision = Number(round[1]);
+      reviews.push({
+        kind: 'round',
+        revision,
+        round: Number(round[2]),
+        change: null,
+        verdict: round[3] === 'PASS' ? 'PASS' : 'ISSUES',
+        failing: failingOf(lines),
+        findings: findingRowsOf(lines),
+      });
+    } else if (change) {
+      reviews.push({
+        kind: 'change',
+        revision,
+        round: null,
+        change: Number(change[1]),
+        verdict: change[2] === 'PASS' ? 'PASS' : 'ISSUES',
+        failing: failingOf(lines),
+        findings: findingRowsOf(lines),
+      });
+    } else {
+      const implementation = /^## Implementation, revision (\d+) \(Mode \d+\)\s*$/.exec(head);
+      if (implementation) revision = Number(implementation[1]);
+    }
+  };
+  for (const text of body.split('\n')) {
+    if (text.startsWith('## ')) {
+      flush();
+      head = text.trim();
+      lines = [];
+    } else {
+      lines.push(text);
+    }
+  }
+  flush();
+  return reviews;
+}
+
 /**
  * Parses build-ledger.md: `state:`, `revision:`, `resume on approve:` (yes or no), `current round:`
  * (with its `of <m>` limit), `phase:` (implementing, reviewing or empty), `paused by:` (you, spec
@@ -406,6 +555,8 @@ export function parseLedger(text: string | null): LedgerFile {
       pausedBy: '',
       rounds: [],
       outcome: null,
+      models: { writer: '', reviewer: '' },
+      reviews: [],
       problems: [],
     };
   }
@@ -476,6 +627,8 @@ export function parseLedger(text: string | null): LedgerFile {
     pausedBy,
     rounds,
     outcome,
+    models: modelsOf(body),
+    reviews: reviewsOf(body),
     problems,
   };
 }

@@ -1,0 +1,299 @@
+/* The main column of the Builds page (p7-rounds-agents-issues, Design Build.dc.html §§ Review rounds to Files changed).
+   Tokens only: no hex value here. The design's values map to these tokens: its card surface is --bg-surface, its live card
+   --accent-active-card-alt with --accent, its chips --bg-chip, --green-chip and --accent-soft, its dashed later round
+   --border-strong. */
+
+.build-main__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  min-width: 0;
+}
+
+.build-main__head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-10);
+}
+
+.build-main__title {
+  margin: 0;
+  font-size: var(--size-section-title);
+  font-weight: var(--weight-semibold);
+}
+
+.build-main__note,
+.build-main__meta {
+  font-size: var(--size-meta);
+  color: var(--text-muted);
+}
+
+/* Review rounds: three cards in a row, wrapping on a narrow column. */
+.build-main__rounds {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--space-12);
+}
+
+.build-main__round {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-14);
+  min-width: 0;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+.build-main__round--live {
+  border-color: var(--accent);
+  background: var(--accent-active-card-alt);
+}
+
+.build-main__round--later {
+  border: 1px dashed var(--border-strong);
+  background: transparent;
+}
+
+.build-main__round-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-8);
+  font-size: var(--size-meta);
+}
+
+.build-main__round-title {
+  font-weight: var(--weight-semibold);
+}
+
+.build-main__round--later .build-main__round-title {
+  color: var(--text-faint);
+}
+
+.build-main__round-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  font-size: var(--size-control);
+  color: var(--text-secondary);
+}
+
+.build-main__round--later .build-main__round-line {
+  color: var(--text-faint);
+}
+
+.build-main__dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--green-strong);
+}
+
+.build-main__dot--live {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* Who is working: three cards in a row. */
+.build-main__agents {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-12);
+}
+
+.build-main__agent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-14);
+  min-width: 0;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+.build-main__agent-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.build-main__agent-title {
+  margin: 0;
+  font-size: var(--size-control);
+  font-weight: var(--weight-semibold);
+}
+
+.build-main__model {
+  font-size: var(--size-meta);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.build-main__chips {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+/* The chips: one class for each of the chip kinds. A chip is text, so no status is shown by colour alone. */
+.build-main__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 2px var(--space-8);
+  border-radius: var(--radius-pill);
+  font-size: var(--size-label);
+  white-space: nowrap;
+  background: var(--bg-chip);
+  color: var(--text-secondary);
+}
+
+.build-main__chip--idle,
+.build-main__chip--denied {
+  background: var(--bg-chip);
+  color: var(--text-secondary);
+}
+
+.build-main__chip--allowed,
+.build-main__chip--fixed {
+  background: var(--green-chip);
+  color: var(--green-text);
+}
+
+.build-main__chip--live,
+.build-main__chip--checking {
+  background: var(--accent-soft);
+  color: var(--accent-soft-text);
+}
+
+.build-main__chip--open {
+  background: var(--amber-chip);
+  color: var(--amber-text);
+}
+
+.build-main__chip--rejected {
+  background: var(--red-chip);
+  color: var(--red-text);
+}
+
+/* The spinner of a live agent: a ring that turns, stopped under prefers-reduced-motion. */
+.build-main__ring {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 2px solid var(--accent-soft-text);
+  border-top-color: transparent;
+  animation: build-main-spin 1s linear infinite;
+}
+
+@keyframes build-main-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .build-main__ring {
+    animation: none;
+  }
+}
+
+/* Issues found: a table in a box, scrollable, with a focus ring when it is focused. */
+.build-main__table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+}
+
+.build-main__table-wrap:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.build-main__table {
+  width: 100%;
+  min-width: 620px;
+  border-collapse: collapse;
+  font-size: var(--size-control);
+}
+
+.build-main__table th {
+  padding: var(--space-10) var(--space-12);
+  text-align: left;
+  font-size: var(--size-label);
+  font-weight: var(--weight-semibold);
+  text-transform: uppercase;
+  letter-spacing: var(--letter-spacing-label);
+  color: var(--text-faint);
+  background: var(--bg-rail);
+}
+
+.build-main__table td {
+  padding: var(--space-10) var(--space-12);
+  vertical-align: top;
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.build-main__empty {
+  color: var(--text-faint);
+}
+
+.build-main__mono,
+.build-main__path {
+  font-family: var(--font-mono);
+  font-size: var(--size-meta);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+/* Files changed: a two-column list of rows. */
+.build-main__files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--space-6);
+}
+
+.build-main__file {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-10);
+  border-radius: var(--radius-chip);
+  background: var(--bg-surface);
+  min-width: 0;
+}
+
+.build-main__file-end {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: var(--size-meta);
+}
+
+.build-main__added {
+  color: var(--green-strong);
+}
+
+.build-main__removed {
+  color: var(--red-text);
+}

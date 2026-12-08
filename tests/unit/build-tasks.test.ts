@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { FeatureDocs } from '../../src/shared/bridge';
 import {
@@ -399,6 +401,38 @@ describe('buildTasksOf: Proposed rows, counts and facts', () => {
       }),
     );
     expect(result.rows[0]).toMatchObject({ id: '', state: 'done' });
+  });
+});
+
+describe('buildTasksOf: the ledger with a Problem column (p7-rounds-agents-issues, AC4)', () => {
+  it('gives the same rows from the new findings table as from the same table without its Problem column', () => {
+    const entries: LedgerEntry[] = [
+      implementation(1, ['T1']),
+      { kind: 'round', revision: 1, round: 1, review: review('ISSUES', ['R1-1']) },
+    ];
+    const newText = ledgerOf({ entries, round: 2, phase: 'reviewing' });
+    // The same ledger with the Problem column cut from each row: the shape the older ledgers have.
+    const oldText = newText
+      .split('\n')
+      .map((text) => (text.startsWith('|') ? text.replace(/ \| [^|]*\|$/, ' |') : text))
+      .join('\n');
+    expect(newText).toContain('| Problem |');
+    expect(oldText).not.toContain('| Problem |');
+    const fresh = buildTasksOf(input({ ledgerText: newText }));
+    const old = buildTasksOf(input({ ledgerText: oldText }));
+    expect(fresh.rows).toEqual(old.rows);
+    expect(fresh.issuesLeft).toBe(old.issuesLeft);
+    expect(fresh.issuesLeft).toBe(1);
+  });
+
+  it('derives the Tasks panel from the plugin-written p7-tasks-panel ledger (an old ledger) without throwing', () => {
+    const ledgerText = readFileSync(
+      fileURLToPath(new URL('../../docs/specs/p7-tasks-panel/build-ledger.md', import.meta.url)),
+      'utf8',
+    );
+    const result = buildTasksOf(input({ ledgerText, tasksText: TASKS }));
+    expect(result.rows.length).toBeGreaterThan(0);
+    expect(result.specVersion).not.toBeNull();
   });
 });
 

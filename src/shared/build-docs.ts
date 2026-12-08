@@ -104,26 +104,33 @@ function implementationSection(entry: Extract<LedgerEntry, { kind: 'implementati
   ];
 }
 
-/** A review section: its heading, then the findings table with the writer's decisions. */
+/**
+ * A review section: its heading, the `Failing criteria:` line (p7-rounds-agents-issues), then the findings table with the
+ * writer's decisions and the finding's problem text. The Problem column is the table's last column, so a reader of the
+ * older six-column table still finds the cells it reads by position.
+ */
 function reviewSection(head: string, review: LedgerReview, itemLines: string[]): string[] {
   const out = [head, '', ...itemLines];
   if (itemLines.length > 0) {
     out.push('');
   }
+  const failing = review.criteria.filter((row) => row.result === 'fail').map((row) => cell(row.id));
+  out.push(`Failing criteria: ${failing.length === 0 ? 'none' : failing.join(', ')}`, '');
   if (review.findings.length === 0) {
     out.push('No findings.');
     return out;
   }
   out.push(
-    '| Finding | Severity | Location | Implementor decision | Reasoning | Action |',
-    '| --- | --- | --- | --- | --- | --- |',
+    '| Finding | Severity | Location | Implementor decision | Reasoning | Action | Problem |',
+    '| --- | --- | --- | --- | --- | --- | --- |',
   );
   for (const finding of review.findings) {
     const decision = review.decisions.find((row) => row.finding === finding.id);
     out.push(
       `| ${cell(finding.id)} | ${cell(finding.severity)} | ${cell(finding.location)} | ` +
         `${decision ? cell(decision.decision) : 'not analysed'} | ` +
-        `${decision ? cell(decision.reasoning) : ''} | ${decision ? cell(decision.action) : ''} |`,
+        `${decision ? cell(decision.reasoning) : ''} | ${decision ? cell(decision.action) : ''} | ` +
+        `${cell(finding.problem)} |`,
     );
   }
   return out;

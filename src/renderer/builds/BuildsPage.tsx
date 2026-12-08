@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Button } from '../components/Button';
 import type { FeatureDocs } from '../../shared/bridge';
+import { buildMainOf, type BuildMain } from '../../shared/build-main';
 import { buildTasksOfDocs, type BuildTasks } from '../../shared/build-tasks';
 import { DOC_TEXTS } from '../../shared/documents-pane';
 import { issueNumberFor } from '../../shared/tracker';
@@ -11,6 +12,12 @@ import { DocReader } from '../workspace/DocReader';
 import { TicketChip } from '../workspace/HeaderChips';
 import { StageStepper } from '../workspace/StageStepper';
 import { TasksRows } from '../workspace/TasksRows';
+import type { BuildStateResult } from '../../shared/bridge';
+import { isPushed, nextBuildOf, type BarTarget } from '../workspace/next-bar-calls';
+import { NextBarView } from '../workspace/NextBar';
+import { nextBarOf, type NextBarInput } from '../../shared/next-bar';
+import { BuildMainColumn } from './BuildMain';
+import { buildsBarHandlers } from './builds-bar';
 import './BuildsPage.css';
 
 // The Builds page (p7-tasks-panel, F5, G1 to G6, Design Build.dc.html). It shows the build of the feature the Workspace
@@ -31,7 +38,6 @@ export const BUILDS_TEXTS = {
   back: 'Back to chat',
   backToWorkspace: 'Back to the Workspace',
   ledger: 'Build ledger',
-  mainPlaceholder: 'The rounds, the agents, the issues and the files changed are added here.',
   factsLabel: 'Build facts',
   rounds: 'Rounds',
   spec: 'Spec',
@@ -70,6 +76,10 @@ export interface BuildsViewProps {
   branch: string | null;
   /** The Tasks panel's data; null when the feature has no ledger. */
   tasks: BuildTasks | null;
+  /** The main column's derivation (rounds, agents, issues, files); null when the feature has no ledger. */
+  main?: BuildMain | null;
+  /** The page's own Next bar, drawn below the main column (p7-rounds-agents-issues, G6); null or absent when none. */
+  nextBar?: ReactNode;
   /** build-ledger.md's text, for the Build ledger reader; null when absent. */
   ledgerText: string | null;
   /** The project could not be read: the page shows the last documents read, with the fixed text. */
@@ -135,6 +145,8 @@ export function BuildsView({
   opensIssue,
   branch,
   tasks,
+  main = null,
+  nextBar = null,
   ledgerText,
   unreachable,
   loaded,
@@ -199,7 +211,8 @@ export function BuildsView({
           />
         ) : (
           <section className="builds-page__main" aria-label="Build rows">
-            <p className="builds-page__placeholder">{BUILDS_TEXTS.mainPlaceholder}</p>
+            {main === null ? null : <BuildMainColumn main={main} />}
+            {nextBar}
           </section>
         )}
       </div>
@@ -234,15 +247,19 @@ export interface BuildsPageProps {
   target: BuildsTarget | null;
   /** Returns to the Workspace with the target's chat selected (or with none, when the target is null). */
   onBackToChat: () => void;
+  /** No model is connected: the Next bar's Start and Approve buttons say so, as the Workspace's do. */
+  noModel: boolean;
 }
 
 /** The Builds page's container: it reads the target's documents and the repository, and keeps them in step with the pushes. */
-export function BuildsPage({ target, onBackToChat }: BuildsPageProps): ReactNode {
+export function BuildsPage({ target, onBackToChat, noModel }: BuildsPageProps): ReactNode {
   const projectId = target?.projectId ?? null;
   const feature = target?.feature ?? null;
   const [read, setRead] = useState<{
     key: string;
     docs: FeatureDocs | null;
+    /** The build state for the Next bar (the same read the Workspace makes); null when it failed. */
+    state: BuildStateResult | null;
     unreachable: boolean;
   } | null>(null);
   const [repo, setRepo] = useState<{ project: string; repo: string | null } | null>(null);
@@ -257,13 +274,17 @@ export function BuildsPage({ target, onBackToChat }: BuildsPageProps): ReactNode
     if (projectId === null || feature === null || key === null) return;
     let current = true;
     const load = () => {
-      window.harness.featureDocs.read(projectId, feature).then(
-        (result) => {
+      Promise.all([
+        window.harness.featureDocs.read(projectId, feature),
+        window.harness.build.state({ project: projectId, feature }),
+      ]).then(
+        ([result, state]) => {
           if (!current) return;
           setRead((prev) => ({
             key,
             // A refused read keeps the last documents read, as the pane does (D57).
             docs: result.ok ? result.docs : prev?.key === key ? prev.docs : null,
+            state,
             unreachable: !result.ok,
           }));
         },
@@ -272,6 +293,7 @@ export function BuildsPage({ target, onBackToChat }: BuildsPageProps): ReactNode
             setRead((prev) => ({
               key,
               docs: prev?.key === key ? prev.docs : null,
+              state: null,
               unreachable: true,
             }));
         },
@@ -318,6 +340,16 @@ export function BuildsPage({ target, onBackToChat }: BuildsPageProps): ReactNode
   const knownRepo = repo !== null && repo.project === projectId ? repo.repo : null;
   const opensIssue = ticket !== '' && issueNumberFor(ticket, knownRepo) !== null;
   const refusalText = refusal !== null && refusal.key === key ? refusal.text : null;
+  // The main column (p7-rounds-agents-issues, G1 to G5): the derivation over the ledger, changes.md and the line counts.
+  const main =
+    docs === null || ledgerText === null
+      ? null
+      : buildMainOf({
+          ledgerText,
+          changesText: docs.build.changesText,
+          feature: docs.feature,
+          lineCounts: docs.lineCounts,
+        });
 
   /** Opens the feature's GitHub issue (D56). A refusal is kept here for the feature in view. */
   async function openTicket() {
@@ -325,6 +357,49 @@ export function BuildsPage({ target, onBackToChat }: BuildsPageProps): ReactNode
     const result = await window.harness.tracker.openTicket(projectId, feature);
     if (!result.ok) setRefusal({ key, text: result.reason });
   }
+
+  // The Next bar (D58 to D61, G6): the Workspace's derivation and buttons for the feature in view. The build facts come from
+  // the same state read; the buttons that need the Workspace's own state go back to it (see the notes below).
+  const buildState = current?.state ?? null;
+  const barTarget: BarTarget | null =
+    projectId !== null && feature !== null ? { project: projectId, feature } : null;
+  const nextBuild = nextBuildOf(docs === null ? null : { state: buildState, build: docs.build });
+  const ship = docs?.ship ?? null;
+  const barInput: NextBarInput | null =
+    docs === null
+      ? null
+      : {
+          screen: 'feature',
+          node: docs.node,
+          running: false,
+          questionOpen: false,
+          // The page shows a feature's build, so the plan's session check does not apply here.
+          hasSession: true,
+          readOnly: current?.unreachable ?? false,
+          noModel,
+          build: nextBuild,
+          ship,
+          pushed: isPushed(ship),
+          hasRepo: knownRepo !== null,
+          buildLive: buildState?.hasController ?? false,
+        };
+  const bar = barInput === null ? null : nextBarOf(barInput);
+  // Approve sends the commit message the card shows; Push again (an approved result) sends none (D60).
+  const commitMessage = ship?.approved === true ? null : (ship?.proposedMessage ?? null);
+  // The bar's handlers: the shared calls, and the four buttons that return to the chat (builds-bar.ts).
+  const nextBar =
+    bar === null ? null : (
+      <NextBarView
+        bar={bar}
+        focusOnAmber={false}
+        {...buildsBarHandlers({
+          target: barTarget,
+          commitMessage,
+          onBackToChat,
+          onOpenLedger: () => setLedgerKey(key),
+        })}
+      />
+    );
 
   return (
     <BuildsView
@@ -334,6 +409,8 @@ export function BuildsPage({ target, onBackToChat }: BuildsPageProps): ReactNode
       opensIssue={opensIssue}
       branch={branch}
       tasks={tasks}
+      main={main}
+      nextBar={nextBar}
       ledgerText={ledgerText}
       unreachable={current?.unreachable ?? false}
       loaded={current !== null}

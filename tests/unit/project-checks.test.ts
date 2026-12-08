@@ -68,6 +68,7 @@ function fakeGit(calls: string[], over: Partial<GitPart> = {}): GitPart {
     aheadOfUpstream: async () => ({ ok: true, value: { upstream: false } }),
     ignoredEntries: async () => null,
     originUrl: async () => ({ ok: true, value: 'https://github.com/acme/app.git' }),
+    diffStat: async () => ({ ok: true, value: [] }),
   };
   return recording({ ...defaults, ...over }, 'git', calls);
 }

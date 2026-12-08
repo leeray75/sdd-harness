@@ -156,6 +156,7 @@ export function App() {
           {page === 'builds' ? (
             <BuildsPage
               target={buildTarget}
+              noModel={modelConfigured === false}
               onBackToChat={() => {
                 if (buildTarget === null) setPage('workspace');
                 else openWorkspace(buildTarget.projectId, buildTarget.feature);

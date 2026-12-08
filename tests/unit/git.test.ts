@@ -9,12 +9,15 @@ import {
   commit,
   currentBranch,
   defaultBranch,
+  diffStat,
   headCommit,
   ignoredEntries,
   isRepoPath,
+  numstatOf,
   originUrl,
   push,
   stage,
+  untrackedCountOf,
 } from '../../src/main/git/git';
 
 // Each test drives its own temp repo, with a bare remote as a local folder and an empty hooks
@@ -424,6 +427,145 @@ describe('originUrl (p4-project-checks)', () => {
       const plain = join(scratch, 'plain');
       mkdirSync(plain);
       expect(await originUrl(plain)).toEqual({ ok: false, code: 'not-a-repo' });
+    },
+    SLOW,
+  );
+});
+
+describe('the numstat parsers (p7-rounds-agents-issues, G5)', () => {
+  it('reads a tracked record, a binary record and a rename with its old and new paths', () => {
+    expect(numstatOf('2\t0\ta.txt\0-\t-\tbin.dat\0')).toEqual([
+      { path: 'a.txt', added: 2, removed: 0, binary: false },
+      { path: 'bin.dat', added: 0, removed: 0, binary: true },
+    ]);
+    expect(numstatOf('1\t1\t\0old.txt\0new.txt\0')).toEqual([
+      { path: 'new.txt', added: 1, removed: 1, binary: false },
+      { path: 'old.txt', added: 0, removed: 0, binary: false },
+    ]);
+    expect(numstatOf('')).toEqual([]);
+  });
+
+  it('counts an untracked file from its numstat line, and an empty file (no line) as 0 and 0', () => {
+    expect(untrackedCountOf('3\t0\tnul => f.txt\n')).toEqual({
+      added: 3,
+      removed: 0,
+      binary: false,
+    });
+    expect(untrackedCountOf('-\t-\tnul => b.dat\n')).toEqual({
+      added: 0,
+      removed: 0,
+      binary: true,
+    });
+    expect(untrackedCountOf('')).toEqual({ added: 0, removed: 0, binary: false });
+  });
+});
+
+describe('diffStat (p7-rounds-agents-issues, G5)', () => {
+  it(
+    'counts the tracked changes against HEAD, in the work tree and in the index',
+    async () => {
+      setupRepo();
+      write('a.txt', 'a\nx\ny\n');
+      write('b.txt', '');
+      expect(await diffStat(work)).toEqual({
+        ok: true,
+        value: [
+          { path: 'a.txt', added: 2, removed: 0, binary: false },
+          { path: 'b.txt', added: 0, removed: 1, binary: false },
+        ],
+      });
+    },
+    SLOW,
+  );
+
+  it(
+    'gives a rename its new path with the counts and its old path with 0 and 0',
+    async () => {
+      setupRepo();
+      const body = Array.from({ length: 20 }, (_, index) => `line ${index}\n`).join('');
+      write('a.txt', body);
+      sh(work, ['commit', '-q', '-am', 'long file']);
+      sh(work, ['mv', 'a.txt', 'renamed.txt']);
+      write('renamed.txt', body.replace('line 3\n', 'line three\n'));
+      sh(work, ['add', '-A']);
+      expect(await diffStat(work)).toEqual({
+        ok: true,
+        value: [
+          { path: 'a.txt', added: 0, removed: 0, binary: false },
+          { path: 'renamed.txt', added: 1, removed: 1, binary: false },
+        ],
+      });
+    },
+    SLOW,
+  );
+
+  it(
+    'marks a binary tracked file binary, with no counts',
+    async () => {
+      setupRepo();
+      writeFileSync(join(work, 'bin.dat'), Buffer.from([0, 1, 2, 3]));
+      sh(work, ['add', 'bin.dat']);
+      sh(work, ['commit', '-q', '-m', 'binary']);
+      writeFileSync(join(work, 'bin.dat'), Buffer.from([0, 9, 9, 9, 0]));
+      expect(await diffStat(work)).toEqual({
+        ok: true,
+        value: [{ path: 'bin.dat', added: 0, removed: 0, binary: true }],
+      });
+    },
+    SLOW,
+  );
+
+  it(
+    'counts an untracked file by its lines, an empty one as 0 and 0, and a binary one as binary',
+    async () => {
+      setupRepo();
+      write('new.txt', 'one\ntwo\nthree\n');
+      write('empty.txt', '');
+      writeFileSync(join(work, 'blob.bin'), Buffer.from([0, 1, 2]));
+      expect(await diffStat(work)).toEqual({
+        ok: true,
+        value: [
+          { path: 'blob.bin', added: 0, removed: 0, binary: true },
+          { path: 'empty.txt', added: 0, removed: 0, binary: false },
+          { path: 'new.txt', added: 3, removed: 0, binary: false },
+        ],
+      });
+    },
+    SLOW,
+  );
+
+  it(
+    'leaves out an ignored untracked file',
+    async () => {
+      setupRepo();
+      write('.gitignore', '*.log\n');
+      write('debug.log', 'noise\n');
+      const result = await diffStat(work);
+      expect(result.ok).toBe(true);
+      if (result.ok) expect(result.value.map((count) => count.path)).toEqual(['.gitignore']);
+    },
+    SLOW,
+  );
+
+  it(
+    'gives not-a-repo outside a repository',
+    async () => {
+      const plain = join(scratch, 'plain');
+      mkdirSync(plain);
+      expect(await diffStat(plain)).toEqual({ ok: false, code: 'not-a-repo' });
+    },
+    SLOW,
+  );
+
+  it(
+    'fails the whole read in a repository with no commit, so there is no HEAD to diff',
+    async () => {
+      const bare = join(scratch, 'empty-repo');
+      mkdirSync(bare);
+      sh(bare, ['init', '-q', '-b', 'main']);
+      writeFileSync(join(bare, 'x.txt'), 'x\n');
+      const result = await diffStat(bare);
+      expect(result.ok).toBe(false);
     },
     SLOW,
   );

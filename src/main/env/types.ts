@@ -7,6 +7,7 @@
 // error `code` (ENOENT, ENOTDIR, EISDIR, EACCES, EPERM, EBUSY, ELOOP, EEXIST and so on).
 
 import type { GitResult, GitStatus } from '../git/git';
+import type { LineCount } from '../../shared/bridge';
 
 /** Named so it does not clash with the store's descriptor type `ProjectEnvironment`. */
 export type Environment = {
@@ -180,4 +181,6 @@ export interface GitPart {
   ignoredEntries(root: string, env?: NodeJS.ProcessEnv): Promise<Set<string> | null>;
   /** The origin remote's URL, or null when unset. Raw: main reads it, never logs it (p4-project-checks). */
   originUrl(root: string): Promise<GitResult<string | null>>;
+  /** The changed files with their line counts, read-only (p7-rounds-agents-issues, G5). A failure is one code. */
+  diffStat(root: string): Promise<GitResult<LineCount[]>>;
 }
