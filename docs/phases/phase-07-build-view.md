@@ -21,7 +21,7 @@ The detailed build screen: Tasks panel, rounds, agents and their tools, issues, 
 
 ## In scope
 
-- Tasks panel (done, now, paused, issue left, proposed, to do) from tasks.md and engine events
+- Tasks panel (done, now, paused, issue left, proposed, to do) from tasks.md and the build ledger; a task is done only once the reviewer confirms it (p7-tasks-panel)
 - Rounds, agent cards with tool chips, issues table, files changed checked against git
 - Activity log with All, Files, Tests and Rules filters
 - Paused for a spec problem: side-by-side texts, suggested spec diff, three choices

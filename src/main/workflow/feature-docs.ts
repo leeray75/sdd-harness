@@ -37,6 +37,19 @@ async function isRealDir(env: Environment, path: string): Promise<boolean> {
 }
 
 /**
+ * The project's current branch, through the environment's git part (p7-tasks-panel, revision 1). Null when HEAD is not on a
+ * branch, git fails, or the root is not a repository. It never throws and never names git's output.
+ */
+export async function currentBranchOf(env: Environment, root: string): Promise<string | null> {
+  try {
+    const head = await env.git.currentBranch(root);
+    return head.ok && 'branch' in head.value ? head.value.branch : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * One feature's documents: the five the pane shows, with the text of each one that is present (capped), and the node
  * and facts the pane derives its tabs from. Null for a feature name that is not a slug, or when docs/specs or the feature
  * folder is missing or a symbolic link. A folder with none of the files gives its documents as absent, at `idle`. The
@@ -98,10 +111,13 @@ export async function readFeatureDocs(
     node === 'build-done' || node === 'closed'
       ? await readShipState(env, root, feature, commitFormat)
       : null;
+  // The branch is read at every node, the build's included (revision 1 of p7-tasks-panel).
+  const branch = await currentBranchOf(env, root);
   return {
     feature,
     node,
     ship,
+    branch,
     ledgerRunning: ledger.state === 'running',
     planApproved: plan.status === 'approved',
     tasks: { checked: tasks.checked, open: tasks.open },

@@ -27,7 +27,13 @@ Found while orienting, for the row that needs it:
 
 ## Follow-ups
 
-- (none yet)
+Raised by p7-tasks-panel (built on its feature branch, its spec in `docs/specs/p7-tasks-panel/`):
+
+- **Branch chip during a build (resolved in p7-tasks-panel revision 1).** The documents read now gives the project's current branch at every node, through the git module, so the chip shows during a build too. The earlier gap and its choice are in the spec's revision 1 record.
+- **Proposed rows.** The Proposed state is built and unit-tested, but its input (`proposed` in `buildTasksOf`) stays empty until p7-decision-screens feeds the drafted revision's new tasks.
+- **Title bar breadcrumb.** The Builds page's breadcrumb reads "Builds / <feature>"; the design's project name is not drawn, because the page's target holds the project's id only.
+- **Main column rows.** The page's main column holds a placeholder for the rounds, agents, issues and files; p7-rounds-agents-issues replaces it, and moves the page's Next bar there.
+- **Layout check.** The page's 1440 by 900 capture during a build is compared with Build.png in design-notes §7 (kept differences); a visual check in `pnpm dev` is still open for a reviewer.
 
 ## Phase summary
 

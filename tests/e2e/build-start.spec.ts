@@ -236,7 +236,7 @@ test.describe('the Workspace build with the fake model server', () => {
     }
   });
 
-  test('(c) See every step opens the build ledger in the reader, and the reader closes', async () => {
+  test('(c) See every step opens the Builds page, whose Build ledger opens the reader, and the reader closes', async () => {
     server.enqueue(
       { file: 'build-tick.sse' },
       { file: 'build-report.sse', chunkDelayMs: 2000 },
@@ -249,6 +249,14 @@ test.describe('the Workspace build with the fake model server', () => {
       await startBuild(page);
       await expect(nextBar(page)).toHaveClass(/next-bar--working/, LONG);
       await nextBar(page).getByRole('button', { name: 'See every step', exact: true }).click();
+      // See every step opens the Builds page (p7-tasks-panel); its Build ledger button opens the reader.
+      await expect(
+        page.getByRole('heading', { name: `${FEATURE} · build`, exact: true }),
+      ).toBeVisible(LONG);
+      await page
+        .locator('.builds-page')
+        .getByRole('button', { name: 'Build ledger', exact: true })
+        .click();
       const reader = page.getByRole('dialog', { name: 'Build ledger' });
       await expect(reader).toBeVisible();
       await expect(reader).toContainText('Build ledger: build-demo');

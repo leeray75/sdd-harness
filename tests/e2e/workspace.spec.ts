@@ -309,9 +309,8 @@ test('the Workspace: navigation, the sidebar lists, the switcher, the shortcuts,
     ).toBeVisible();
     await expect(page.getByText('This page comes in a later phase.')).toBeVisible();
     await rail.getByRole('button', { name: 'Builds', exact: true }).click();
-    await expect(
-      page.getByRole('heading', { name: 'Builds', level: 1, exact: true }),
-    ).toBeVisible();
+    // The Builds page (p7-tasks-panel) shows its empty state: this feature has no build.
+    await expect(page.getByRole('heading', { name: /^No build (to show|yet)$/ })).toBeVisible();
     await expect(rail.getByRole('button', { name: 'Builds', exact: true })).toHaveAttribute(
       'aria-current',
       'page',
