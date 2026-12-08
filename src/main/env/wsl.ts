@@ -442,7 +442,9 @@ function gitPartFor(ctx: Ctx): Environment['git'] {
     if (!result.started) return { ok: false, kind: 'failed', stderr: '' };
     const stderr = result.stderr?.toString('utf8') ?? '';
     if (result.timedOut) return { ok: false, kind: 'timeout', stderr };
-    if (result.code === 0 && result.truncated !== true) {
+    // Exit 1 is the answer of `diff --no-index` when the files differ, for the calls that ask for it (diffStat).
+    const normal = result.code === 0 || (options.exitOneIsOk === true && result.code === 1);
+    if (normal && result.truncated !== true) {
       return { ok: true, stdout: result.stdout?.toString('utf8') ?? '' };
     }
     if (GIT_MISSING.test(stderr)) return { ok: false, kind: 'missing', stderr };

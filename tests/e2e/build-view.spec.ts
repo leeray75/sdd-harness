@@ -52,6 +52,42 @@ const LEDGER_REVIEWING = [
 ].join('\n');
 const TICKED_T1 =
   '# Tasks\n\n- [x] **T1: Show the bar.** Do it.\n- [ ] **T2: Show the build.** Do it.\n';
+// The main column (p7-rounds-agents-issues): a ledger with a finished round that found one issue, and the live round after it.
+const LEDGER_ISSUES = [
+  'state: running',
+  'revision: 1',
+  'resume on approve: no',
+  'current round: 2 of 3, in revision 1',
+  'phase: reviewing',
+  'paused by: none',
+  'Writer: fake    Reviewer: fake',
+  '',
+  '## Implementation, revision 1 (Mode 1)',
+  '',
+  '- Tasks completed: T1',
+  '- Tasks not completed: none',
+  '- Deviations or concerns: none',
+  '',
+  '## Revision 1, round 1 (ISSUES)',
+  '',
+  'Failing criteria: AC1',
+  '',
+  '| Finding | Severity | Location | Implementor decision | Reasoning | Action | Problem |',
+  '| --- | --- | --- | --- | --- | --- | --- |',
+  '| R1-1 | major | src/demo.ts:3 | ACCEPT | fixed | changed the line | off by one at AC1 |',
+  '',
+  '## Spec problems',
+  '',
+  'none',
+  '',
+  '## Carried findings',
+  '',
+  'none',
+  '',
+].join('\n');
+// changes.md lists the one file the build made; the file is untracked in the project, so git shows it with its lines.
+const CHANGES_MD = `# Changes: ${FEATURE}\n\n| File | Action | What and why | Task |\n| --- | --- | --- | --- |\n| src/demo.ts | created | the demo file | T1 |\n`;
+const DEMO_SOURCE = 'export const a = 1;\nexport const b = 2;\nexport const c = 3;\n';
 
 interface Fixture {
   userData: string;
@@ -418,6 +454,90 @@ test.describe('the Builds page with the fake model server', () => {
       );
       expect(Date.now() - started).toBeLessThan(2_000);
       await expect(buildsOf(page).getByText('1 of 2 done')).toBeVisible(FIVE_SECONDS);
+    } finally {
+      await app.close();
+    }
+  });
+
+  test('(g) the main column shows the round cards, the agents, the issue and the files changed that match git, and the page Next bar', async () => {
+    // A ledger with one finished round that found an issue (accepted, so the next round is checking it), and the file it names.
+    initRepo(fixture.alpha);
+    mkdirSync(join(fixture.alpha, 'src'), { recursive: true });
+    writeFileSync(join(fixture.alpha, 'src', 'demo.ts'), DEMO_SOURCE, 'utf8');
+    seedFeature(fixture, { 'build-ledger.md': LEDGER_ISSUES, 'changes.md': CHANGES_MD });
+    const app = await launchApp(fixture.userData, fakeModelEnv(server.url));
+    try {
+      const page = await openWorkspace(app);
+      await approveSpec(page, 'The build stopped when the app closed');
+      await openBuildsFromWorkspace(page);
+      await expect(buildsPage(page)).toBeVisible(LONG);
+      const main = buildsOf(page);
+      await expect(main.getByRole('heading', { name: 'Review rounds', exact: true })).toBeVisible();
+      await expect(main.getByText('up to 3; the app stops at 3')).toBeVisible();
+      await expect(main.getByText('Found issues · 1 finding')).toBeVisible();
+      await expect(main.getByText('Round 2 · now')).toBeVisible();
+      await expect(main.getByText('Runs only if round 2 finds issues.')).toBeVisible();
+      // The agent cards: the models from the ledger, the writer waiting and the reviewer checking, with text chips.
+      await expect(main.getByRole('article', { name: 'Reviews code' })).toContainText('checking');
+      await expect(main.getByRole('article', { name: 'Writes code' })).toContainText('waiting');
+      await expect(main.getByRole('article', { name: 'Reads big files' })).toContainText(
+        'not used',
+      );
+      await expect(main.getByRole('list', { name: 'Tools of Writes code' })).toContainText(
+        'edit files',
+      );
+      // The issues table: a real table with the finding's text, its criterion, its place and its status.
+      const issues = main.getByRole('table');
+      await expect(issues.getByRole('columnheader', { name: 'Issue' })).toBeVisible();
+      await expect(issues.getByRole('cell', { name: 'off by one at AC1' })).toBeVisible();
+      await expect(issues.getByRole('cell', { name: 'AC1', exact: true })).toBeVisible();
+      await expect(issues.getByRole('cell', { name: 'src/demo.ts:3' })).toBeVisible();
+      await expect(issues.getByText('checking', { exact: true })).toBeVisible();
+      // The files changed: the changes.md row with its lines, and git agrees.
+      await expect(main.getByText('1 file · +3 −0 · matches git')).toBeVisible();
+      await expect(main.locator('.build-main__file', { hasText: 'src/demo.ts' })).toContainText(
+        '+3',
+      );
+      // The page's own Next bar sits below the main column.
+      await expect(main.getByRole('region', { name: 'Next', exact: true })).toContainText(
+        'The build stopped when the app closed',
+      );
+      await shot(app, page, 'builds-page-main');
+    } finally {
+      await app.close();
+    }
+  });
+
+  test('(h) a real build on the fake server: the round card passes, the agents show their models, and the files match git', async () => {
+    initRepo(fixture.alpha);
+    mkdirSync(join(fixture.alpha, 'src'), { recursive: true });
+    writeFileSync(join(fixture.alpha, 'src', 'demo.ts'), DEMO_SOURCE, 'utf8');
+    seedFeature(fixture, { 'changes.md': CHANGES_MD });
+    server.enqueue(
+      { file: 'build-tick.sse' },
+      { file: 'build-report.sse', chunkDelayMs: 1500 },
+      { file: 'build-pass.sse' },
+    );
+    const app = await launchApp(fixture.userData, fakeModelEnv(server.url));
+    try {
+      const page = await openWorkspace(app);
+      await approveSpec(page);
+      await startBuild(page);
+      await seeEverySteps(page);
+      const main = buildsOf(page);
+      // Round 1 passes with no findings; the two later rounds are dashed until round 1 finds issues.
+      await expect(main.getByText('Passed · 0 findings')).toBeVisible(LONG);
+      await expect(main.getByText('Runs only if round 1 finds issues.')).toBeVisible();
+      await expect(main.getByText('No issues found in this revision yet.')).toBeVisible();
+      // The models come from the ledger header: neither agent card says the model is not recorded.
+      await expect(main.getByRole('article', { name: 'Writes code' })).not.toContainText(
+        'not recorded',
+      );
+      await expect(main.getByRole('article', { name: 'Reviews code' })).not.toContainText(
+        'not recorded',
+      );
+      await expect(main.getByText('1 file · +3 −0 · matches git')).toBeVisible(LONG);
+      await shot(app, page, 'builds-page-build');
     } finally {
       await app.close();
     }

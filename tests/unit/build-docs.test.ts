@@ -100,7 +100,7 @@ function detectLedger(text: string) {
 describe('renderLedger', () => {
   it('writes the header lines that parseLedger reads, with no problems', () => {
     const ledger = parseLedger(renderLedger(stateOf()));
-    expect(ledger).toEqual({
+    expect(ledger).toMatchObject({
       present: true,
       state: 'running',
       revision: 1,
@@ -111,7 +111,21 @@ describe('renderLedger', () => {
       pausedBy: '',
       rounds: [{ revision: 1, round: 1, verdict: 'ISSUES' }],
       outcome: null,
+      models: { writer: 'writer-model', reviewer: 'reviewer-model' },
       problems: [],
+    });
+    expect(ledger.reviews).toHaveLength(1);
+    expect(ledger.reviews[0]).toMatchObject({
+      kind: 'round',
+      revision: 1,
+      round: 1,
+      verdict: 'ISSUES',
+      failing: ['AC1'],
+    });
+    expect(ledger.reviews[0]?.findings[0]).toMatchObject({
+      finding: 'R1-1',
+      decision: 'ACCEPT',
+      problem: 'off by one',
     });
   });
 
@@ -162,11 +176,12 @@ describe('renderLedger', () => {
     expect(text).toContain('- Tasks not completed: T3');
     expect(text).toContain('- U1-1: rename the helper');
     expect(text).toContain(
-      '| Finding | Severity | Location | Implementor decision | Reasoning | Action |',
+      '| Finding | Severity | Location | Implementor decision | Reasoning | Action | Problem |',
     );
     expect(text).toContain(
-      '| R1-1 | major | src/a.ts:3 | ACCEPT | a \\| b and a new line | fixed the loop |',
+      '| R1-1 | major | src/a.ts:3 | ACCEPT | a \\| b and a new line | fixed the loop | off by one |',
     );
+    expect(text).toContain('Failing criteria: AC1\n');
     expect(text).toContain(
       '- revision 1, writer, Mode 1: "the spec is silent" (user chose: continue)',
     );
@@ -192,7 +207,56 @@ describe('renderLedger', () => {
         ],
       }),
     );
-    expect(text).toContain('| R1-1 | major | src/a.ts:3 | not analysed |  |  |');
+    expect(text).toContain('| R1-1 | major | src/a.ts:3 | not analysed |  |  | off by one |');
+  });
+
+  it('writes the Failing criteria line from the criteria table, or none, before the findings', () => {
+    const text = renderLedger(
+      stateOf({
+        entries: [
+          {
+            kind: 'round',
+            revision: 1,
+            round: 1,
+            review: {
+              ...ISSUES_REVIEW,
+              criteria: [
+                { id: 'AC1', result: 'pass', evidence: 'ok' },
+                { id: 'AC3', result: 'fail', evidence: 'missing' },
+                { id: 'AC4', result: 'fail', evidence: 'wrong' },
+              ],
+            },
+          },
+          { kind: 'round', revision: 1, round: 2, review: PASS_REVIEW },
+        ],
+      }),
+    );
+    expect(text).toContain(
+      '## Revision 1, round 1 (ISSUES)\n\nFailing criteria: AC3, AC4\n\n| Finding',
+    );
+    expect(text).toContain(
+      '## Revision 1, round 2 (PASS)\n\nFailing criteria: none\n\nNo findings.',
+    );
+  });
+
+  it('escapes the pipes and line breaks of a problem in its Problem cell', () => {
+    const text = renderLedger(
+      stateOf({
+        entries: [
+          {
+            kind: 'round',
+            revision: 1,
+            round: 1,
+            review: {
+              ...ISSUES_REVIEW,
+              findings: [{ ...FINDING, problem: 'a | b\nc' }],
+              decisions: [],
+            },
+          },
+        ],
+      }),
+    );
+    expect(text).toContain('| not analysed |  |  | a \\| b c |');
   });
 
   it('flattens free text so no value can start a label line', () => {

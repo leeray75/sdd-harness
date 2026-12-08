@@ -32,13 +32,22 @@ Raised by p7-tasks-panel (built on its feature branch, its spec in `docs/specs/p
 - **Branch chip during a build (resolved in p7-tasks-panel revision 1).** The documents read now gives the project's current branch at every node, through the git module, so the chip shows during a build too. The earlier gap and its choice are in the spec's revision 1 record.
 - **Proposed rows.** The Proposed state is built and unit-tested, but its input (`proposed` in `buildTasksOf`) stays empty until p7-decision-screens feeds the drafted revision's new tasks.
 - **Title bar breadcrumb.** The Builds page's breadcrumb reads "Builds / <feature>"; the design's project name is not drawn, because the page's target holds the project's id only.
-- **Main column rows.** The page's main column holds a placeholder for the rounds, agents, issues and files; p7-rounds-agents-issues replaces it, and moves the page's Next bar there.
+- **Main column rows (resolved in p7-rounds-agents-issues).** The main column draws the rounds, agents, issues and files, and the page's Next bar sits below it, with the Workspace's sentence and buttons.
 - **Layout check.** The page's 1440 by 900 capture during a build is compared with Build.png in design-notes §7 (kept differences); a visual check in `pnpm dev` is still open for a reviewer.
 
 - **Testing during builds (from row 1).** At the user's request, no build runs `pnpm e2e` or Playwright locally: the windows cover the desktop. The e2e runs on CI, and each spec's AC says so. A headless local run would need a WSL checkout with `xvfb-run`, offered and not set up.
   - **Merged:** `650deb0` (PR #56) holds the work `c7928a7` and the close `d8004d3` (which changes only the spec's status line). CI run `47967417705` on `c7928a7` passed all four jobs (`check`, and `unit, e2e and package` on Windows, macOS and Linux). Run `47968719752` on `d8004d3` and the push run on `main`, `47968796151`, were still in progress when this was written.
   - **The build:** one spec revision (the branch chip during a build had no source; main now reads the branch in every documents read) and two review rounds in revision 1. Round 1 had two minor findings: R1-1 (the untracked `bash.exe.stackdump`) was rejected, and R1-2 (the ledger reader not reset on a feature change) was accepted. Round 2 passed. Full unit suite: 3228 passed.
   - **Not checked by eye:** T3's `pnpm dev` look at the Builds page (left unticked in `tasks.md`; the CI e2e drives the page), the 2 s update on WSL or SSH now that each documents read also reads git, and whether the watch stays active while the Workspace is hidden.
+
+Raised by p7-rounds-agents-issues (built on its feature branch, its spec in `docs/specs/p7-rounds-agents-issues/`):
+
+- **Ask for changes, Start next feature, Not now and Not yet from the Builds page.** The first two need the Workspace's notes card and carried summary, so the page returns to the feature's chat, where the same button runs. A later row can carry the carried summary to the page if the user wants the button to work in place.
+- **A paused build has no git counts.** The documents read gives the line counts at the build, review and done nodes only (the spec's G5), so a paused build's files read "not checked against git". Whether a paused build should count too is open.
+- **One git call per untracked file.** `diffStat` runs `diff --no-index` for each untracked, non-ignored file. A build that writes many new files costs that many git calls on every documents read (WSL and SSH pay the transport each time). Batching them is a follow-up if the 2 s update is slow in practice.
+- **The layering exception.** `src/shared/build-main.ts` imports `effectiveTools` from the pure policy module `src/main/policy/tightening.ts`, so the derivation shares the one tool table. Moving `effectiveTools` into `src/shared/` would remove the exception.
+- **The ledger's Problem column is the last column.** The parsers read the table by its header names, so the position does not matter to them; a reader of the table by position must read the columns in the header's order.
+- **Checks not run here.** The e2e of `tests/e2e/build-view.spec.ts` (tests (g) and (h)) and the 1440 by 900 capture compared with `design/png/Build.png` (T7 of the spec) run on CI; the kept differences are listed in design-notes §7 for the comparison.
 
 ## Phase summary
 

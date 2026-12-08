@@ -284,6 +284,7 @@ const gitPart: Environment['git'] = {
   aheadOfUpstream: (root) => git.aheadOfUpstream(root),
   ignoredEntries: (root, env) => git.ignoredEntries(root, env),
   originUrl: (root) => git.originUrl(root),
+  diffStat: (root) => git.diffStat(root),
 };
 
 /** The local folder is always reachable: its state never changes and its reconnect always works (D43). */

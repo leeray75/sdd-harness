@@ -76,6 +76,22 @@ export interface FeatureDocs {
    * environment. Null when HEAD is detached, git fails, or the root is not a repository; no call names it.
    */
   branch: string | null;
+  /**
+   * The git line counts of the project's changed files (p7-rounds-agents-issues, G5), read at the build, review and done
+   * nodes only (implementing, reviewing, build-done); null at any other node and when the read fails.
+   */
+  lineCounts: LineCount[] | null;
+}
+
+/**
+ * One changed file's line counts, from git (p7-rounds-agents-issues). `binary` is true for a binary file, and then the
+ * counts are 0. A rename gives its new path with the counts, and its old path with 0 and 0.
+ */
+export interface LineCount {
+  path: string;
+  added: number;
+  removed: number;
+  binary: boolean;
 }
 
 /**
@@ -101,6 +117,8 @@ export interface FeatureBuild {
   ledger: LedgerFile & { outcome: LedgerOutcome };
   /** build-ledger.md's text, capped like the other documents; null when absent. */
   ledgerText: string | null;
+  /** changes.md's text, capped like the other documents; null when absent (p7-rounds-agents-issues, the files changed). */
+  changesText: string | null;
   /** The checked and open boxes of tasks.md. */
   tasks: { checked: number; open: number };
   /** A controller is in memory for the feature. */

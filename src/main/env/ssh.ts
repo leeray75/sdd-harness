@@ -714,7 +714,9 @@ function gitLauncherFor(ctx: Ctx): GitLauncher {
     const stderr = captured?.stderr.toString('utf8') ?? '';
     if (outcome.timedOut) return { ok: false, kind: 'timeout', stderr };
     if (outcome.code === 127) return { ok: false, kind: 'missing', stderr };
-    if (outcome.code === 0 && captured !== undefined && !captured.truncated) {
+    // Exit 1 is the answer of `diff --no-index` when the files differ, for the calls that ask for it (diffStat).
+    const normal = outcome.code === 0 || (options.exitOneIsOk === true && outcome.code === 1);
+    if (normal && captured !== undefined && !captured.truncated) {
       return { ok: true, stdout: withoutMarker(captured.stdout).toString('utf8') };
     }
     return { ok: false, kind: 'failed', stderr };

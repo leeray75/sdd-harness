@@ -129,6 +129,8 @@ phase: reviewing
       pausedBy: '',
       rounds: [],
       outcome: null,
+      models: { writer: '', reviewer: '' },
+      reviews: [],
       problems: [],
     });
   });
@@ -229,6 +231,8 @@ Outcome: Open issues remain
       pausedBy: '',
       rounds: [],
       outcome: null,
+      models: { writer: '', reviewer: '' },
+      reviews: [],
       problems: [],
     });
   });
@@ -262,6 +266,150 @@ Outcome: Open issues remain
     expect(parsed.state).toBe('paused-for-revision');
     expect(parsed.phase).toBe('implementing');
     expect(parsed.problems).toEqual([]);
+  });
+});
+
+describe('parseLedger: review sections and their findings (p7-rounds-agents-issues, AC4)', () => {
+  const NEW_FORMAT = `# Build ledger: p9-demo
+
+state: running
+revision: 2
+resume on approve: no
+current round: 2 of 3, in revision 2
+phase: reviewing
+Writer: writer-model    Reviewer: reviewer-model
+Turn caps: writer 40, reviewer 20
+
+## Implementation, revision 2 (Mode 3)
+
+- Tasks completed: T1
+
+## Revision 2, round 1 (ISSUES)
+
+Failing criteria: AC2, AC4
+
+| Finding | Severity | Location | Implementor decision | Reasoning | Action | Problem |
+| --- | --- | --- | --- | --- | --- | --- |
+| R1-1 | major | src/a.ts:3 | ACCEPT | a \\| b | fixed | off by one at AC2 \\| edge |
+| R1-2 | minor | src/b.ts:9 | not analysed |  |  | the label is wrong |
+
+## User-requested change round U1 (PASS)
+
+- U1-1: rename the helper
+
+Failing criteria: none
+
+No findings.
+`;
+
+  it('reads the models, the failing criteria, the findings and their problem text', () => {
+    const ledger = parseLedger(NEW_FORMAT);
+    expect(ledger.models).toEqual({ writer: 'writer-model', reviewer: 'reviewer-model' });
+    expect(ledger.reviews).toHaveLength(2);
+    const [round, change] = ledger.reviews;
+    expect(round).toEqual({
+      kind: 'round',
+      revision: 2,
+      round: 1,
+      change: null,
+      verdict: 'ISSUES',
+      failing: ['AC2', 'AC4'],
+      findings: [
+        {
+          finding: 'R1-1',
+          severity: 'major',
+          location: 'src/a.ts:3',
+          decision: 'ACCEPT',
+          reasoning: 'a | b',
+          action: 'fixed',
+          problem: 'off by one at AC2 | edge',
+        },
+        {
+          finding: 'R1-2',
+          severity: 'minor',
+          location: 'src/b.ts:9',
+          decision: '',
+          reasoning: '',
+          action: '',
+          problem: 'the label is wrong',
+        },
+      ],
+    });
+    expect(change).toEqual({
+      kind: 'change',
+      revision: 2,
+      round: null,
+      change: 1,
+      verdict: 'PASS',
+      failing: [],
+      findings: [],
+    });
+    expect(ledger.problems).toEqual([]);
+  });
+
+  it('reads an old six-column table with no Problem column and no Failing criteria line', () => {
+    const old = `state: running
+revision: 1
+current round: 1 of 3, in revision 1
+phase: reviewing
+Implementor: a1, haiku    Reviewer: a2, sonnet
+
+## Revision 1, round 1 (ISSUES)
+
+| Finding | Severity | Location | Implementor decision | Reasoning | Action |
+| --- | --- | --- | --- | --- | --- |
+| R1-1 | major | src/a.ts:3 | REJECT | not a defect | none |
+`;
+    const ledger = parseLedger(old);
+    expect(ledger.models).toEqual({ writer: 'a1, haiku', reviewer: 'a2, sonnet' });
+    expect(ledger.reviews).toEqual([
+      {
+        kind: 'round',
+        revision: 1,
+        round: 1,
+        change: null,
+        verdict: 'ISSUES',
+        failing: null,
+        findings: [
+          {
+            finding: 'R1-1',
+            severity: 'major',
+            location: 'src/a.ts:3',
+            decision: 'REJECT',
+            reasoning: 'not a defect',
+            action: 'none',
+            problem: null,
+          },
+        ],
+      },
+    ]);
+    expect(ledger.problems).toEqual([]);
+  });
+
+  it('reads the plugin-written p7-tasks-panel ledger (an old ledger) without problems', () => {
+    const text = readFileSync(
+      fileURLToPath(new URL('../../docs/specs/p7-tasks-panel/build-ledger.md', import.meta.url)),
+      'utf8',
+    );
+    const ledger = parseLedger(text);
+    expect(ledger.problems).toEqual([]);
+    expect(ledger.models.writer).toContain('haiku');
+    expect(ledger.reviews.length).toBeGreaterThan(0);
+    for (const review of ledger.reviews) {
+      expect(review.failing).toBeNull();
+      for (const row of review.findings) expect(row.problem).toBeNull();
+    }
+  });
+
+  it('reads an empty writer model when the Reviewer label comes first on the header line', () => {
+    const ledger = parseLedger('state: running\nWriter:     Reviewer: r-model\n');
+    expect(ledger.models).toEqual({ writer: '', reviewer: 'r-model' });
+  });
+
+  it('reads no review sections and no models from a ledger without them', () => {
+    const ledger = parseLedger('state: done\n');
+    expect(ledger.reviews).toEqual([]);
+    expect(ledger.models).toEqual({ writer: '', reviewer: '' });
   });
 });
 

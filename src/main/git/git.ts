@@ -13,6 +13,7 @@
 // (src/main/workflow/ship.ts) is its only caller, and only from the human-only channel (D33).
 
 import { execFile } from 'node:child_process';
+import type { LineCount } from '../../shared/bridge';
 
 /** The four failure codes. A value is never part of a code. */
 export type GitFailure = 'git-missing' | 'timeout' | 'not-a-repo' | 'failed';
@@ -52,6 +53,11 @@ export interface GitLaunchOptions {
   env: NodeJS.ProcessEnv;
   timeoutMs: number;
   maxBuffer: number;
+  /**
+   * True for a call whose exit code 1 is its normal answer, which is `git diff --no-index` when the files differ. Only
+   * diffStat sets it; every other call treats exit 1 as a failure, as before.
+   */
+  exitOneIsOk?: boolean;
 }
 
 /**
@@ -96,9 +102,15 @@ export interface Git {
    * is set. The raw URL may carry a user or token: callers in main read it and never log or show it.
    */
   originUrl(root: string): Promise<GitResult<string | null>>;
+  /**
+   * The changed files of the tree with their line counts (p7-rounds-agents-issues, G5). Read-only. A failed read is one
+   * code, and the whole read fails with it.
+   */
+  diffStat(root: string): Promise<GitResult<LineCount[]>>;
 }
 
-type ExecError = NodeJS.ErrnoException & { killed?: boolean };
+// A failed execFile carries a string code (ENOENT) or the process exit code (a number).
+type ExecError = Omit<NodeJS.ErrnoException, 'code'> & { code?: string | number; killed?: boolean };
 
 /** The local launcher: the user's git CLI through execFile, with no shell. Never rejects. */
 const localLauncher: GitLauncher = (args, options) =>
@@ -123,6 +135,10 @@ const localLauncher: GitLauncher = (args, options) =>
           }
           const failure = error as ExecError;
           const text = String(stderr ?? '');
+          if (options.exitOneIsOk === true && failure.code === 1 && failure.killed !== true) {
+            resolve({ ok: true, stdout: String(stdout) });
+            return;
+          }
           if (failure.code === 'ENOENT') resolve({ ok: false, kind: 'missing', stderr: text });
           else if (failure.killed === true) resolve({ ok: false, kind: 'timeout', stderr: text });
           else resolve({ ok: false, kind: 'failed', stderr: text });
@@ -168,6 +184,53 @@ export function isRepoPath(path: string): boolean {
   return path.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..');
 }
 
+/** One numstat line: the added and removed counts (a '-' is a binary file's), then the path. */
+const NUMSTAT_LINE = /^(-|\d+)\t(-|\d+)\t([\s\S]*)$/;
+
+/** The counts of a numstat match: binary when git prints '-', else the two numbers. */
+function countOf(match: RegExpExecArray): Omit<LineCount, 'path'> {
+  if (match[1] === '-' || match[2] === '-') return { added: 0, removed: 0, binary: true };
+  return { added: Number(match[1]), removed: Number(match[2]), binary: false };
+}
+
+/**
+ * The tracked files' counts from `diff --numstat -z`. A record is `added<TAB>removed<TAB>path<NUL>`; a rename is
+ * `added<TAB>removed<TAB><NUL>old<NUL>new<NUL>`, which gives the new path the counts and the old path 0 and 0.
+ */
+export function numstatOf(stdout: string): LineCount[] {
+  const items = stdout.split('\0');
+  const counts: LineCount[] = [];
+  for (let index = 0; index < items.length; index += 1) {
+    const match = NUMSTAT_LINE.exec(items[index] ?? '');
+    if (match === null) continue;
+    const count = countOf(match);
+    const inline = match[3] ?? '';
+    if (inline !== '') {
+      counts.push({ path: inline, ...count });
+      continue;
+    }
+    const oldPath = items[index + 1] ?? '';
+    const newPath = items[index + 2] ?? '';
+    index += 2;
+    counts.push(
+      { path: newPath, ...count },
+      { path: oldPath, added: 0, removed: 0, binary: false },
+    );
+  }
+  return counts;
+}
+
+/**
+ * The counts of an untracked file from `diff --no-index --numstat -- /dev/null <path>`: its first numstat line. Git prints
+ * nothing for an empty file, which has no lines, so no line is 0 and 0.
+ */
+export function untrackedCountOf(stdout: string): Omit<LineCount, 'path'> {
+  const first = stdout.split('\n').find((text) => text.trim() !== '') ?? '';
+  const match = NUMSTAT_LINE.exec(first.replace(/\r$/, ''));
+  if (match === null) return { added: 0, removed: 0, binary: false };
+  return countOf(match);
+}
+
 /**
  * The git operations over one launcher. The argument lists, the environment, the timeouts, the parsing
  * and the codes are the same for every launcher; only where the program runs differs (D42).
@@ -180,7 +243,7 @@ export function createGit(launcher: GitLauncher): Git {
   async function runGit(
     root: string,
     args: readonly string[],
-    options: { timeoutMs?: number; literal?: boolean } = {},
+    options: { timeoutMs?: number; literal?: boolean; exitOneIsOk?: boolean } = {},
   ): Promise<{ ok: true; stdout: string } | { ok: false; code: GitFailure }> {
     const env: NodeJS.ProcessEnv = {
       ...process.env,
@@ -192,6 +255,7 @@ export function createGit(launcher: GitLauncher): Git {
       env,
       timeoutMs: options.timeoutMs ?? LOCAL_TIMEOUT_MS,
       maxBuffer: MAX_BUFFER_BYTES,
+      ...(options.exitOneIsOk === true ? { exitOneIsOk: true } : {}),
     });
     return result.ok ? { ok: true, stdout: result.stdout } : { ok: false, code: codeOf(result) };
   }
@@ -354,6 +418,30 @@ export function createGit(launcher: GitLauncher): Git {
     return { ok: true, value: url === '' ? null : url };
   }
 
+  /**
+   * The changed files with their line counts (p7-rounds-agents-issues, G5). The tracked files come from `diff --numstat -z
+   * HEAD` (staged and unstaged, against HEAD); each untracked file that is not ignored is counted with `diff --no-index
+   * --numstat` against /dev/null, through the launcher, so a WSL or SSH project counts its own files. Sorted by path.
+   * Any failed call fails the whole read.
+   */
+  async function diffStat(root: string): Promise<GitResult<LineCount[]>> {
+    const tracked = await runGit(root, ['diff', '--numstat', '-z', 'HEAD']);
+    if (!tracked.ok) return tracked;
+    const untracked = await runGit(root, ['ls-files', '--others', '--exclude-standard', '-z']);
+    if (!untracked.ok) return untracked;
+    const counts = numstatOf(tracked.stdout);
+    for (const path of untracked.stdout.split('\0')) {
+      if (path === '') continue;
+      const run = await runGit(root, ['diff', '--no-index', '--numstat', '--', '/dev/null', path], {
+        exitOneIsOk: true,
+      });
+      if (!run.ok) return run;
+      counts.push({ path, ...untrackedCountOf(run.stdout) });
+    }
+    counts.sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
+    return { ok: true, value: counts };
+  }
+
   return {
     currentBranch,
     headCommit,
@@ -365,6 +453,7 @@ export function createGit(launcher: GitLauncher): Git {
     aheadOfUpstream,
     ignoredEntries,
     originUrl,
+    diffStat,
   };
 }
 
@@ -381,3 +470,4 @@ export const push = local.push;
 export const aheadOfUpstream = local.aheadOfUpstream;
 export const ignoredEntries = local.ignoredEntries;
 export const originUrl = local.originUrl;
+export const diffStat = local.diffStat;

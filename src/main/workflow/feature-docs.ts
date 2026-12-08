@@ -13,7 +13,7 @@ import {
   parseTasks,
 } from '../../shared/spec-docs';
 import type { PathId } from '../../shared/workflow';
-import type { FeatureDocFile, FeatureDocName, FeatureDocs } from '../../shared/bridge';
+import type { FeatureDocFile, FeatureDocName, FeatureDocs, LineCount } from '../../shared/bridge';
 import { inspectSpecFile } from './spec-folders';
 import { readShipState } from './ship';
 
@@ -44,6 +44,27 @@ export async function currentBranchOf(env: Environment, root: string): Promise<s
   try {
     const head = await env.git.currentBranch(root);
     return head.ok && 'branch' in head.value ? head.value.branch : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The nodes at which the documents read counts the changed lines (p7-rounds-agents-issues, G5): the build, review and done nodes. */
+const LINE_COUNT_NODES: readonly PathId[] = ['implementing', 'reviewing', 'build-done'];
+
+/**
+ * The changed files' line counts, through the environment's git part, read only at the build, review and done nodes. Null at
+ * any other node, and when the read fails. It never throws and never names git's output.
+ */
+export async function lineCountsOf(
+  env: Environment,
+  root: string,
+  node: PathId,
+): Promise<LineCount[] | null> {
+  if (!LINE_COUNT_NODES.includes(node)) return null;
+  try {
+    const counts = await env.git.diffStat(root);
+    return counts.ok ? counts.value : null;
   } catch {
     return null;
   }
@@ -81,6 +102,8 @@ export async function readFeatureDocs(
   }
   // The build ledger is read for the node and the running flag only; the pane does not show it.
   const ledgerRead = await inspectSpecFile(env, env.path.join(dir, 'build-ledger.md'), true);
+  // changes.md is read for the Builds page's files changed (p7-rounds-agents-issues); the pane does not show it.
+  const changesRead = await inspectSpecFile(env, env.path.join(dir, 'changes.md'), true);
 
   const plan = parsePlan(files['PLAN.md'].text);
   const tasks = parseTasks(files['tasks.md'].text);
@@ -113,11 +136,13 @@ export async function readFeatureDocs(
       : null;
   // The branch is read at every node, the build's included (revision 1 of p7-tasks-panel).
   const branch = await currentBranchOf(env, root);
+  const lineCounts = await lineCountsOf(env, root, node);
   return {
     feature,
     node,
     ship,
     branch,
+    lineCounts,
     ledgerRunning: ledger.state === 'running',
     planApproved: plan.status === 'approved',
     tasks: { checked: tasks.checked, open: tasks.open },
@@ -125,6 +150,7 @@ export async function readFeatureDocs(
     build: {
       ledger: { ...ledger, outcome: ledger.outcome ?? summaryOutcome },
       ledgerText: ledgerRead.text,
+      changesText: changesRead.text,
       tasks: { checked: tasks.checked, open: tasks.open },
       live,
       interrupted,

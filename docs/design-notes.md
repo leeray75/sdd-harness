@@ -224,6 +224,16 @@ Each row shows its id (T1, T2) in mono. A task ticks off when the reviewer confi
 
 **Built so far (p7-tasks-panel, F5).** The panel is `TasksRows` (`src/renderer/workspace/TasksRows.tsx`, styles in `TasksRows.css`, tokens only), drawn from `buildTasksOf` in `src/shared/build-tasks.ts`. It shows the six states of the table: Done with the round that confirmed it, Now with its worker line ("Writer is writing code" or "Reviewer is checking it", from the ledger's phase), Paused with "Paused by you" or the open spec problem's text, Issue left with "n issues left" and the first open issue, Proposed (empty until p7-decision-screens feeds it) and To do with "up next" on the first to-do row after Now. Each row has a text label or chip, so the state is never colour alone. The header has "n of m done", a `progressbar`, and the All / Open group (`aria-pressed`, Open hides Done rows; the choice is not saved). The footnote is "From tasks.md · ticks off as the reviewer confirms each task.". The same component is the Workspace Tasks tab's, and its count is the reviewer-confirmed one. The Now spinner stops under `prefers-reduced-motion`.
 
+### Build main column (p7-rounds-agents-issues)
+
+The main column of the Builds page, under the header and beside the Tasks panel. It is drawn by `src/renderer/builds/BuildMain.tsx` (styles in `BuildMain.css`, tokens only) from the pure derivation `src/shared/build-main.ts`. Every status is a text label; colour only repeats it.
+
+- **Review rounds.** Heading "Review rounds", the note "up to <limit>; the app stops at <limit>", then one card per round of the current revision. A finished round shows its verdict and its finding count ("Found issues · 2 findings", "Passed · 0 findings"). The live round has a blue card with "now" in its title, the phase in words ("reviewing code") and the worker line ("Reviewer is checking it"). Each later round is a dashed card: "Runs only if round <n-1> finds issues.". Round 1 before the code exists reads "Runs after the code is written.".
+- **Who is working.** Three cards: "Writes code", "Reviews code", "Reads big files". Each has its model from the ledger header ("not recorded" when the ledger gives none; "not used" for the reader), a status chip with its word (writing, waiting, checking, idle), green chips for the job's allowed tools (from `effectiveTools` over `BASE_TOOLS`, so a project's removal takes a chip away) and grey chips for what the job may not do: "no spec edits", "no git", "no network" for each job, and "no edits" for the reviewer and the reader. A live agent has a spinner ring that stops under `prefers-reduced-motion`.
+- **Issues found.** A real table with the header cells Issue, Criterion, Where and Status, one row per finding of the current revision, once, with its latest state. Status words: "rejected", "fixed in round <n>", "checking", "open". The criterion is the AC ids the problem names, else "see failing: AC…" for the review's failing criteria, else a dash. A ledger without the Problem column shows "not recorded".
+- **Files changed.** The summary "<n> files · +a −d · matches git" (or "differs from git", or "not checked against git" when git was not read). One row per changes.md path with its added and removed lines; a binary file reads "binary"; a path git does not show reads "not in git" and a path git shows that changes.md does not list reads "not in changes.md".
+- **Next bar.** Below the main column, the same bar and buttons as the Workspace's for the same feature (`nextBarOf` and `NextBarView`).
+
 ### Forms
 
 Labels above fields (12px, `text/muted`). Inputs 38–40px, `bg/app` fill, `border/control`. URLs, keys and model ids in mono. Secrets in password fields, stored in the OS keychain (Electron `safeStorage`), never in project files. Toggles are `input type="checkbox" role="switch"`; rules the app requires are shown on and disabled.
@@ -282,8 +292,32 @@ Checked against `design/png/Build.png` at 1440 by 900 during a build (the captur
 - **Back to chat is a secondary button, not a text link.** It is a real `button` with a visible focus ring (AC6).
 - **A Build ledger button in the header.** It is in the spec (G1) and the design has none. It opens the same reader as See every step did before.
 - **The title bar reads "Builds / <feature>", without the project's name.** The page's target holds the project's id, not its name.
-- **The main column is a placeholder, not the round, agent and issue cards.** Those are the later phase 7 rows (p7-rounds-agents-issues).
+- **The main column was a placeholder here, until p7-rounds-agents-issues drew the round, agent, issue and files cards (see its list below).**
 - **No Proposed rows yet.** The state is built and tested, and its input stays empty until p7-decision-screens.
+
+### Kept differences from the Build design (p7-rounds-agents-issues)
+
+The main column, its agent cards, round cards, issues table, files list and the page's Next bar follow `design/screens/Build.dc.html` and `design/png/Build.png`. The capture for the comparison is `test-results/build-view/builds-page-main.png` (the CI e2e, `tests/e2e/build-view.spec.ts`, test (g), at 1440 by 900). These differ, each with its reason:
+
+- **No per-round timing (no "4 min 12 s" on a round card).** The ledger records no times, and phase 8 covers cost; the round card shows its verdict and finding count instead.
+- **A round's worker line says what the ledger holds.** "Found issues · 2 findings" and "Passed · 0 findings" replace "Review found 2 issues" and "Wrote code · 7 files" (the ledger has no per-round file count), and the live round reads "Reviewer is checking it" without a criteria range, since the ledger holds no progress through the criteria.
+- **The reader shows "not used", not a model.** The build gives the reader no model, so its card has none to show.
+- **The reviewer and the reader also show "no spec edits" and "no network".** The spec gives every job those three grey chips; the design lists only what differs for each job.
+- **The reader's allowed chips are the base set: read files, list files, search files, read ticket.** The design's "read Jira" is not a tool in the registry (D30); the chip labels are the tool names in plain words ("edit files", "run commands"), not the design's "edit source" and "run tests".
+- **A finding's criterion is read from its problem text.** The design shows the criterion as given; the ledger gives it as the AC ids the problem names, or the review's failing criteria, or a dash.
+- **Issue statuses "rejected" and "open" have their own words.** The design draws only "fixed in round 2" and "checking"; the other two follow the spec's status rules.
+- **Ask for changes and Start next feature go back to the Workspace from the Builds page.** Both need the Workspace's notes card and carried summary, so the page returns to the feature's chat, where the same button runs. "Not now" and "Not yet" also return to the chat, where the message box is; the page has none.
+- **No Activity log and no Elapsed or Cost.** The activity log is p7-activity-log; the cost is phase 8.
+
+Checked against the captures of the local e2e run (`test-results/build-view/builds-page-main.png`, test (g), and `builds-page-build.png`, test (h), both at 1440 by 900; the CI run captures the same). Beyond the list above, the captures show these differences, each with its reason:
+
+- **The models read "fake".** The fake model server's name, from the ledger's header. The design's "Qwen3 Coder 30B" and "Claude Sonnet 5.5" are its sample values; the card shows what the ledger holds.
+- **A live agent's chip has a spinner ring.** The design puts its spinner on the Tasks panel's Now row. The ring marks a writing or checking agent, and it stops under `prefers-reduced-motion`.
+- **The files summary reads "+3 −0".** The spec's form is "n files · +a −d", so a zero removal is written as "−0"; the row shows only its non-zero counts, as the design's rows do.
+- **One file is one full-width row.** The design's nine files sit in two columns; the list is an auto-fit grid, so a single file takes the row and nine files take two columns.
+- **An empty issues table keeps its header and says "No issues found in this revision yet."** The design draws no empty state; the row is a full-width cell.
+- **The Next bar shows the state the build is in.** Test (g) is an interrupted build (Start build only), and test (h) is a build waiting on the result (Approve & push, Ask for changes, Not yet). The design shows its own sample state (Back to chat and Pause).
+- **The reader's card and the Tasks rows follow the earlier list.** The reader shows "not used", and the Tasks panel has no Elapsed, Cost or Activity, as above.
 
 ### Kept differences from the review and shipped designs (p6-review-and-ship, AC9)
 

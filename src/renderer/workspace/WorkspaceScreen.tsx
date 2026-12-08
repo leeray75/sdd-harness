@@ -24,12 +24,7 @@ import {
   type SidebarItem,
 } from '../../shared/workspace-sidebar';
 import { CHAT_RUN_REASONS, type ChatRunEvent, type RunState } from '../../shared/chat-run';
-import {
-  nextBarOf,
-  NEXT_BAR_TEXTS,
-  type NextBarBuild,
-  type NextBarInput,
-} from '../../shared/next-bar';
+import { nextBarOf, NEXT_BAR_TEXTS, type NextBarInput } from '../../shared/next-bar';
 import type { BuildStateResult, FeatureBuild, ShipState } from '../../shared/bridge';
 import { ChatView, type ChatBuildView, type ChatReview, type LiveReply } from './ChatView';
 import { parseSummary, type SummaryFile } from '../../shared/spec-docs';
@@ -37,6 +32,18 @@ import { reviewHeadlines } from '../../shared/documents-pane';
 import { LockChip, TicketChip } from './HeaderChips';
 import { MessageBox, type MessageBoxHandle, type SendOutcome } from './MessageBox';
 import { NextBarView, type NextBarOutcome } from './NextBar';
+import {
+  approveResultCall,
+  approveSpecCall,
+  copyTicketCall,
+  markDoneCall,
+  nextBuildOf,
+  openPullRequestCall,
+  pauseBuildCall,
+  resumeBuildCall,
+  reviseBuildCall,
+  startBuildCall,
+} from './next-bar-calls';
 import { StageStepper } from './StageStepper';
 import { DocumentsPane, type DocsSelection } from './DocumentsPane';
 import type { BuildsTarget } from '../builds/BuildsPage';
@@ -746,18 +753,9 @@ export function WorkspaceScreen({
       ? messageEdit.text
       : (buildShip?.proposedMessage ?? null);
   const notesOpen = notesKey !== null && notesKey === buildKey;
-  const nextBuild: NextBarBuild | null =
-    buildView === null
-      ? null
-      : {
-          live: buildState?.live ?? buildDocs?.live ?? false,
-          interrupted: buildDocs?.interrupted ?? false,
-          pausedBy: buildState?.pausedBy ?? (buildDocs?.ledger.pausedBy || null),
-          pauseRequested: buildState?.pauseRequested ?? false,
-          revisionsLeft: buildState?.revisionsLeft ?? 2,
-          round: buildDocs?.ledger.currentRound ?? null,
-          limit: buildDocs?.ledger.limit ?? null,
-        };
+  const nextBuild = nextBuildOf(
+    buildView === null ? null : { state: buildState, build: buildDocs },
+  );
 
   // The Next bar (p6-next-bar, D58, Design §2): the screen, the node and the chat's state, derived by nextBarOf. A chat
   // linked to a feature reads as that feature's bar; a chat-only session reads as the chat bar.
@@ -838,12 +836,10 @@ export function WorkspaceScreen({
     if (activeId === null || featureName === null) {
       return Promise.resolve({ ok: false, reason: CHAT_REASONS.request });
     }
-    return window.harness
-      .humanAction({ action: 'approve-spec', project: activeId, feature: featureName })
-      .then((result) => {
-        afterAction();
-        return result.ok ? { ok: true } : { ok: false, reason: result.reason };
-      });
+    return approveSpecCall({ project: activeId, feature: featureName }).then((result) => {
+      afterAction();
+      return result;
+    });
   }
 
   /**
@@ -855,19 +851,13 @@ export function WorkspaceScreen({
       return Promise.resolve({ ok: false, reason: CHAT_REASONS.request });
     }
     const retry = buildShip?.approved === true;
-    const request =
-      !retry && commitMessage !== null
-        ? {
-            action: 'approve-result' as const,
-            project: activeId,
-            feature: featureName,
-            message: commitMessage,
-          }
-        : { action: 'approve-result' as const, project: activeId, feature: featureName };
-    return window.harness.humanAction(request).then((result) => {
-      afterBuild();
-      return result.ok ? { ok: true } : { ok: false, reason: result.reason };
-    });
+    const message = !retry && commitMessage !== null ? commitMessage : null;
+    return approveResultCall({ project: activeId, feature: featureName }, message).then(
+      (result) => {
+        afterBuild();
+        return result;
+      },
+    );
   }
 
   /** Mark as done (D60): the human-only mark-done, from the click. Then the feature is read again. */
@@ -875,12 +865,10 @@ export function WorkspaceScreen({
     if (activeId === null || featureName === null) {
       return Promise.resolve({ ok: false, reason: CHAT_REASONS.request });
     }
-    return window.harness
-      .humanAction({ action: 'mark-done', project: activeId, feature: featureName })
-      .then((result) => {
-        afterBuild();
-        return result.ok ? { ok: true } : { ok: false, reason: result.reason };
-      });
+    return markDoneCall({ project: activeId, feature: featureName }).then((result) => {
+      afterBuild();
+      return result;
+    });
   }
 
   /** Ask for changes (D60): sends the notes of the review card as one change per item; the build runs them in the background. */
@@ -916,7 +904,7 @@ export function WorkspaceScreen({
     if (activeId === null || featureName === null) {
       return { ok: false, reason: CHAT_REASONS.request };
     }
-    return window.harness.nextFeature.openPullRequest(activeId, featureName);
+    return openPullRequestCall({ project: activeId, feature: featureName });
   }
 
   /** Copy ticket (D60): copies SUBTASK.md's text, read from the feature's documents. */
@@ -924,15 +912,7 @@ export function WorkspaceScreen({
     if (activeId === null || featureName === null) {
       return { ok: false, reason: CHAT_REASONS.request };
     }
-    const read = await window.harness.featureDocs.read(activeId, featureName);
-    const text = read.ok && read.docs !== null ? read.docs.files['SUBTASK.md'].text : null;
-    if (text === null) return { ok: false, reason: NEXT_BAR_TEXTS.reasons.noTicket };
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      return { ok: false, reason: NEXT_BAR_TEXTS.reasons.copyFailed };
-    }
-    return { ok: true };
+    return copyTicketCall({ project: activeId, feature: featureName });
   }
 
   /**
@@ -971,19 +951,17 @@ export function WorkspaceScreen({
 
   /** Start build (D59): main starts the build in the background and returns once it has started. */
   function startBuildNow(): Promise<NextBarOutcome> {
-    return buildCall((project, feature) => window.harness.build.start({ project, feature }));
+    return buildCall((project, feature) => startBuildCall({ project, feature }));
   }
 
   /** Pause (D59): the build pauses after its current step. */
   function pauseNow(): Promise<NextBarOutcome> {
-    return buildCall((project, feature) => window.harness.build.pause({ project, feature }));
+    return buildCall((project, feature) => pauseBuildCall({ project, feature }));
   }
 
   /** Continue or Stop the build at a pause (D59). */
   function resumeNow(choice: 'continue' | 'stop'): Promise<NextBarOutcome> {
-    return buildCall((project, feature) =>
-      window.harness.build.resume({ project, feature, choice }),
-    );
+    return buildCall((project, feature) => resumeBuildCall({ project, feature }, choice));
   }
 
   /**
@@ -994,22 +972,9 @@ export function WorkspaceScreen({
     if (activeId === null || featureName === null) {
       return { ok: false, reason: CHAT_REASONS.request };
     }
-    const resumed = await window.harness.build.resume({
-      project: activeId,
-      feature: featureName,
-      choice: 'revise',
-    });
-    if (!resumed.ok) {
-      afterBuild();
-      return resumed;
-    }
-    const edited = await window.harness.humanAction({
-      action: 'edit-approved-spec',
-      project: activeId,
-      feature: featureName,
-    });
+    const result = await reviseBuildCall({ project: activeId, feature: featureName });
     afterBuild();
-    return edited.ok ? { ok: true } : { ok: false, reason: edited.reason };
+    return result;
   }
 
   // The review result's card and its texts (D60): drawn while SUMMARY.md exists, read-only once the approval is made.
