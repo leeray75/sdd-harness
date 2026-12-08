@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Gallery } from './Gallery';
 import { AddProjectWizard } from './projects/add/AddProjectWizard';
 import { ProjectsScreen } from './projects/ProjectsScreen';
+import { BuildsPage, type BuildsTarget } from './builds/BuildsPage';
 import { NavRail, type Page } from './shell/NavRail';
 import { NoProvidersBanner } from './shell/NoProvidersBanner';
 import { PlaceholderPage } from './shell/PlaceholderPage';
@@ -34,6 +35,8 @@ export function App() {
   const [projectsView, setProjectsView] = useState<ProjectsView>('projects');
   // The Workspace's breadcrumb, reported by the page: its project's name and location (Design §2).
   const [workspaceLocation, setWorkspaceLocation] = useState<readonly string[]>(['Workspace']);
+  // The feature the Workspace has selected, which the Builds page shows (p7-tasks-panel, G2); null with none.
+  const [buildTarget, setBuildTarget] = useState<BuildsTarget | null>(null);
   // The last command sent to the Workspace (the shortcuts, Design §7).
   const [command, setCommand] = useState<WorkspaceCommand | null>(null);
   // Whether a chat model is connected (D52). Read once; null until the answer arrives. A failed read reads as none.
@@ -119,7 +122,9 @@ export function App() {
         : PROJECTS_LOCATION
       : page === 'workspace'
         ? workspaceLocation
-        : PAGE_LOCATION[page];
+        : page === 'builds' && buildTarget !== null
+          ? ['Builds', buildTarget.feature]
+          : PAGE_LOCATION[page];
 
   // The shell: the title bar, then the left rail and the active page. Projects is the first page (D46). Add project
   // opens the wizard in the Projects page; Cancel or a successful add returns to Projects. The Workspace stays
@@ -141,9 +146,22 @@ export function App() {
               command={command}
               noModel={modelConfigured === false}
               modelName={modelName}
+              onFeatureChange={setBuildTarget}
+              onOpenBuilds={(target) => {
+                setBuildTarget(target);
+                setPage('builds');
+              }}
             />
           </div>
-          {page === 'builds' ? <PlaceholderPage title="Builds" /> : null}
+          {page === 'builds' ? (
+            <BuildsPage
+              target={buildTarget}
+              onBackToChat={() => {
+                if (buildTarget === null) setPage('workspace');
+                else openWorkspace(buildTarget.projectId, buildTarget.feature);
+              }}
+            />
+          ) : null}
           {page === 'models' ? <PlaceholderPage title="Models and agents" /> : null}
           {page === 'projects' && projectsView === 'add' ? (
             <AddProjectWizard onDone={() => setProjectsView('projects')} />

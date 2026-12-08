@@ -71,6 +71,11 @@ export interface FeatureDocs {
   build: FeatureBuild;
   /** The ship facts (D60), read only at build-done and closed; null at any other node. */
   ship: ShipState | null;
+  /**
+   * The project's current branch, read at every node (p7-tasks-panel, revision 1) through the git module and the
+   * environment. Null when HEAD is detached, git fails, or the root is not a repository; no call names it.
+   */
+  branch: string | null;
 }
 
 /**

@@ -25,8 +25,8 @@ import {
   docsBodyCap,
   specChecksOf,
   stageDocOf,
-  taskRowsOf,
 } from '../../shared/documents-pane';
+import { buildTasksOfDocs } from '../../shared/build-tasks';
 import { parseSummary, type SummaryFile } from '../../shared/spec-docs';
 import { Chip } from '../components/Chip';
 import type { FeatureDocName, FeatureDocs, FeatureStory } from '../../shared/bridge';
@@ -533,11 +533,17 @@ export function DocumentsPane({
   const storyError = storyKey !== '' && storyState?.key === storyKey ? storyState.error : null;
   const files = filesOf(docs);
   const storySource: StorySource = storyNow.kind;
+  // The Tasks tab's rows and count (p7-tasks-panel, F5): the same derivation as the Builds page, so only reviewer-confirmed
+  // tasks count as done.
+  const taskView = docs === null ? null : buildTasksOfDocs(docs);
   const tabs = docTabsOf({
     node,
     files,
     planApproved: docs?.planApproved ?? false,
-    tasks: docs?.tasks ?? { checked: 0, open: 0 },
+    tasks:
+      taskView === null
+        ? { checked: 0, open: 0 }
+        : { checked: taskView.done, open: taskView.total - taskView.done },
     ledgerRunning: docs?.ledgerRunning ?? false,
     story: storySource,
   });
@@ -697,8 +703,7 @@ export function DocumentsPane({
   if (shownFile !== null && shownFile.state === 'unreadable') banners.push(DOC_TEXTS.unreadable);
   // An empty text (a Story whose source could not be read) shows the empty state, not a blank preview.
   const noText = shownText === null || shownText === '' || !tab.enabled;
-  const taskRows =
-    tab.id === 'tasks' && shownText !== null && tab.enabled ? taskRowsOf(shownText) : null;
+  const taskPanel = tab.id === 'tasks' && shownText !== null && tab.enabled ? taskView : null;
   // The Report tab's summary line and criteria rows (D60, Design §8), from SUMMARY.md and SPECS.md.
   const reportSummary: SummaryFile | null =
     tab.id === 'report' && shownText !== null ? parseSummary(shownText) : null;
@@ -807,13 +812,8 @@ export function DocumentsPane({
                   {text}
                 </p>
               ))}
-              {taskRows !== null ? (
-                <TasksRows
-                  rows={taskRows.rows}
-                  next={taskRows.next}
-                  done={taskRows.done}
-                  total={taskRows.total}
-                />
+              {taskPanel !== null ? (
+                <TasksRows tasks={taskPanel} />
               ) : noText ? (
                 <p className="docs-empty">{DOC_TEXTS.noDocs}</p>
               ) : (

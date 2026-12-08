@@ -34,12 +34,12 @@ import type { BuildStateResult, FeatureBuild, ShipState } from '../../shared/bri
 import { ChatView, type ChatBuildView, type ChatReview, type LiveReply } from './ChatView';
 import { parseSummary, type SummaryFile } from '../../shared/spec-docs';
 import { reviewHeadlines } from '../../shared/documents-pane';
-import { DocReader } from './DocReader';
 import { LockChip, TicketChip } from './HeaderChips';
 import { MessageBox, type MessageBoxHandle, type SendOutcome } from './MessageBox';
 import { NextBarView, type NextBarOutcome } from './NextBar';
 import { StageStepper } from './StageStepper';
 import { DocumentsPane, type DocsSelection } from './DocumentsPane';
+import type { BuildsTarget } from '../builds/BuildsPage';
 import { Sidebar, type Selection } from './Sidebar';
 import { CarriedCard } from './CarriedCard';
 import { StartScreen } from './StartScreen';
@@ -186,9 +186,6 @@ export type WorkspaceCommand =
   | { kind: 'new-feature' }
   | { kind: 'open'; projectId: string; feature: string | null };
 
-/** The reader of the build ledger has no changed lines: the ledger is not diffed (D59). */
-const NO_CHANGED_LINES: ReadonlySet<number> = new Set<number>();
-
 export interface WorkspaceScreenProps {
   /** Switches the page: All projects opens Projects, Models & settings opens Models. */
   onNavigate: (page: Page) => void;
@@ -202,6 +199,10 @@ export interface WorkspaceScreenProps {
   onLocation: (parts: readonly string[]) => void;
   /** The last command sent to the page, or null. */
   command: WorkspaceCommand | null;
+  /** Reports the selected feature (its project and slug), or null when none is selected: the Builds page shows it (G2). */
+  onFeatureChange: (target: BuildsTarget | null) => void;
+  /** Opens the Builds page for a feature (See every step, p7-tasks-panel). */
+  onOpenBuilds: (target: BuildsTarget) => void;
 }
 
 export function WorkspaceScreen({
@@ -211,6 +212,8 @@ export function WorkspaceScreen({
   command,
   noModel,
   modelName,
+  onFeatureChange,
+  onOpenBuilds,
 }: WorkspaceScreenProps) {
   const [overview, setOverview] = useState<ProjectsOverview | null>(null);
   const [view, setView] = useState<ViewState>({ projectId: null, selection: null, newItem: false });
@@ -664,13 +667,29 @@ export function WorkspaceScreen({
     summary: SummaryFile | null;
   } | null>(null);
   const [buildVersion, setBuildVersion] = useState(0);
-  const [ledgerOpen, setLedgerOpen] = useState(false);
   // The review result's state (D60): the message the user edited (kept until a restart, for the feature in view), the
   // notes field that Ask for changes opens, and the request that selects the Report tab.
   const [messageEdit, setMessageEdit] = useState<{ key: string; text: string } | null>(null);
   const [notesKey, setNotesKey] = useState<string | null>(null);
   const [reportRequest, setReportRequest] = useState(0);
   const buildKey = activeId !== null && featureName !== null ? `${activeId}/${featureName}` : null;
+  // The selected feature is reported to the app, so the Builds page and the rail show it (p7-tasks-panel, G2). Only a change
+  // of the feature reports, so the callback's identity does not matter here.
+  const targetKey = buildKey ?? '';
+  useEffect(() => {
+    if (activeId === null || featureName === null) {
+      onFeatureChange(null);
+      return;
+    }
+    onFeatureChange({ projectId: activeId, feature: featureName });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reports on a change of the selected feature only
+  }, [targetKey]);
+  /** See every step (D59, p7-tasks-panel): opens the Builds page for the selected feature. */
+  function openBuildsPage() {
+    if (activeId !== null && featureName !== null) {
+      onOpenBuilds({ projectId: activeId, feature: featureName });
+    }
+  }
   useEffect(() => {
     if (activeId === null || featureName === null) return;
     const key = `${activeId}/${featureName}`;
@@ -1032,23 +1051,11 @@ export function WorkspaceScreen({
           revisionsLeft: nextBuild?.revisionsLeft ?? 2,
           modelName,
           noModel,
-          onSeeEverySteps: () => setLedgerOpen(true),
+          onSeeEverySteps: openBuildsPage,
           onChoice: (choice) => (choice === 'revise' ? reviseNow() : resumeNow(choice)),
           ship: buildShip,
           review: reviewCard,
         };
-
-  // The build ledger, in the reader (See every step, D59): titled and pathed as the file is, and read again as it changes.
-  const ledgerReader =
-    ledgerOpen && buildDocs !== null && featureName !== null ? (
-      <DocReader
-        title="Build ledger"
-        path={`docs/specs/${featureName}/build-ledger.md`}
-        text={buildDocs.ledgerText ?? ''}
-        changed={NO_CHANGED_LINES}
-        onClose={() => setLedgerOpen(false)}
-      />
-    ) : null;
 
   const nextBarNode =
     bar === null ? null : (
@@ -1062,7 +1069,7 @@ export function WorkspaceScreen({
           onAskForChanges={askForChanges}
           onStartBuild={startBuildNow}
           onNotNow={() => messageBox.current?.focus()}
-          onSeeEverySteps={() => setLedgerOpen(true)}
+          onSeeEverySteps={openBuildsPage}
           onPause={pauseNow}
           onContinue={() => resumeNow('continue')}
           onRevise={reviseNow}
@@ -1074,7 +1081,6 @@ export function WorkspaceScreen({
           onStartNextFeature={startNextFeatureNow}
           onOpenPullRequest={openPullRequestNow}
         />
-        {ledgerReader}
       </>
     );
 

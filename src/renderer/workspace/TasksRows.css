@@ -1,0 +1,233 @@
+/* The Tasks panel (p7-tasks-panel, design-notes §6). Tokens only: no hex value here. */
+
+.tasks-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+}
+
+.tasks-rows__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+.tasks-rows__heading {
+  margin: 0;
+  font-size: var(--size-section-title);
+  font-weight: var(--weight-semibold);
+}
+
+.tasks-rows__count {
+  font-size: var(--size-meta);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.tasks-rows__spacer {
+  flex: 1 1 auto;
+}
+
+.tasks-rows__switch {
+  display: flex;
+  gap: var(--space-2);
+  font-size: var(--size-label);
+}
+
+.tasks-rows__choice {
+  height: 26px;
+  padding: 0 var(--space-8);
+  border: 0;
+  border-radius: var(--radius-chip);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.tasks-rows__choice[aria-pressed='true'] {
+  background: var(--accent-selected);
+  color: var(--accent-selected-text);
+}
+
+.tasks-rows__choice:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.tasks-rows__bar {
+  height: 6px;
+  border-radius: var(--space-2);
+  background: var(--border-subtle);
+  overflow: hidden;
+}
+
+.tasks-rows__fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--space-2);
+  background: var(--green-strong);
+}
+
+.tasks-rows__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.tasks-rows__foot {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+
+/* One row: the circle, the id, the title and the chip or text on the right; a note line under it. */
+
+.task-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding: var(--space-8);
+  border-radius: var(--radius-card);
+  border: 1px solid transparent;
+}
+
+.task-row__line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-10);
+}
+
+.task-row__mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  box-sizing: border-box;
+  border: 2px solid var(--border-strong);
+}
+
+.task-row__id {
+  flex: 0 0 20px;
+  width: 20px;
+  font-family: var(--font-mono);
+  font-size: var(--size-label);
+  color: var(--text-faint);
+}
+
+.task-row__title {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: var(--size-control);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.task-row__note {
+  margin: 0;
+  padding-left: 60px;
+  font-size: var(--size-meta);
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.task-row__meta {
+  font-size: var(--size-label);
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+.task-row__chip {
+  padding: var(--space-2) var(--space-8);
+  border-radius: var(--radius-pill);
+  font-size: var(--size-label);
+  white-space: nowrap;
+}
+
+.task-row__chip--accent {
+  background: var(--accent-soft);
+  color: var(--accent-soft-text);
+}
+
+.task-row__chip--amber {
+  background: var(--amber-chip);
+  color: var(--amber-text);
+}
+
+/* Done: a green circle, the title struck through in the faint text colour. */
+.task-row--done .task-row__mark {
+  background: var(--green-chip);
+  border: 1px solid var(--green-panel-border);
+  color: var(--green-text);
+}
+
+.task-row--done .task-row__title {
+  color: var(--text-faint);
+  text-decoration: line-through;
+}
+
+/* Now: a blue card with a spinner in the circle and a bold title. */
+.task-row--now {
+  background: var(--accent-active-card-alt);
+  border-color: var(--accent);
+}
+
+.task-row--now .task-row__mark {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.task-row--now .task-row__title {
+  font-weight: var(--weight-semibold);
+  color: var(--accent-selected-text);
+}
+
+/* Paused and Issue left: an amber card. */
+.task-row--paused,
+.task-row--issue {
+  background: var(--amber-panel);
+  border-color: var(--amber-panel-border);
+}
+
+.task-row--paused .task-row__mark,
+.task-row--issue .task-row__mark {
+  border-color: var(--amber-panel-border);
+  background: var(--amber-chip);
+  color: var(--amber-text);
+}
+
+/* Proposed: a dashed blue circle, the text in the body colour. */
+.task-row--proposed .task-row__mark {
+  border-style: dashed;
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* To do: an empty grey ring. */
+.task-row--todo .task-row__title {
+  color: var(--text-secondary);
+}
+
+.task-row__spinner {
+  color: var(--accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .task-row__spinner {
+    animation: task-row-spin 1s linear infinite;
+  }
+}
+
+@keyframes task-row-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

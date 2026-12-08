@@ -28,6 +28,8 @@
     "node_modules",
     "tests/unit/chat-blocks-render.test.ts",
     "tests/unit/stage-stepper-render.test.ts",
-    "tests/unit/markdown-view-render.test.ts"
+    "tests/unit/markdown-view-render.test.ts",
+    "tests/unit/tasks-rows-render.test.ts",
+    "tests/unit/builds-page-render.test.ts"
   ]
 }

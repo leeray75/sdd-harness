@@ -23,6 +23,7 @@ import {
   stageDocOf,
   taskRowsOf,
 } from '../../src/shared/documents-pane';
+import { buildTasksOf } from '../../src/shared/build-tasks';
 import { PATH_IDS, type PathId, NODE_IDS, EVENT_IDS } from '../../src/shared/workflow';
 
 const ALL: DocFiles = { plan: true, specs: true, tasks: true, subtask: true, summary: true };
@@ -540,5 +541,59 @@ describe('docsBodyCap: the automatic and the user caps', () => {
     docsBodyCap({ free: 150, chosen, userOpened: false });
     docsBodyCap({ free: 150, chosen, userOpened: true });
     expect(chosen).toBe(300);
+  });
+});
+
+describe('the Tasks tab counts reviewer-confirmed tasks (p7-tasks-panel, AC3, AC5)', () => {
+  const TICKED =
+    '- [x] **T1: First.** Done.\n- [x] **T2: Second.** Done.\n- [ ] **T3: Third.** Do it.\n';
+  const LEDGER = [
+    '# Build ledger: demo',
+    '',
+    'state: running',
+    'revision: 1',
+    'resume on approve: no',
+    'current round: 1 of 3, in revision 1',
+    'phase: implementing',
+    'paused by: none',
+    '',
+    '## Implementation, revision 1 (Mode 1)',
+    '',
+    '- Tasks completed: T1, T2',
+    '- Tasks not completed: none',
+    '- Deviations or concerns: none',
+    '',
+    '## Revision 1, round 1 (PASS)',
+    '',
+    'No findings.',
+    '',
+  ].join('\n');
+
+  /** The Tasks tab's text for a tasks.md and a ledger, counted the way the pane counts them. */
+  function tasksTabText(ledgerText: string | null): string {
+    const built = buildTasksOf({
+      tasksText: TICKED,
+      ledgerText,
+      outcome: null,
+      openIssues: [],
+      proposed: [],
+    });
+    const tabs = docTabsOf({
+      node: 'implementing',
+      files: ALL,
+      planApproved: true,
+      tasks: { checked: built.done, open: built.total - built.done },
+      ledgerRunning: true,
+      story: 'file',
+    });
+    return tabs.find((tab) => tab.id === 'tasks')?.text ?? '';
+  }
+
+  it('counts ticked tasks as open while no ledger confirms them', () => {
+    expect(tasksTabText(null)).toBe('0 of 3 done');
+  });
+
+  it('counts a ticked task as done once a round of its revision follows its completion', () => {
+    expect(tasksTabText(LEDGER)).toBe('2 of 3 done');
   });
 });
