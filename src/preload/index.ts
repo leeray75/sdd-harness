@@ -5,6 +5,7 @@ import {
   IPC_CHANNELS,
   toHarnessPlatform,
   type ApprovePlanResult,
+  type BuildActivityChanged,
   type BuildChanged,
   type BuildResult,
   type BuildStateResult,
@@ -13,6 +14,7 @@ import {
   type HarnessBridge,
   type StorySourceResult,
 } from '../shared/bridge';
+import type { ActivityRecord } from '../shared/build-activity';
 import type {
   AddProjectRequest,
   AddProjectResult,
@@ -154,6 +156,21 @@ const harness: HarnessBridge = {
       ipcRenderer.on(EVENT_CHANNELS.buildChanged, listener);
       return () => {
         ipcRenderer.removeListener(EVENT_CHANNELS.buildChanged, listener);
+      };
+    },
+    // The activity log of a feature (p7-activity-log, D62): the records, oldest first.
+    activity: (request: { project: string; feature: string }) =>
+      ipcRenderer.invoke(IPC_CHANNELS.buildActivity, {
+        project: request.project,
+        feature: request.feature,
+      }) as Promise<ActivityRecord[]>,
+    onActivityChanged: (cb: (event: BuildActivityChanged) => void) => {
+      const listener = (_event: IpcRendererEvent, payload: BuildActivityChanged) => {
+        cb(payload);
+      };
+      ipcRenderer.on(EVENT_CHANNELS.buildActivityChanged, listener);
+      return () => {
+        ipcRenderer.removeListener(EVENT_CHANNELS.buildActivityChanged, listener);
       };
     },
   },

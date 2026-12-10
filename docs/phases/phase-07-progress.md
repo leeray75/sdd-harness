@@ -12,6 +12,7 @@ Status: in progress · Started: 2026-12-07
 ## Decisions added
 
 - (none: rows 1 and 2 needed no new decision; each one spec revision is recorded in its spec. Row 2 added a Problem column and a `Failing criteria:` line to the ledger the app writes, settled in its plan.)
+- **D62 (row 3, `p7-activity-log`):** the build's activity log is kept in app data, one JSON-lines file per project and feature, for the latest build only (cleared at Start build, deleted at close), in batches, and shown on the Builds page's Activity panel.
 
 ## Decide during planning
 
@@ -51,6 +52,13 @@ Raised by p7-rounds-agents-issues (built on its feature branch, its spec in `doc
   - **Merged:** `f28b89e` (PR #57) holds the work `d1b6b1c` and the close `e8e73e6`. CI run `47990620210` on `d1b6b1c` passed all four jobs. The push run on `main`, `47991724758`, was in progress when this was written.
   - **The build:** one spec revision (Ask for changes and Start next feature return to the chat; the files comparison leaves out `docs/specs/.sdd-state.json`, found by the first local e2e run) and one review round in revision 1, which passed with no findings. Full unit suite: 3299 passed.
 - **Local e2e rule (changed 2026-12-07).** A build may run `pnpm e2e` locally only after the user is asked (`NEEDS-E2E`, then a Yes / No question), or while the user has pre-approved local runs. CI always runs the full e2e.
+
+Raised by p7-activity-log (built on its feature branch, its spec in `docs/specs/p7-activity-log/`):
+
+- **The passed flag of a command (resolved in p7-activity-log revision 1).** `run_command` returns `ok` for any run that started, whatever the exit code (`src/main/tools/run-command.ts`), so `ok` alone would record a failing test as passed. The spec now reads the passed flag from the status line `run_command` writes first: true only when the result is `ok` and its first output line is `exit code 0`. A non-zero exit, a time-out, a signal or a call that could not start reads failed. Only the boolean is kept.
+- **"created" is never written.** `write_file`'s result does not say a file was created, so every write reads "wrote" until the result says so. The derivation already has the "created" text.
+- **The e2e and the capture (done in revision 1).** `tests/e2e/build-view.spec.ts`, test (i), was run locally by the orchestrator under the user's pre-approval (9 passed in the file), and its 1440 by 900 capture was compared with Build.png; the kept differences are in design-notes §7. CI runs it on all three OSes.
+- **The close's delete has no unit test.** The log's delete after a successful mark-done (`onClosed` in `src/main/human/ship-handlers.ts`) is wired in `src/main/index.ts`. No unit test covers it, and no e2e checks that the log is gone after a close.
 
 ## Phase summary
 

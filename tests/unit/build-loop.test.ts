@@ -23,6 +23,7 @@ import {
   type ScriptedTurn,
 } from '../support/scripted-provider';
 import type { Provider, ProviderRequest, StreamEvent } from '../../src/agent/provider/types';
+import type { AppEvent } from '../../src/shared/build-activity';
 
 const FEATURE = 'p9-demo';
 const SPEC_V1 =
@@ -196,6 +197,7 @@ async function makeController(
     wrap?: (p: Provider) => Provider;
     onChange?: () => void;
     beforeJob?: (job: string) => void;
+    onActivity?: (event: AppEvent) => void;
   } = {},
 ): Promise<{
   controller: BuildController;
@@ -229,6 +231,7 @@ async function makeController(
     models: { writer: 'writer-model', reviewer: 'reviewer-model' },
     now: () => new Date('2026-11-23T10:00:00.000Z'),
     onChange: options.onChange,
+    onActivity: options.onActivity,
   });
   if (!created.ok) throw new Error(created.reason);
   return { controller: created.controller, requests: scripted.requests, provider };
@@ -1001,6 +1004,201 @@ describe('illegal calls and concurrency (AC6)', () => {
       ok: false,
       reason: 'the spec can be edited only before the build starts',
     });
+  });
+});
+
+describe('the build activity of the controller (p7-activity-log, G1)', () => {
+  /** The app events in order, and the sink that collects them. */
+  function collect(): { events: AppEvent[]; onActivity: (event: AppEvent) => void } {
+    const events: AppEvent[] = [];
+    return { events, onActivity: (event) => events.push(event) };
+  }
+
+  it('a clean build: started, the implementation, the review round, its verdict, then done clean', async () => {
+    await lockFeature(SPEC_V1);
+    const { events, onActivity } = collect();
+    const { controller } = await makeController(
+      { writer: [{ text: IMPL_OK }], reviewer: [{ text: REVIEW_PASS(1) }] },
+      { onActivity },
+    );
+    expect(await controller.start()).toEqual({ kind: 'done', outcome: 'Clean' });
+    expect(events).toEqual([
+      { kind: 'build-started' },
+      { kind: 'implementation-started', mode: 1 },
+      { kind: 'review-round-started', round: 1 },
+      { kind: 'round-verdict', round: 1, passed: true, issues: 0 },
+      { kind: 'build-done', clean: true },
+    ]);
+  });
+
+  it('a build with a fix round: the issues of round 1, the fixes, round 2, then done clean', async () => {
+    await lockFeature(SPEC_V1);
+    const { events, onActivity } = collect();
+    const { controller } = await makeController(CLEAN_AFTER_FIX, { onActivity });
+    expect(await controller.start()).toEqual({ kind: 'done', outcome: 'Clean' });
+    expect(events).toEqual([
+      { kind: 'build-started' },
+      { kind: 'implementation-started', mode: 1 },
+      { kind: 'review-round-started', round: 1 },
+      { kind: 'round-verdict', round: 1, passed: false, issues: 1 },
+      { kind: 'implementation-started', mode: 2 },
+      { kind: 'review-round-started', round: 2 },
+      { kind: 'round-verdict', round: 2, passed: true, issues: 0 },
+      { kind: 'build-done', clean: true },
+    ]);
+  });
+
+  it('a round limit: the limit is reached with issues left, then done with open issues', async () => {
+    await lockFeature(SPEC_V1);
+    const { events, onActivity } = collect();
+    const { controller } = await makeController(
+      { writer: [{ text: IMPL_OK }], reviewer: [{ text: REVIEW_ISSUES(1) }] },
+      { roundLimit: 1, onActivity },
+    );
+    expect(await controller.start()).toEqual({ kind: 'done', outcome: 'Open issues remain' });
+    expect(events.slice(-3)).toEqual([
+      { kind: 'round-verdict', round: 1, passed: false, issues: 1 },
+      { kind: 'round-limit-reached', round: 1 },
+      { kind: 'build-done', clean: false },
+    ]);
+  });
+
+  it('a user pause, then continue: paused by you, resumed, and the review runs', async () => {
+    await lockFeature(SPEC_V1);
+    const { events, onActivity } = collect();
+    const holder: { controller?: BuildController } = {};
+    let asked = false;
+    const { controller } = await makeController(
+      { writer: [{ text: IMPL_OK }], reviewer: [{ text: REVIEW_PASS(1) }] },
+      {
+        onActivity,
+        beforeJob: (name) => {
+          if (name !== 'writer' || asked) return;
+          asked = true;
+          holder.controller?.pause();
+        },
+      },
+    );
+    holder.controller = controller;
+    expect(await controller.start()).toMatchObject({ kind: 'paused', problem: null });
+    expect(events.at(-1)).toEqual({ kind: 'paused', by: 'you' });
+    expect(await controller.resume('continue')).toEqual({ kind: 'done', outcome: 'Clean' });
+    expect(events.slice(2)).toEqual([
+      { kind: 'paused', by: 'you' },
+      { kind: 'resumed' },
+      { kind: 'review-round-started', round: 1 },
+      { kind: 'round-verdict', round: 1, passed: true, issues: 0 },
+      { kind: 'build-done', clean: true },
+    ]);
+  });
+
+  it('a user pause, then stop: build stopped, and no done line', async () => {
+    await lockFeature(SPEC_V1);
+    const { events, onActivity } = collect();
+    const holder: { controller?: BuildController } = {};
+    let asked = false;
+    const { controller } = await makeController(
+      { writer: [{ text: IMPL_OK }], reviewer: [] },
+      {
+        onActivity,
+        beforeJob: (name) => {
+          if (name !== 'writer' || asked) return;
+          asked = true;
+          holder.controller?.pause();
+        },
+      },
+    );
+    holder.controller = controller;
+    await controller.start();
+    expect(await controller.resume('stop')).toEqual({
+      kind: 'done',
+      outcome: 'Stopped by the user',
+    });
+    expect(events.slice(-2)).toEqual([{ kind: 'paused', by: 'you' }, { kind: 'build-stopped' }]);
+  });
+
+  it('a spec-problem pause, then continue: paused for a spec problem, resumed, and the step again', async () => {
+    await lockFeature(SPEC_V1);
+    const { events, onActivity } = collect();
+    const { controller } = await makeController(
+      { writer: [{ text: IMPL_NEEDS }, { text: IMPL_OK }], reviewer: [{ text: REVIEW_PASS(1) }] },
+      { onActivity },
+    );
+    expect(await controller.start()).toMatchObject({ kind: 'paused' });
+    expect(events.at(-1)).toEqual({ kind: 'paused', by: 'spec-problem' });
+    expect(await controller.resume('continue')).toEqual({ kind: 'done', outcome: 'Clean' });
+    expect(events).toEqual([
+      { kind: 'build-started' },
+      { kind: 'implementation-started', mode: 1 },
+      { kind: 'paused', by: 'spec-problem' },
+      { kind: 'resumed' },
+      { kind: 'implementation-started', mode: 1 },
+      { kind: 'review-round-started', round: 1 },
+      { kind: 'round-verdict', round: 1, passed: true, issues: 0 },
+      { kind: 'build-done', clean: true },
+    ]);
+  });
+
+  it('a spec revision: the revision number of the new revision starts', async () => {
+    await lockFeature(SPEC_V1);
+    const { events, onActivity } = collect();
+    const { controller } = await makeController(
+      { writer: [{ text: IMPL_NEEDS }], reviewer: [] },
+      { onActivity },
+    );
+    await controller.start();
+    expect(await controller.resume('revise')).toEqual({ kind: 'awaiting-approval' });
+    expect(events.slice(-2)).toEqual([
+      { kind: 'paused', by: 'spec-problem' },
+      { kind: 'revision-started', revision: 2 },
+    ]);
+  });
+
+  it('a failed step: build failed, and no done line', async () => {
+    await lockFeature(SPEC_V1);
+    const { events, onActivity } = collect();
+    const { controller } = await makeController(
+      { writer: [{ text: BAD }, { text: BAD }], reviewer: [] },
+      { onActivity },
+    );
+    expect((await controller.start()).kind).toBe('failed');
+    expect(events.at(-1)).toEqual({ kind: 'build-failed' });
+    expect(events.some((event) => event.kind === 'build-done')).toBe(false);
+  });
+
+  it('a change round: its number, the fixes, then the change review ends done clean', async () => {
+    await lockFeature(SPEC_V1);
+    const { events, onActivity } = collect();
+    const { controller } = await makeController(
+      {
+        writer: [{ text: IMPL_OK }, { text: CHANGE_ANALYSIS }],
+        reviewer: [{ text: REVIEW_PASS(1) }, { text: REVIEW_PASS('U1') }],
+      },
+      { onActivity },
+    );
+    await controller.start();
+    expect(await controller.requestChanges(['rename the helper'])).toEqual({
+      kind: 'done',
+      outcome: 'Clean',
+    });
+    expect(events.slice(5)).toEqual([
+      { kind: 'change-round-started', u: 1 },
+      { kind: 'implementation-started', mode: 2 },
+      { kind: 'build-done', clean: true },
+    ]);
+  });
+
+  it('a sink that throws changes no outcome', async () => {
+    await lockFeature(SPEC_V1);
+    const { controller } = await makeController(
+      { writer: [{ text: IMPL_OK }], reviewer: [{ text: REVIEW_PASS(1) }] },
+      {
+        onActivity: () => {
+          throw new Error('sink down');
+        },
+      },
+    );
+    expect(await controller.start()).toEqual({ kind: 'done', outcome: 'Clean' });
   });
 });
 

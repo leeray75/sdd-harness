@@ -39,6 +39,7 @@ import { createSpecHandlers } from './human/spec-handlers';
 import { SHIP_REASONS } from './workflow/ship';
 import { log } from './log';
 import { createSessionStore, type SessionStore } from './sessions/store';
+import { createActivityStore } from './activity/store';
 import { specLockedTrigger } from './sessions/spec-locked';
 import { createChatRuns, type ChatRuns } from './chat/runs';
 import { listSpecFiles } from './chat/spec-files';
@@ -545,6 +546,10 @@ function registerIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.buildState, (event: IpcMainInvokeEvent, raw: unknown) =>
     buildCallsOrThrow().state(buildSender(event), raw),
   );
+  // The build's activity log (p7-activity-log, G5): the records of a feature, oldest first.
+  ipcMain.handle(IPC_CHANNELS.buildActivity, (event: IpcMainInvokeEvent, raw: unknown) =>
+    buildCallsOrThrow().activity(buildSender(event), raw),
+  );
 
   // The documents pane (p6-documents-pane, D57). Each handler checks the sender and the exact request shape itself.
   ipcMain.handle(IPC_CHANNELS.featureDocs, (event: IpcMainInvokeEvent, raw: unknown) => {
@@ -809,6 +814,21 @@ async function setUpProjects(): Promise<void> {
   });
   await sessionStore.load();
 
+  // The build activity log (p7-activity-log, D62) lives in app data beside the sessions. Each write, clear and removal tells
+  // the window, and the Builds page reads again.
+  const activityStore = createActivityStore({
+    rootDir: app.getPath('userData'),
+    logger: log,
+    onChanged: (projectId, feature) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(EVENT_CHANNELS.buildActivityChanged, {
+          project: projectId,
+          feature,
+        });
+      }
+    },
+  });
+
   const devProject: Project | undefined =
     devProjectRoot === undefined
       ? undefined
@@ -925,6 +945,8 @@ async function setUpProjects(): Promise<void> {
         onLockChanged: refresh,
         controllerNode,
         commitFormat: project.rules.commitFormat,
+        // A closed feature's build activity log is deleted (p7-activity-log, D62).
+        onClosed: (feature) => activityStore.remove(project.id, feature),
       }),
     controllerNode: (projectId, feature) =>
       buildCalls?.controllerOf(projectId, feature)?.node() ?? null,
@@ -1148,6 +1170,7 @@ async function setUpProjects(): Promise<void> {
     },
     ticketSourceOf: (projectId) => trackerService.ticketSource(projectId),
     sessions: runStore,
+    activity: activityStore,
     log,
     changed: (projectId, feature) => {
       overview.invalidate(projectId);

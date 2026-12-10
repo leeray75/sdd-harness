@@ -542,4 +542,51 @@ test.describe('the Builds page with the fake model server', () => {
       await app.close();
     }
   });
+
+  test('(i) the Activity log shows a new line within 2 s, and the Rules filter shows the refused write (AC4, AC5)', async () => {
+    // The writer first tries to edit the locked SPECS.md (refused), then ticks T1, then reports; the reviewer passes.
+    server.enqueue(
+      { file: 'build-refused.sse' },
+      { file: 'build-tick.sse' },
+      { file: 'build-report.sse', chunkDelayMs: 2500 },
+      { file: 'build-pass.sse' },
+    );
+    const app = await launchApp(fixture.userData, fakeModelEnv(server.url));
+    try {
+      const page = await openWorkspace(app);
+      await approveSpec(page);
+      await startBuild(page);
+      await seeEverySteps(page);
+      const activity = buildsOf(page).locator('.activity-log');
+      await expect(activity.getByRole('heading', { name: 'Activity', exact: true })).toBeVisible(
+        LONG,
+      );
+      // The refused write is a rule line in the All view: the actor word "rule" and the blocked text.
+      await expect(activity.locator('.activity-log__line--rule')).toContainText(
+        'blocked: writer tried to edit',
+        LONG,
+      );
+      // The tick is a file line: it shows within 2 s of the tool call (the page reads again on the push).
+      await expect
+        .poll(() => featureFile(fixture, 'tasks.md').includes('- [x] **T1'), LONG)
+        .toBe(true);
+      await expect(activity.getByText('edited docs/specs/build-demo/tasks.md')).toBeVisible(
+        TWO_SECONDS,
+      );
+      // The Rules filter keeps the refused write and drops the file line.
+      const filter = activity.getByRole('group', { name: 'Filter', exact: true });
+      await filter.getByRole('button', { name: 'Rules', exact: true }).click();
+      await expect(filter.getByRole('button', { name: 'Rules', exact: true })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      await expect(activity.locator('.activity-log__line--rule').first()).toContainText(
+        'blocked: writer tried to edit docs/specs/build-demo/SPECS.md',
+      );
+      await expect(activity.getByText('edited docs/specs/build-demo/tasks.md')).toHaveCount(0);
+      await shot(app, page, 'builds-page-activity');
+    } finally {
+      await app.close();
+    }
+  });
 });

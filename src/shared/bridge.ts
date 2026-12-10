@@ -43,6 +43,7 @@ import type { StorySource } from './documents-pane';
 import type { LedgerFile } from './spec-docs';
 import type { CarrySummaryResult, OpenPullRequestResult } from './next-feature';
 import type { PathId } from './workflow';
+import type { ActivityRecord } from './build-activity';
 
 /** The five documents the pane reads, by file name (D57). */
 export type FeatureDocName = 'PLAN.md' | 'SPECS.md' | 'tasks.md' | 'SUBTASK.md' | 'SUMMARY.md';
@@ -200,6 +201,7 @@ export const IPC_CHANNELS = {
   buildResume: 'harness:build-resume',
   buildState: 'harness:build-state',
   buildChanges: 'harness:build-changes',
+  buildActivity: 'harness:build-activity',
   featureDocs: 'harness:feature-docs',
   featureDocsWatch: 'harness:feature-docs-watch',
   storySource: 'harness:story-source',
@@ -219,6 +221,7 @@ export const EVENT_CHANNELS = {
   chatRun: 'harness:chat-run',
   featureDocsChanged: 'harness:feature-docs-changed',
   buildChanged: 'harness:build-changed',
+  buildActivityChanged: 'harness:build-activity-changed',
 } as const;
 
 /** The result of a build call (D59): done, or the fixed reason it was refused. */
@@ -242,6 +245,9 @@ export interface BuildChanged {
   project: string;
   feature: string;
 }
+
+/** The push that tells the window a feature's activity log was written, cleared or removed (p7-activity-log, D62). */
+export type BuildActivityChanged = BuildChanged;
 
 /** The operating system the renderer runs on. Anything else is reported as 'win32'. */
 export type HarnessPlatform = 'win32' | 'darwin' | 'linux';
@@ -347,6 +353,13 @@ export interface HarnessBridge {
     state(request: { project: string; feature: string }): Promise<BuildStateResult>;
     /** Calls `cb` with the project and feature when a build changed. Returns a function that removes this listener. */
     onChanged(cb: (event: BuildChanged) => void): () => void;
+    /**
+     * The feature's activity log, oldest first, or an empty list (p7-activity-log, G5). Main checks the sender and the
+     * request, and an unknown project or feature reads as empty.
+     */
+    activity(request: { project: string; feature: string }): Promise<ActivityRecord[]>;
+    /** Calls `cb` with the project and feature when the feature's activity log changed. Returns a remover. */
+    onActivityChanged(cb: (event: BuildActivityChanged) => void): () => void;
   };
   /**
    * The chat sessions (p5-chat-sessions, D51). Main checks the sender and the request of each call; a send is not a

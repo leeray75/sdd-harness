@@ -25,6 +25,11 @@ export interface ShipHandlersDeps {
   controllerNode: (feature: string) => NodeId | null;
   /** The project's commit format for approve-result (D40). Undefined takes the default format. */
   commitFormat?: string;
+  /**
+   * Called after a successful mark-done, when the feature is closed (p7-activity-log, D62): the build's activity log is
+   * deleted then. A throw is caught; the close stands.
+   */
+  onClosed?: (feature: string) => unknown;
 }
 
 export interface ShipHandlers {
@@ -72,8 +77,21 @@ export function createShipHandlers(deps: ShipHandlersDeps): ShipHandlers {
     return outcome.ok ? { ok: true } : { ok: false, code: 'refused', reason: outcome.reason };
   }
 
+  /** Mark done, then the feature's activity log is deleted when the close stood (D62). */
+  async function close(request: HumanActionRequest): Promise<HumanActionResult> {
+    const result = await run(request, markDone);
+    if (result.ok) {
+      try {
+        await deps.onClosed?.(request.feature);
+      } catch {
+        // The close stands; the log is best effort.
+      }
+    }
+    return result;
+  }
+
   return {
     'approve-result': (request) => run(request, approveResult),
-    'mark-done': (request) => run(request, markDone),
+    'mark-done': (request) => close(request),
   };
 }

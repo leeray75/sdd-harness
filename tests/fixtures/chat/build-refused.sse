@@ -1,0 +1,9 @@
+data: {"id":"build-refused","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"id":"call_refused_1","type":"function","index":0,"function":{"name":"edit_file","arguments":""}}]},"finish_reason":null}]}
+
+data: {"id":"build-refused","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"path\": \"docs/specs/build-demo/SPECS.md\", \"old_text\": \"- The build runs.\", \"new_text\": \"- The build runs (edited).\"}"}}]},"finish_reason":null}]}
+
+data: {"id":"build-refused","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
+
+data: {"id":"build-refused","object":"chat.completion.chunk","created":1,"model":"fake","choices":[],"usage":{"prompt_tokens":90,"total_tokens":130,"completion_tokens":40}}
+
+data: [DONE]

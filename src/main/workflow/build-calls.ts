@@ -17,6 +17,9 @@ import type { RuleLogger } from '../policy/rule-event';
 import type { TicketSource } from '../tools/read-ticket';
 import type { JobRunner } from './job-runner';
 import type { SessionStore } from '../sessions/store';
+import type { ActivityStore } from '../activity/store';
+import { createActivityRecorder, type ActivityRecorder } from '../activity/recorder';
+import type { ActivityRecord } from '../../shared/build-activity';
 import {
   BUILD_REASONS,
   parseBuildChangesRequest,
@@ -61,6 +64,11 @@ export interface BuildCallsDeps {
   ticketSourceOf: (projectId: string) => TicketSource;
   /** The session store, for the linked session's lines and receipts. Each write notifies the window. */
   sessions: Pick<SessionStore, 'findByFeature' | 'event' | 'receipt'>;
+  /**
+   * The build's activity log (p7-activity-log, D62): records go in as the build runs, Start build clears it, and the
+   * activity call reads it.
+   */
+  activity: Pick<ActivityStore, 'record' | 'read' | 'clear'>;
   /** The main log: the rule events of the build's jobs, and the outcome lines. */
   log: RuleLogger;
   /** Called after each change of a build: the overview and the window are told (the caller's concern). */
@@ -85,6 +93,11 @@ export interface BuildCalls {
   changes(sender: HumanActionSender, raw: unknown): Promise<BuildResult>;
   /** The build state of a feature for the window (D59). */
   state(sender: HumanActionSender, raw: unknown): BuildStateResult;
+  /**
+   * The activity log of a feature, oldest first (p7-activity-log, G5). A refusal of the sender, a bad request or an
+   * unknown project reads as an empty list.
+   */
+  activity(sender: HumanActionSender, raw: unknown): Promise<ActivityRecord[]>;
   /** The feature's controller, live or not; undefined when no build was started in this run. */
   controllerOf(projectId: string, feature: string): BuildController | undefined;
   /**
@@ -125,6 +138,14 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
     return controller?.isLive() ? controller : undefined;
   }
 
+  /** The activity recorder of one feature's build: its records go to the activity log, timed by the build's clock (D62). */
+  function recorderFor(projectId: string, feature: string): ActivityRecorder {
+    return createActivityRecorder({
+      now: deps.now,
+      sink: (record) => deps.activity.record(projectId, feature, record),
+    });
+  }
+
   /** The runner of one build: the app's runner, with the live spec read before each job (D36). */
   async function runnerFor(
     env: Environment,
@@ -132,6 +153,7 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
     projectId: string,
     feature: string,
     model: BuildModel,
+    recorder: ActivityRecorder,
   ): Promise<JobRunner> {
     const live: { spec: SpecState } = { spec: 'none' };
     const base = await createRunner({
@@ -142,6 +164,7 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
       live: () => ({ feature, spec: live.spec }),
       log: deps.log,
       ticketSource: deps.ticketSourceOf(projectId),
+      activity: recorder,
     });
     return async (request) => {
       try {
@@ -254,7 +277,8 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
       if (liveController(project, feature) !== undefined) return refused(BUILD_REASONS.running);
       try {
         const interrupted = await deps.interruptedOf(place.env, place.root, feature);
-        const runner = await runnerFor(place.env, place.root, project, feature, model);
+        const recorder = recorderFor(project, feature);
+        const runner = await runnerFor(place.env, place.root, project, feature, model, recorder);
         const created = await createBuildController({
           env: place.env,
           root: place.root,
@@ -267,8 +291,13 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
             deps.changed(project, feature);
             noteChange(project, feature);
           },
+          onActivity: (event) => recorder.app(event),
         });
         if (!created.ok) return refused(created.reason);
+        // Start build clears the latest build's activity log (D62). A failed clear is logged; the build still starts.
+        await deps.activity
+          .clear(project, feature)
+          .catch(() => deps.log.error('build: the activity log could not be cleared'));
         if (interrupted) await saveEvent(project, feature, 'build-interrupted');
         controllers.set(keyOf(project, feature), created.controller);
         finishedKeys.delete(keyOf(project, feature));
@@ -343,6 +372,20 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
         revisionsLeft: controller.revisionsLeft(),
         pauseRequested: controller.isPauseRequested(),
       };
+    },
+
+    async activity(sender, raw) {
+      if (!deps.isTrustedSender(sender)) return [];
+      const request = parseBuildStateRequest(raw);
+      if (!request.ok) return [];
+      const { project, feature } = request.value;
+      if (deps.stateOf(project) === null) return [];
+      try {
+        return (await deps.activity.read(project, feature)).records;
+      } catch {
+        deps.log.error('build: the activity log could not be read');
+        return [];
+      }
     },
 
     controllerOf(projectId, feature) {

@@ -6,6 +6,7 @@
 
 import type { Provider } from '../../agent/provider/types';
 import { commandPolicyFor, contextFor, type LiveSupplier } from '../agent/host';
+import type { ActivityRecorder } from '../activity/recorder';
 import type { Environment } from '../env/types';
 import type { RuleLogger } from '../policy/rule-event';
 import { logRuleEvent } from '../policy/rule-event';
@@ -29,15 +30,17 @@ export interface AppJobRunnerOptions {
   beforeGate?: BeforeGate;
   /** Where read_ticket reads from for this project (D54). Unset means the default source. */
   ticketSource?: TicketSource;
+  /** Records the build's activity (p7-activity-log, D62). Unset means none is recorded. */
+  activity?: ActivityRecorder;
 }
 
 /**
  * Builds the job runner for one project root. Each call's policy context is the root's command
  * context with the live feature and spec state, and every decision, revert and network event goes
- * to `log` through logRuleEvent.
+ * to `log` through logRuleEvent. The build's activity goes to `activity` when one is given.
  */
 export async function createAppJobRunner(options: AppJobRunnerOptions): Promise<JobRunner> {
-  const { policyContext } = await commandPolicyFor(options.env, options.root);
+  const { policyContext, detected } = await commandPolicyFor(options.env, options.root);
   return createInProcessJobRunner({
     env: options.env,
     root: options.root,
@@ -48,5 +51,7 @@ export async function createAppJobRunner(options: AppJobRunnerOptions): Promise<
     maxTurns: options.maxTurns,
     beforeGate: options.beforeGate,
     ticketSource: options.ticketSource,
+    activity: options.activity,
+    detected,
   });
 }

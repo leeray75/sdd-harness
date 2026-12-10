@@ -18,6 +18,8 @@ import { NextBarView } from '../workspace/NextBar';
 import { nextBarOf, type NextBarInput } from '../../shared/next-bar';
 import { BuildMainColumn } from './BuildMain';
 import { buildsBarHandlers } from './builds-bar';
+import { ActivityLog } from './ActivityLog';
+import type { ActivityRecord } from '../../shared/build-activity';
 import './BuildsPage.css';
 
 // The Builds page (p7-tasks-panel, F5, G1 to G6, Design Build.dc.html). It shows the build of the feature the Workspace
@@ -80,6 +82,8 @@ export interface BuildsViewProps {
   main?: BuildMain | null;
   /** The page's own Next bar, drawn below the main column (p7-rounds-agents-issues, G6); null or absent when none. */
   nextBar?: ReactNode;
+  /** The Activity log of the side panel, under the facts (p7-activity-log, G7); null or absent when none. */
+  activity?: ReactNode;
   /** build-ledger.md's text, for the Build ledger reader; null when absent. */
   ledgerText: string | null;
   /** The project could not be read: the page shows the last documents read, with the fixed text. */
@@ -147,6 +151,7 @@ export function BuildsView({
   tasks,
   main = null,
   nextBar = null,
+  activity = null,
   ledgerText,
   unreachable,
   loaded,
@@ -227,6 +232,7 @@ export function BuildsView({
             <dt>{BUILDS_TEXTS.spec}</dt>
             <dd>{facts.spec}</dd>
           </dl>
+          {activity}
         </aside>
       )}
       {ledgerOpen && ledgerText !== null ? (
@@ -330,6 +336,33 @@ export function BuildsPage({ target, onBackToChat, noModel }: BuildsPageProps): 
     };
   }, [projectId]);
 
+  // The Activity log (p7-activity-log, G5): read on the target, and read again on the log's push. A refused read shows
+  // the empty log, with the rest of the page unchanged.
+  const [activity, setActivity] = useState<{ key: string; records: ActivityRecord[] } | null>(null);
+  useEffect(() => {
+    if (projectId === null || feature === null || key === null) return;
+    let live = true;
+    const load = () => {
+      window.harness.build.activity({ project: projectId, feature }).then(
+        (records) => {
+          if (live) setActivity({ key, records });
+        },
+        () => {
+          if (live) setActivity({ key, records: [] });
+        },
+      );
+    };
+    load();
+    const off = window.harness.build.onActivityChanged((event) => {
+      if (event.project === projectId && event.feature === feature) load();
+    });
+    return () => {
+      live = false;
+      off();
+    };
+  }, [projectId, feature, key]);
+  const activityRecords = activity !== null && activity.key === key ? activity.records : [];
+
   const current = read !== null && read.key === key ? read : null;
   const docs = current?.docs ?? null;
   const ledgerText = docs === null ? null : docs.build.ledgerText;
@@ -411,6 +444,7 @@ export function BuildsPage({ target, onBackToChat, noModel }: BuildsPageProps): 
       tasks={tasks}
       main={main}
       nextBar={nextBar}
+      activity={<ActivityLog records={activityRecords} />}
       ledgerText={ledgerText}
       unreachable={current?.unreachable ?? false}
       loaded={current !== null}
