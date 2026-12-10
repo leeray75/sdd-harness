@@ -17,7 +17,7 @@ import {
   isToolName,
 } from '../../shared/tools';
 import { log } from '../log';
-import { detectCommands, rootMarkerFiles } from '../commands/detect';
+import { detectCommands, rootMarkerFiles, type DetectedCommands } from '../commands/detect';
 import { toolEnvironment } from '../env';
 import type { Environment } from '../env/types';
 import { makeCommandCheck } from '../policy/command-allowlist';
@@ -110,21 +110,26 @@ export async function commandPolicyFor(
 ): Promise<{
   policyContext: PolicyContext;
   commandCheck: CommandCheck;
+  /** The detected forms of the root (D31); none when there is no root. The activity log reads the test forms. */
+  detected: DetectedCommands;
   contextNow: () => PolicyContext;
 }> {
   if (!root) {
     return {
       policyContext: DEFAULT_POLICY_CONTEXT,
       commandCheck: denyAllCommands,
+      detected: { test: [], build: [] },
       contextNow: () => contextFor(DEFAULT_POLICY_CONTEXT, live),
     };
   }
   const markers = await rootMarkerFiles(toolEnvironment(env), root);
-  const commandCheck = makeCommandCheck(detectCommands(markers));
+  const detected = detectCommands(markers);
+  const commandCheck = makeCommandCheck(detected);
   const policyContext: PolicyContext = { ...DEFAULT_POLICY_CONTEXT, commandCheck };
   return {
     policyContext,
     commandCheck,
+    detected,
     contextNow: () => contextFor(policyContext, live),
   };
 }

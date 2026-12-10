@@ -234,6 +234,16 @@ The main column of the Builds page, under the header and beside the Tasks panel.
 - **Files changed.** The summary "<n> files · +a −d · matches git" (or "differs from git", or "not checked against git" when git was not read). One row per changes.md path with its added and removed lines; a binary file reads "binary"; a path git does not show reads "not in git" and a path git shows that changes.md does not list reads "not in changes.md".
 - **Next bar.** Below the main column, the same bar and buttons as the Workspace's for the same feature (`nextBarOf` and `NextBarView`).
 
+### Activity log (p7-activity-log)
+
+The Activity panel of the Builds page's side panel, under the facts. It is drawn by `src/renderer/builds/ActivityLog.tsx` (styles in `ActivityLog.css`, tokens only) from the pure derivation `src/shared/build-activity.ts` (D62). Every status is a word; colour only repeats it.
+
+- **Heading and filters.** "Activity", then a group labelled "Filter" with four real buttons, All, Files, Tests and Rules, each with `aria-pressed`. All is pressed at first.
+- **Lines.** Newest at the bottom. Each line has its local time in the mono font (H:MM:SS), an actor word (writer, reviewer, rule or app), then its text. The texts are fixed templates: "read <path>", "listed <path>", "searched <path>", "created <path>" or "wrote <path>", "edited <path>", "ran <program> · passed" or "· failed" (and "ran <program>" while a command has no result), "read ticket <id>", "blocked: <job> tried to <verb> <target> (<reason>)", "reverted: <path> was <action> after a command", "network: <program> ran with proxy-only network", and plain sentences for the build's steps ("round 2 review started", "round 2 found 1 issue", "paused by you", "build done · clean").
+- **Tones.** Normal text uses the secondary text colour, passed commands the green text colour, failed commands and rule lines the red text colour, and app lines the accent text colour. A command reads passed only when its first output line is the status line `exit code 0` that run_command writes; a non-zero exit, a time-out or a signal reads failed, and the panel never shows the output itself. A rule line always carries the actor word "rule" and its "blocked:" or "reverted:" text, so colour never tells it alone.
+- **Scrolling.** The list keeps the view at the end while lines arrive. A scroll up stops that, and a return to the end starts it again.
+- **Empty states.** "No activity yet." when the feature has no records; "Nothing in this filter yet." when the filter in view matches none.
+
 ### Forms
 
 Labels above fields (12px, `text/muted`). Inputs 38–40px, `bg/app` fill, `border/control`. URLs, keys and model ids in mono. Secrets in password fields, stored in the OS keychain (Electron `safeStorage`), never in project files. Toggles are `input type="checkbox" role="switch"`; rules the app requires are shown on and disabled.
@@ -307,7 +317,7 @@ The main column, its agent cards, round cards, issues table, files list and the 
 - **A finding's criterion is read from its problem text.** The design shows the criterion as given; the ledger gives it as the AC ids the problem names, or the review's failing criteria, or a dash.
 - **Issue statuses "rejected" and "open" have their own words.** The design draws only "fixed in round 2" and "checking"; the other two follow the spec's status rules.
 - **Ask for changes and Start next feature go back to the Workspace from the Builds page.** Both need the Workspace's notes card and carried summary, so the page returns to the feature's chat, where the same button runs. "Not now" and "Not yet" also return to the chat, where the message box is; the page has none.
-- **No Activity log and no Elapsed or Cost.** The activity log is p7-activity-log; the cost is phase 8.
+- **No Elapsed or Cost.** The elapsed time and the cost are phase 8.
 
 Checked against the captures of the local e2e run (`test-results/build-view/builds-page-main.png`, test (g), and `builds-page-build.png`, test (h), both at 1440 by 900; the CI run captures the same). Beyond the list above, the captures show these differences, each with its reason:
 
@@ -318,6 +328,18 @@ Checked against the captures of the local e2e run (`test-results/build-view/buil
 - **An empty issues table keeps its header and says "No issues found in this revision yet."** The design draws no empty state; the row is a full-width cell.
 - **The Next bar shows the state the build is in.** Test (g) is an interrupted build (Start build only), and test (h) is a build waiting on the result (Approve & push, Ask for changes, Not yet). The design shows its own sample state (Back to chat and Pause).
 - **The reader's card and the Tasks rows follow the earlier list.** The reader shows "not used", and the Tasks panel has no Elapsed, Cost or Activity, as above.
+
+### Kept differences from the Build design (p7-activity-log)
+
+The Activity panel follows the aside of `design/screens/Build.dc.html` and the design capture `design/png/Build.png`. The comparison capture is `test-results/build-view/builds-page-activity.png` (the e2e `tests/e2e/build-view.spec.ts`, test (i), at 1440 by 900). The comparison is done: the orchestrator ran that spec locally under the user's pre-approval (9 passed) and compared the capture with `design/png/Build.png`. The layout matches: Activity under the facts in the side panel, the "Activity" heading, the four filter buttons with the pressed one highlighted, the log box, and the refused write as a red line with the actor word "rule" and its "blocked: writer tried to edit …" text. The list below is the differences the plan and the spec keep, and those the comparison found.
+
+- **No reviewer stream line.** The design's "checking AC5 …" line is the reviewer's streamed text, which the log does not record (a non-goal of the spec). The log shows the reviewer's tool calls and the round's verdict only.
+- **No test counts.** The design's "ran npm test · 41 passed" reads "ran <program> · passed" here: counts are not parsed from command output, only passed or failed (D62).
+- **"wrote" for every write.** The design's "created tests/auth/logout.test.ts" needs the write's result to say the file was created. The write tool's result does not say so, so each write reads "wrote <path>" until it does.
+- **Tokens, not the design's hex values.** The panel's colours are the tokens of §2 (the log box is `--bg-app`, the rule and failed text `--red-text`), so the shade differs slightly from the design's values, with the same roles.
+- **No elapsed or cost in the panel.** The design's side facts for time and cost are phase 8 (the Builds facts keep only Rounds and Spec, as p7-tasks-panel does).
+- **The rule line shows the full target and the full reason.** The design's refused line reads "blocked: writer tried to edit SPECS.md (spec is locked)"; the panel reads "blocked: writer tried to edit docs/specs/build-demo/SPECS.md (not allowed: the spec is approved; spec files are read-only)". The target is the sanitized rule target (a path, cut at 200 characters, D31), and the reason is the policy's fixed text; shortening either would write words the policy does not give. In the 380 to 440 px panel the line wraps over about four lines. Kept.
+- **One line in the capture.** The capture is taken at the fake build's first refused call, so the log shows that one rule line; the design shows a mixed sequence of file, test and rule lines. This is the state of the fake run, not a layout difference.
 
 ### Kept differences from the review and shipped designs (p6-review-and-ship, AC9)
 

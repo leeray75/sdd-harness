@@ -31,6 +31,18 @@ function matches(forms: readonly CommandForm[], program: string, args: readonly 
 }
 
 /**
+ * True when the program and arguments equal one of the detected test forms, compared the way the check compares them
+ * (D31). The activity log uses it for the Tests filter (p7-activity-log); a build form is not a test form.
+ */
+export function isTestForm(
+  detected: DetectedCommands,
+  program: string,
+  args: readonly string[],
+): boolean {
+  return matches(detected.test, normalizedProgram(program), args);
+}
+
+/**
  * Builds the check for one project. A call is allowed only when the job is the writer or the
  * reviewer, the cwd is absent or `.`, the program is a bare name, and the program and arguments
  * equal a detected form exactly. The writer may run test and build forms; the reviewer, test

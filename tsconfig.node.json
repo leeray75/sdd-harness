@@ -31,6 +31,7 @@
     "tests/unit/markdown-view-render.test.ts",
     "tests/unit/tasks-rows-render.test.ts",
     "tests/unit/builds-page-render.test.ts",
-    "tests/unit/build-main-render.test.ts"
+    "tests/unit/build-main-render.test.ts",
+    "tests/unit/activity-log-render.test.ts"
   ]
 }

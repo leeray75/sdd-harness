@@ -9,12 +9,16 @@ import { runAgentLoop, type CallTool, type LoopUsage } from '../../agent/loop';
 import { ProviderError, type Message, type Provider } from '../../agent/provider/types';
 import { TURN_CAPS } from '../../shared/build-docs';
 import { makeToolRunner } from '../agent/host';
+import { checkRunCommandArgs } from '../../shared/tools';
+import type { ActivityRecorder } from '../activity/recorder';
+import type { DetectedCommands } from '../commands/detect';
 import type { TicketSource } from '../tools/read-ticket';
-import type { ToolRunner } from '../agent/router';
+import type { ToolRunner, ToolRunResult } from '../agent/router';
 import type { Environment } from '../env/types';
+import { isTestForm } from '../policy/command-allowlist';
 import type { PolicyContext } from '../policy/context';
 import { checkToolCall } from '../policy/gate';
-import { makeRuleEvent, type RuleEvent } from '../policy/rule-event';
+import { makeRuleEvent, type DecisionEvent, type RuleEvent } from '../policy/rule-event';
 
 /** The jobs a request can name: the build loop's two and the planner (D52). */
 export type JobRunJob = 'writer' | 'reviewer' | 'planner';
@@ -111,6 +115,28 @@ export interface JobRunnerOptions {
    * check, and is logged as a rule event with its reason. contextNow is read after it returns.
    */
   beforeGate?: BeforeGate;
+  /**
+   * Receives the build's activity (p7-activity-log, D62): each tool call after its gate decision (a refusal at once, an
+   * allowed call after it ran), and each revert and proxy-only network event. Unset means none is recorded, as for the
+   * planner chat. A throw is caught.
+   */
+  activity?: ActivityRecorder;
+  /** The project's detected commands (D31), for the test flag of run_command in the activity log. Unset means no flag. */
+  detected?: DetectedCommands;
+}
+
+/** The first line run_command writes for a run that passed: its statusLine for exit code 0 (run-command.ts). */
+const PASSING_STATUS_LINE = 'exit code 0';
+
+/**
+ * The passed flag of one command call (p7-activity-log, revision 1, D62). True only when the tool result is ok and its
+ * first output line is run_command's own status line for exit code 0. A non-zero exit, a time-out, a signal, and a call
+ * that could not start are all false. Only this boolean is kept: the rest of the output is not read.
+ */
+export function commandPassed(result: ToolRunResult): boolean {
+  if (!result.ok) return false;
+  const firstLine = result.output.split('\n', 1)[0];
+  return firstLine === PASSING_STATUS_LINE;
 }
 
 /** The kind of a failed run: a ProviderError's kind, else `unknown`. */
@@ -127,6 +153,22 @@ export function createInProcessJobRunner(options: JobRunnerOptions): JobRunner {
     } catch {
       // The log is best effort; the call's own outcome does not depend on it.
     }
+    // The activity keeps reverts and proxy-only network events. A gate decision is recorded as its tool call (below).
+    if (event.kind !== 'rule') {
+      try {
+        options.activity?.rule(event);
+      } catch {
+        // The activity is best effort, as the log is.
+      }
+    }
+  };
+  /** The test flag of a run_command call (D31): true when it matches a detected test form; undefined without the forms. */
+  const testFlagOf = (name: string, args: Record<string, unknown>): boolean | undefined => {
+    if (name !== 'run_command' || options.detected === undefined) return undefined;
+    const checked = checkRunCommandArgs(args);
+    return checked.ok
+      ? isTestForm(options.detected, checked.args.program, checked.args.args)
+      : false;
   };
   const toolRunner =
     options.toolRunner ??
@@ -151,12 +193,40 @@ export function createInProcessJobRunner(options: JobRunnerOptions): JobRunner {
         // The step is best effort; the call's own outcome does not depend on it.
       }
     };
+    // The activity record of one call (D62): a refusal at once, an allowed call after it ran (its passed flag is the
+    // command's status line, see commandPassed). The planner's calls and ask_user are not recorded. A throw is caught.
+    const recordCall = (
+      name: string,
+      args: Record<string, unknown>,
+      target: DecisionEvent['target'],
+      allowed: boolean,
+      extra: { reason?: string; passed?: boolean },
+    ): void => {
+      if (options.activity === undefined || request.job === 'planner' || name === 'ask_user')
+        return;
+      const test = testFlagOf(name, args);
+      try {
+        options.activity.tool({
+          job: request.job,
+          tool: name,
+          target,
+          allowed,
+          ...(allowed ? {} : { reason: extra.reason }),
+          ...(test === undefined ? {} : { test }),
+          ...(name === 'run_command' && extra.passed !== undefined ? { passed: extra.passed } : {}),
+        });
+      } catch {
+        // The activity is best effort, as the log is.
+      }
+    };
     const callTool: CallTool = async (name, args) => {
       if (options.beforeGate !== undefined) {
         const claim = await options.beforeGate({ job: request.job, tool: name, args });
         if (!claim.ok) {
-          emit(makeRuleEvent({ job: request.job, tool: name, args }, false, claim.reason));
+          const event = makeRuleEvent({ job: request.job, tool: name, args }, false, claim.reason);
+          emit(event);
           report(name, args, false);
+          recordCall(name, args, event.target, false, { reason: claim.reason });
           return { ok: false, reason: claim.reason };
         }
       }
@@ -164,9 +234,12 @@ export function createInProcessJobRunner(options: JobRunnerOptions): JobRunner {
       emit(decision.event);
       report(name, args, decision.allow);
       if (!decision.allow) {
+        recordCall(name, args, decision.event.target, false, { reason: decision.reason });
         return { ok: false, reason: decision.reason };
       }
-      return toolRunner({ job: request.job, tool: name, args });
+      const result = await toolRunner({ job: request.job, tool: name, args });
+      recordCall(name, args, decision.event.target, true, { passed: commandPassed(result) });
+      return result;
     };
     try {
       const result = await runAgentLoop({

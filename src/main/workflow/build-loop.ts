@@ -38,6 +38,7 @@ import { MAX_REVISIONS } from '../../shared/build-run';
 import { isFeatureSlug, parseSpecs, type SpecFileName } from '../../shared/spec-docs';
 import { checkRoundLimit } from '../../shared/project-rules';
 import { transition, type EventId, type NodeId } from '../../shared/workflow';
+import type { AppEvent } from '../../shared/build-activity';
 
 /** The round limit when the build gives none (G2). */
 const DEFAULT_ROUND_LIMIT = 3;
@@ -83,6 +84,11 @@ export interface BuildControllerOptions {
   now: () => Date;
   /** Called after every ledger write, after the summary, and after every node change (D59). */
   onChange?: () => void;
+  /**
+   * Receives each app event of the build (p7-activity-log, G1), in order, at the point it happens. It changes no
+   * transition. A throw is caught.
+   */
+  onActivity?: (event: AppEvent) => void;
 }
 
 export interface BuildController {
@@ -221,6 +227,7 @@ class BuildLoop implements BuildController {
     limit: number,
     models: { writer: string; reviewer: string },
     private readonly onChange: (() => void) | undefined,
+    private readonly onActivity: ((event: AppEvent) => void) | undefined,
   ) {
     this.doc = {
       feature,
@@ -252,6 +259,7 @@ class BuildLoop implements BuildController {
       if (!moved.ok) {
         return refused(moved.reason);
       }
+      this.note({ kind: 'build-started' });
       return this.drive({ kind: 'writer', mode: 1, findings: [], target: null, change: null });
     });
   }
@@ -299,6 +307,7 @@ class BuildLoop implements BuildController {
     this.doc.state = 'running';
     this.doc.carried = [];
     this.pausedStage = null;
+    this.note({ kind: 'resumed' });
     // The kept step was a review (or its decision), so the node goes back to reviewing first.
     if (stage.kind !== 'writer') {
       const back = this.advance('IMPLEMENTED');
@@ -332,6 +341,7 @@ class BuildLoop implements BuildController {
         if (!ended.ok) {
           return refused(ended.reason);
         }
+        this.note({ kind: 'resumed' });
         last.resolution = 'user chose: continue';
         this.doc.pausedBy = '';
         this.pausedStage = null;
@@ -346,6 +356,7 @@ class BuildLoop implements BuildController {
       if (!moved.ok) {
         return refused(moved.reason);
       }
+      this.note({ kind: 'resumed' });
       last.resolution = 'user chose: continue';
       this.doc.pausedBy = '';
       this.doc.state = 'running';
@@ -366,6 +377,7 @@ class BuildLoop implements BuildController {
       this.doc.pausedBy = '';
       this.doc.resumeOnApprove = true;
       this.doc.revision += 1;
+      this.note({ kind: 'revision-started', revision: this.doc.revision });
       await this.writeLedger();
       return { kind: 'awaiting-approval' };
     }
@@ -465,6 +477,7 @@ class BuildLoop implements BuildController {
       const u = this.doc.entries.filter((entry) => entry.kind === 'change').length + 1;
       const texts = items as string[];
       const change: ChangeRound = { u, items: texts, holder: { decisions: [] } };
+      this.note({ kind: 'change-round-started', u });
       const findings: ReviewFinding[] = texts.map((text, index) => ({
         id: `U${u}-${index + 1}`,
         type: 'defect',
@@ -503,6 +516,15 @@ class BuildLoop implements BuildController {
     this.current = result.node;
     this.onChange?.();
     return { ok: true };
+  }
+
+  /** Reports one app event (p7-activity-log). Best effort: a throw changes nothing. */
+  private note(event: AppEvent): void {
+    try {
+      this.onActivity?.(event);
+    } catch {
+      // The activity is best effort; the build does not depend on it.
+    }
   }
 
   /** Runs one call at a time. A call made during a step is refused, and a failed write ends the build. */
@@ -552,6 +574,7 @@ class BuildLoop implements BuildController {
     if (!moved.ok) {
       return this.fail(moved.reason);
     }
+    this.note({ kind: 'paused', by: 'you' });
     this.doc.state = 'paused-for-revision';
     this.doc.pausedBy = 'you';
     this.doc.resumeOnApprove = false;
@@ -580,6 +603,7 @@ class BuildLoop implements BuildController {
       stage.mode === 1 || stage.findings.length === 0
         ? null
         : { findings: stage.findings, target: stage.target };
+    this.note({ kind: 'implementation-started', mode: stage.mode });
     await this.writeLedger();
 
     const asked = await this.ask(
@@ -636,6 +660,7 @@ class BuildLoop implements BuildController {
     const change = stage.change;
     if (change === null) {
       this.doc.round += 1;
+      this.note({ kind: 'review-round-started', round: this.doc.round });
     }
     const label = change ? `U${change.u}` : String(this.doc.round);
     this.doc.phase = 'reviewing';
@@ -651,6 +676,14 @@ class BuildLoop implements BuildController {
       return this.fail(asked.reason);
     }
     const review: ReviewReport = asked.value;
+    if (change === null) {
+      this.note({
+        kind: 'round-verdict',
+        round: this.doc.round,
+        passed: review.verdict === 'PASS',
+        issues: review.verdict === 'PASS' ? 0 : review.findings.length,
+      });
+    }
     const ledgerReview: LedgerReview = {
       verdict: review.verdict,
       findings: review.findings,
@@ -704,6 +737,7 @@ class BuildLoop implements BuildController {
       );
     }
     if (stage.isChange || this.doc.round >= this.doc.limit) {
+      if (!stage.isChange) this.note({ kind: 'round-limit-reached', round: this.doc.round });
       return this.endReview(
         'Open issues remain',
         stage.findings.map((finding) => `${finding.id}: ${finding.problem}`),
@@ -748,7 +782,7 @@ class BuildLoop implements BuildController {
       this.advance('END_BUILD');
     }
     this.doc.openIssues = [reason];
-    await this.finish('Open issues remain');
+    await this.finish('Open issues remain', { kind: 'build-failed' });
     return { kind: 'failed', reason };
   }
 
@@ -763,6 +797,7 @@ class BuildLoop implements BuildController {
     if (!moved.ok) {
       return this.fail(moved.reason);
     }
+    this.note({ kind: 'paused', by: 'spec-problem' });
     const problem: SpecProblem = {
       revision: this.doc.revision,
       step,
@@ -780,8 +815,15 @@ class BuildLoop implements BuildController {
     return { kind: 'paused', problem };
   }
 
-  /** Writes SUMMARY.md and the final ledger, and returns the finished build. */
-  private async finish(outcome: Outcome): Promise<BuildOutcome> {
+  /**
+   * Writes SUMMARY.md and the final ledger, and returns the finished build. The end is reported as build done (clean or
+   * open issues), build stopped, or, for a failure, build failed (`event`).
+   */
+  private async finish(
+    outcome: Outcome,
+    event: AppEvent = endEventOf(outcome),
+  ): Promise<BuildOutcome> {
+    this.note(event);
     this.doc.state = 'done';
     this.doc.outcome = outcome;
     await this.writeLedger();
@@ -873,6 +915,12 @@ function refused(reason: string): BuildOutcome {
   return { kind: 'refused', reason };
 }
 
+/** The app event of a build's end: stopped by the user, or done (clean or with open issues). */
+function endEventOf(outcome: Outcome): AppEvent {
+  if (outcome === 'Stopped by the user') return { kind: 'build-stopped' };
+  return { kind: 'build-done', clean: outcome === 'Clean' };
+}
+
 /** The text of one writer task: the mode's task, with the findings unedited after it. */
 function writerTask(stage: WriterStage, feature: string, roundLabel: string): string {
   const findings =
@@ -937,6 +985,7 @@ export async function createBuildController(
     limit.limit,
     options.models,
     options.onChange,
+    options.onActivity,
   );
   return { ok: true, controller };
 }

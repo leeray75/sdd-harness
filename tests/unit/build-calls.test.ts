@@ -12,6 +12,7 @@ import type { HumanActionSender } from '../../src/main/human/channel';
 import type { Provider } from '../../src/agent/provider/types';
 import { BUILD_REASONS } from '../../src/shared/build-run';
 import type { SessionStore } from '../../src/main/sessions/store';
+import type { ActivityRecord } from '../../src/shared/build-activity';
 
 // The Workspace build's calls (p6-build-start, D59): the sender and the exact request, each refusal in its order, the
 // start in the background with its receipt and its event lines, the pause and the paused choices, and the build state.
@@ -67,10 +68,20 @@ interface Harness {
   events: string[];
   receipts: string[];
   changed: ReturnType<typeof vi.fn>;
+  activity: ReturnType<typeof fakeActivity>;
   log: {
     info: ReturnType<typeof vi.fn>;
     error: ReturnType<typeof vi.fn>;
     warn: ReturnType<typeof vi.fn>;
+  };
+}
+
+/** A fake activity store: the records it reads, and the writes it is given. */
+function fakeActivity(records: ActivityRecord[] = []) {
+  return {
+    record: vi.fn<(project: string, feature: string, record: ActivityRecord) => void>(),
+    read: vi.fn(async () => ({ records, skipped: 0 })),
+    clear: vi.fn(async () => undefined),
   };
 }
 
@@ -83,6 +94,7 @@ function harnessWith(
   const receipts: string[] = [];
   const log = { info: vi.fn(), error: vi.fn(), warn: vi.fn() };
   const changed = vi.fn();
+  const activity = fakeActivity();
   const sessions = {
     findByFeature: vi.fn(() => ({ id: SESSION }) as never),
     event: vi.fn(async (_project: string, _session: string, line: { event: string }) => {
@@ -105,13 +117,14 @@ function harnessWith(
     interruptedOf: async () => false,
     ticketSourceOf: () => ({ read: async () => ({ ok: false, reason: 'none' }) }) as never,
     sessions: sessions as unknown as Pick<SessionStore, 'findByFeature' | 'event' | 'receipt'>,
+    activity,
     log: log as unknown as RuleLogger,
     changed,
     now: () => new Date('2026-12-06T10:00:00.000Z'),
     createRunner: async () => runner,
     ...overrides,
   });
-  return { calls, events, receipts, changed, log };
+  return { calls, events, receipts, changed, log, activity };
 }
 
 const START = { project: PROJECT, feature: FEATURE };
@@ -243,6 +256,7 @@ describe('the build start call (D59)', () => {
       interruptedOf: async () => true,
       ticketSourceOf: () => ({ read: async () => ({ ok: false, reason: 'none' }) }) as never,
       sessions: sessions as unknown as Pick<SessionStore, 'findByFeature' | 'event' | 'receipt'>,
+      activity: fakeActivity(),
       log: { info, error: vi.fn(), warn: vi.fn() } as unknown as RuleLogger,
       changed: vi.fn(),
       now: () => new Date(),
@@ -381,5 +395,65 @@ describe('the build state call (D59)', () => {
   it('does nothing on an approval for a feature that is not waiting for a revision', () => {
     const harness = harnessWith();
     expect(() => harness.calls.resumeAfterApproval(PROJECT, FEATURE)).not.toThrow();
+  });
+});
+
+describe('the build activity call and the start clear (p7-activity-log, D62)', () => {
+  it('refuses an untrusted sender and a request with an extra key with no records', async () => {
+    const untrusted = harnessWith({ isTrustedSender: () => false });
+    expect(await untrusted.calls.activity(TRUSTED, START)).toEqual([]);
+    const harness = harnessWith();
+    expect(await harness.calls.activity(TRUSTED, { ...START, extra: true })).toEqual([]);
+    expect(harness.activity.read).not.toHaveBeenCalled();
+  });
+
+  it('gives an unknown project an empty list, and reads nothing', async () => {
+    const harness = harnessWith({ stateOf: () => null });
+    expect(await harness.calls.activity(TRUSTED, START)).toEqual([]);
+    expect(harness.activity.read).not.toHaveBeenCalled();
+  });
+
+  it('gives the records of the feature, oldest first, from the store', async () => {
+    const records: ActivityRecord[] = [
+      {
+        kind: 'app',
+        at: '2026-12-06T10:00:00.000Z',
+        job: null,
+        event: { kind: 'build-started' },
+      },
+    ];
+    const harness = harnessWith();
+    harness.activity.read.mockResolvedValueOnce({ records, skipped: 0 });
+    expect(await harness.calls.activity(TRUSTED, START)).toEqual(records);
+    expect(harness.activity.read).toHaveBeenCalledWith(PROJECT, FEATURE);
+  });
+
+  it('gives an empty list when the read fails, and logs it', async () => {
+    const harness = harnessWith();
+    harness.activity.read.mockRejectedValueOnce(new Error('disk'));
+    expect(await harness.calls.activity(TRUSTED, START)).toEqual([]);
+    expect(harness.log.error).toHaveBeenCalledWith('build: the activity log could not be read');
+  });
+
+  it('clears the log at Start build, and gives the runner and the controller the feature recorder', async () => {
+    await lockFeature();
+    let runnerOptions: { activity?: unknown } | undefined;
+    const harness = harnessWith({
+      createRunner: async (options) => {
+        runnerOptions = options;
+        return failingRunner();
+      },
+    });
+    expect(await harness.calls.start(TRUSTED, START)).toEqual({ ok: true });
+    await outcomesLogged(harness.log.info);
+    expect(harness.activity.clear).toHaveBeenCalledWith(PROJECT, FEATURE);
+    expect(runnerOptions?.activity).toBeDefined();
+    // The controller's app events reach the store: the build starts, and it fails with the stub runner.
+    const appEvents = harness.activity.record.mock.calls
+      .map(([, , record]) => record)
+      .filter((record) => record.kind === 'app')
+      .map((record) => (record.kind === 'app' ? record.event.kind : ''));
+    expect(appEvents[0]).toBe('build-started');
+    expect(appEvents.at(-1)).toBe('build-failed');
   });
 });
