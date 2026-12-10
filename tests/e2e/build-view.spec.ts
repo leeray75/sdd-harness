@@ -589,4 +589,104 @@ test.describe('the Builds page with the fake model server', () => {
       await app.close();
     }
   });
+
+  test('(j) a spec-problem pause shows the banner, the two cards and the three choices; Stop the build ends the build (AC1)', async () => {
+    server.enqueue(
+      { file: 'build-tick.sse' },
+      { file: 'build-report.sse' },
+      { file: 'build-spec-change.sse' },
+    );
+    const app = await launchApp(fixture.userData, fakeModelEnv(server.url));
+    try {
+      const page = await openWorkspace(app);
+      await approveSpec(page);
+      await startBuild(page);
+      await expect(nextBar(page)).toContainText('The build is paused on a spec problem', LONG);
+      await openBuildsFromWorkspace(page);
+      await expect(buildsPage(page)).toBeVisible(LONG);
+      const screen = buildsOf(page).locator('.decision-screen--spec');
+      await expect(
+        screen.getByRole('heading', {
+          name: 'Build paused: the problem is in the spec, not the code',
+          exact: true,
+        }),
+      ).toBeVisible(LONG);
+      await expect(screen.getByRole('heading', { name: 'Spec', exact: true })).toBeVisible();
+      await expect(
+        screen.getByRole('heading', { name: 'Conflicts with', exact: true }),
+      ).toBeVisible();
+      await expect(screen).toContainText('the limit is 3 or 4');
+      await expect(screen).toContainText('SPECS.md line 5');
+      await expect(
+        screen.getByRole('group', { name: 'How do you want to handle it?' }),
+      ).toBeVisible();
+      await expect(screen.getByRole('radio')).toHaveCount(3);
+      await expect(screen.getByRole('radio', { name: /Revise the spec/ })).toBeChecked();
+      await shot(app, page, 'builds-page-spec-problem');
+      await screen.getByRole('radio', { name: /Stop the build/ }).check();
+      await screen.getByRole('button', { name: 'Confirm', exact: true }).click();
+      await expect(screen).toHaveCount(0, LONG);
+      await expect(nextBar(page)).toContainText('Approve the result to commit and push', LONG);
+    } finally {
+      await app.close();
+    }
+  });
+
+  test('(k) a build at the round limit shows the open issue table and the three choices; Not yet keeps the page (AC6)', async () => {
+    // The writer ticks and reports; the reviewer finds issues in rounds 1 to 3, and the writer fixes after rounds 1 and 2.
+    server.enqueue(
+      { file: 'build-tick.sse' },
+      { file: 'build-report.sse' },
+      { file: 'build-issues-1.sse' },
+      { file: 'build-fix-1.sse' },
+      { file: 'build-issues-2.sse' },
+      { file: 'build-fix-2.sse' },
+      { file: 'build-issues-3.sse' },
+    );
+    const app = await launchApp(fixture.userData, fakeModelEnv(server.url));
+    try {
+      const page = await openWorkspace(app);
+      await approveSpec(page);
+      await startBuild(page);
+      // SUMMARY.md is written when the build ends; until then the file is absent, so the poll reads it as empty.
+      await expect
+        .poll(() => {
+          try {
+            return featureFile(fixture, 'SUMMARY.md').includes('Open issues remain');
+          } catch {
+            return false;
+          }
+        }, LONG)
+        .toBe(true);
+      await openBuildsFromWorkspace(page);
+      await expect(buildsPage(page)).toBeVisible(LONG);
+      const screen = buildsOf(page).locator('.decision-screen--limit');
+      await expect(screen).toContainText('3 of 3 rounds used · 2 issues left', LONG);
+      await expect(screen).toContainText(
+        "The app stops automatic fixing after 3 rounds so a build can't loop forever.",
+      );
+      const table = screen.getByRole('table', { name: 'The open issues', exact: true });
+      await expect(table.getByRole('columnheader', { name: 'Issue', exact: true })).toBeVisible();
+      await expect(
+        table.getByRole('columnheader', { name: 'Severity', exact: true }),
+      ).toBeVisible();
+      await expect(
+        table.getByRole('columnheader', { name: 'Location', exact: true }),
+      ).toBeVisible();
+      await expect(table).toContainText('R3-1');
+      await expect(table).toContainText('src/demo.ts:5');
+      await expect(screen).toContainText('Failing criteria');
+      await expect(screen.getByRole('group', { name: 'Your options' })).toBeVisible();
+      await expect(screen.getByRole('radio')).toHaveCount(3);
+      await expect(screen.getByRole('radio', { name: /Ask for changes/ })).toBeChecked();
+      await shot(app, page, 'builds-page-round-limit');
+      await screen.getByRole('radio', { name: /Not yet/ }).check();
+      await screen.getByRole('button', { name: 'Confirm', exact: true }).click();
+      // Not yet changes nothing and keeps the page: the screen and the page are still there.
+      await expect(buildsPage(page)).toBeVisible();
+      await expect(screen).toBeVisible();
+    } finally {
+      await app.close();
+    }
+  });
 });

@@ -32,9 +32,12 @@ import {
   type LedgerEntry,
   type LedgerReview,
   type Outcome,
+  NO_SPEC_PROBLEM_FIELDS,
+  specProblemFieldsOf,
   type SpecProblem,
+  type SpecProblemFields,
 } from '../../shared/build-docs';
-import { MAX_REVISIONS } from '../../shared/build-run';
+import { MAX_REVISIONS, type RevisionBase } from '../../shared/build-run';
 import { isFeatureSlug, parseSpecs, type SpecFileName } from '../../shared/spec-docs';
 import { checkRoundLimit } from '../../shared/project-rules';
 import { transition, type EventId, type NodeId } from '../../shared/workflow';
@@ -42,6 +45,23 @@ import type { AppEvent } from '../../shared/build-activity';
 
 /** The round limit when the build gives none (G2). */
 const DEFAULT_ROUND_LIMIT = 3;
+
+/** The text without the quotes a reviewer wraps its spec line in (D63). */
+function unquoted(text: string): string {
+  return text
+    .trim()
+    .replace(/^["']+|["']+$/g, '')
+    .trim();
+}
+
+/** The record's fields from the first writer line that names any of them (D63); none when no line does. */
+function writerFieldsOf(lines: string[]): SpecProblemFields {
+  for (const text of lines) {
+    const fields = specProblemFieldsOf(text);
+    if (fields.specText !== '' || fields.source !== '' || fields.suggestion !== '') return fields;
+  }
+  return { ...NO_SPEC_PROBLEM_FIELDS };
+}
 
 /** The spec revisions one build may make at a spec-problem pause (D59); shared with the bar and the calls. */
 export { MAX_REVISIONS };
@@ -110,6 +130,8 @@ export interface BuildController {
   pausedBy(): 'you' | 'spec problem' | null;
   /** True at spec-changed while a revision is awaiting its approval. */
   awaitingRevision(): boolean;
+  /** The approved copy taken at Revise (D63), only while a revision waits; null otherwise. */
+  revisionBase(): RevisionBase | null;
   /** The revisions the build may still make: MAX_REVISIONS minus the revisions made. */
   revisionsLeft(): number;
   /** True until the node is build-done. */
@@ -214,6 +236,8 @@ class BuildLoop implements BuildController {
   /** A user pause requested during a step; drive() takes it before the next stage (D59). */
   private pauseRequested = false;
   private carriedTarget: DecisionTarget | null = null;
+  /** The approved SPECS.md and tasks.md copied at Revise (D63); in memory only, cleared on approval, stop and finish. */
+  private base: RevisionBase | null = null;
   /** The findings the writer last received, with the target their decisions go to, for the reviewer. */
   private lastFix: { findings: ReviewFinding[]; target: DecisionTarget | null } | null = null;
   private readonly doc: BuildState;
@@ -369,10 +393,13 @@ class BuildLoop implements BuildController {
       if (this.revisionsLeft() <= 0) {
         return refused('The spec has been revised twice, which is the limit');
       }
+      // D63: the approved text is copied before the move, and before the human-only edit unlocks the files.
+      const base = await this.readRevisionBase();
       const moved = this.advance('REVISE');
       if (!moved.ok) {
         return refused(moved.reason);
       }
+      this.base = base;
       last.resolution = 'user chose: revise';
       this.doc.pausedBy = '';
       this.doc.resumeOnApprove = true;
@@ -414,6 +441,11 @@ class BuildLoop implements BuildController {
     return this.current === 'spec-changed' && this.doc.resumeOnApprove;
   }
 
+  /** The approved SPECS.md and tasks.md copied at Revise (D63), only while a revision waits; null otherwise. */
+  revisionBase(): RevisionBase | null {
+    return this.awaitingRevision() ? this.base : null;
+  }
+
   revisionsLeft(): number {
     return MAX_REVISIONS - (this.doc.revision - 1);
   }
@@ -444,6 +476,7 @@ class BuildLoop implements BuildController {
         return refused(moved.reason);
       }
       this.doc.resumeOnApprove = false;
+      this.base = null;
       this.doc.state = 'running';
       this.doc.round = 0;
       const findings = this.doc.carried;
@@ -647,7 +680,14 @@ class BuildLoop implements BuildController {
               target: null,
             }
           : { ...stage, findings: carried };
-      return this.pauseOnProblem(problems, step, carried, resume, stage.target);
+      return this.pauseOnProblem(
+        problems,
+        step,
+        writerFieldsOf(problems),
+        carried,
+        resume,
+        stage.target,
+      );
     }
     const moved = this.advance('IMPLEMENTED');
     if (!moved.ok) {
@@ -706,9 +746,15 @@ class BuildLoop implements BuildController {
       const step = change
         ? `reviewer, change round U${change.u}`
         : `reviewer, round ${this.doc.round}`;
+      const first = specChanges[0];
       return this.pauseOnProblem(
         problems,
         step,
+        {
+          specText: unquoted(first?.specLine ?? ''),
+          source: first?.evidence ?? '',
+          suggestion: first?.suggestedFix ?? '',
+        },
         carried,
         { kind: 'decide', verdict: 'ISSUES', findings: carried, isChange, target: ledgerReview },
         ledgerReview,
@@ -789,6 +835,7 @@ class BuildLoop implements BuildController {
   private async pauseOnProblem(
     problems: string[],
     step: string,
+    fields: SpecProblemFields,
     carried: ReviewFinding[],
     resume: Stage,
     target: DecisionTarget | null,
@@ -803,6 +850,9 @@ class BuildLoop implements BuildController {
       step,
       problem: problems.join('; '),
       resolution: '',
+      specText: fields.specText,
+      source: fields.source,
+      suggestion: fields.suggestion,
     };
     this.doc.specProblems.push(problem);
     this.doc.state = 'paused-for-revision';
@@ -824,6 +874,7 @@ class BuildLoop implements BuildController {
     event: AppEvent = endEventOf(outcome),
   ): Promise<BuildOutcome> {
     this.note(event);
+    this.base = null;
     this.doc.state = 'done';
     this.doc.outcome = outcome;
     await this.writeLedger();
@@ -873,6 +924,27 @@ class BuildLoop implements BuildController {
 
   private async writeLedger(): Promise<void> {
     await this.writeDoc('build-ledger.md', renderLedger(this.doc));
+  }
+
+  /**
+   * The approved copy for a revision (D63): SPECS.md and tasks.md as they are now, read through the environment. Null
+   * when either read fails, which the activity log records with one line and no file content.
+   */
+  private async readRevisionBase(): Promise<RevisionBase | null> {
+    const spec = await this.readFeatureText('SPECS.md');
+    const tasks = await this.readFeatureText('tasks.md');
+    if (spec === null || tasks === null) {
+      this.note({ kind: 'revision-base-missing' });
+      return null;
+    }
+    return { spec, tasks };
+  }
+
+  private async readFeatureText(file: SpecFileName): Promise<string | null> {
+    const path = await featureFilePath(this.env, this.root, this.doc.feature, file);
+    if (path === null) return null;
+    const read = await readRegularText(this.env, path, MAX_SPEC_FILE_BYTES);
+    return read.ok ? read.text : null;
   }
 
   private async writeSummary(): Promise<void> {

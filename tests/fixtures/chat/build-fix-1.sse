@@ -1,0 +1,8 @@
+data: {"id":"build-fix-1","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{"role":"assistant","content":"## Findings analysis (round 1)\n| Finding | Decision | Reasoning (evidence) | Action taken |\n| --- | --- | --- | --- |\n| R1-1 | ACCEPT | confirmed by reading the code | fixed |\nChanges file: docs/specs/build-demo/changes.md; rows added or updated this round: 1\nChecks run: pnpm test -> pass\n"},"finish_reason":null}]}
+
+data: {"id":"build-fix-1","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: {"id":"build-fix-1","object":"chat.completion.chunk","created":1,"model":"fake","choices":[],"usage":{"prompt_tokens":120,"total_tokens":154,"completion_tokens":34}}
+
+data: [DONE]
+

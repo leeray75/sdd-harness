@@ -2,7 +2,11 @@ import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Button } from '../components/Button';
 import type { BuildChoice } from '../../shared/build-run';
 import { NEXT_BAR_TEXTS } from '../../shared/next-bar';
+import { CHOICE_TEXTS } from '../../shared/choice-texts';
 import type { NextBarOutcome } from './NextBar';
+
+// The texts of the cards moved to src/shared/choice-texts.ts (p7-decision-screens); re-exported for the existing importers.
+export { CHOICE_TEXTS };
 import './BuildChoiceCards.css';
 
 // The paused choices (p6-build-start, D59, design-notes §6 "Choice cards"): shown in the linked session's chat at paused
@@ -10,32 +14,6 @@ import './BuildChoiceCards.css';
 // disabled with its reason when no revisions are left), Continue as a deviation, and Stop the build. A user pause shows
 // Continue (recommended) and Stop the build. Each card is a radio; the one confirm button does what the matching bar
 // button does.
-
-/** The fixed texts of the cards. */
-export const CHOICE_TEXTS = {
-  question: 'What next?',
-  confirm: 'Confirm',
-  recommended: 'Recommended',
-  limit: 'The spec has been revised twice, which is the limit',
-  cards: {
-    revise: {
-      title: 'Revise the spec',
-      text: 'Claude asks you to settle the problem, then edits the spec. You approve the changed spec, and the build goes on.',
-    },
-    deviation: {
-      title: 'Continue as a deviation',
-      text: 'The build goes on with the spec as it is. The deviation is written in the summary.',
-    },
-    continue: {
-      title: 'Continue',
-      text: 'The build goes on from the step where it stopped.',
-    },
-    stop: {
-      title: 'Stop the build',
-      text: 'The build ends here. Nothing is committed.',
-    },
-  },
-} as const;
 
 export interface BuildChoiceCardsProps {
   /** Who paused the build: the person, or a spec problem (a null reading counts as a spec problem). */

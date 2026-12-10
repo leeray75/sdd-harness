@@ -3,6 +3,7 @@
 // the three requests and the texts the calls refuse with. Pure, shared code: it imports only from src/shared/, with no
 // Node, Electron or DOM API.
 
+import { NO_SPEC_PROBLEM_FIELDS, type SpecProblemFields } from './build-docs';
 import { CHAT_RUN_REASONS } from './chat-run';
 import { CHAT_REASONS, type ChatParse } from './chat-sessions';
 import { isProjectId } from './human-actions';
@@ -88,13 +89,58 @@ export function parseBuildPauseRequest(value: unknown): ChatParse<BuildTarget> {
  * the quoted text of the last `- revision n, step: "..."` line; the resolution in brackets, if any, is not part of it.
  */
 export function specProblemOf(ledgerText: string | null): string | null {
+  return specProblemDetailOf(ledgerText)?.problem ?? null;
+}
+
+/** The approved SPECS.md and tasks.md texts a revision is diffed against (D63). */
+export interface RevisionBase {
+  spec: string;
+  tasks: string;
+}
+
+/** The last spec problem of a ledger with its three fields (D63); each field is '' in a ledger that lacks it. */
+export interface SpecProblemDetail extends SpecProblemFields {
+  problem: string;
+  /** The step that raised it, as the line writes it, such as "reviewer, round 1". */
+  step: string;
+}
+
+/**
+ * The last spec problem in a ledger's `## Spec problems` section, with the sub-lines under its line (spec text,
+ * conflicts with, suggestion). A sub-line under any other line is ignored; a ledger without sub-lines reads with ''.
+ */
+export function specProblemDetailOf(ledgerText: string | null): SpecProblemDetail | null {
   if (ledgerText === null) return null;
   const section = /## Spec problems\n\n([\s\S]*?)(\n## |$)/.exec(ledgerText.replace(/\r\n/g, '\n'));
-  const lines = (section?.[1] ?? '').split('\n').filter((line) => line.startsWith('- revision '));
-  const last = lines.at(-1);
-  if (last === undefined) return null;
-  const quoted = /: "(.*)"(?: \(.*\))?$/.exec(last);
-  return quoted?.[1] ?? null;
+  let last: SpecProblemDetail | null = null;
+  let head: string | null = null;
+  let fields: SpecProblemFields = { ...NO_SPEC_PROBLEM_FIELDS };
+  const close = (): void => {
+    if (head !== null) {
+      const quoted = /: "(.*)"(?: \(.*\))?$/.exec(head);
+      const step = /^- revision \d+, (.*?): "/.exec(head);
+      if (quoted?.[1] !== undefined) {
+        last = { problem: quoted[1], step: step?.[1] ?? '', ...fields };
+      }
+    }
+  };
+  for (const raw of (section?.[1] ?? '').split('\n')) {
+    if (raw.startsWith('- revision ')) {
+      close();
+      head = raw;
+      fields = { ...NO_SPEC_PROBLEM_FIELDS };
+      continue;
+    }
+    if (head === null || !raw.startsWith('  ')) continue;
+    const sub = /^ {2}(spec text|conflicts with|suggestion): "(.*)"$/.exec(raw);
+    if (sub === null) continue;
+    const text = sub[2] ?? '';
+    if (sub[1] === 'spec text') fields.specText = text;
+    else if (sub[1] === 'conflicts with') fields.source = text;
+    else fields.suggestion = text;
+  }
+  close();
+  return last;
 }
 
 /** `harness:build-state`: the same shape as Start build. */

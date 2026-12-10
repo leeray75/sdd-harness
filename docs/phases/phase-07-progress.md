@@ -24,14 +24,14 @@ Found while orienting, for the row that needs it:
 
 - **Row 1:** today a task ticks off when the writer checks its box in `tasks.md`. F5 says a task is done only after the reviewer confirms it, so the panel combines the tick with the ledger's review rounds.
 - **Row 3:** the job runner already reports each tool call (`onToolCall`) and each rule event (`onRuleEvent`), but a build's events go only to the log. Where the activity is stored (and for how long) is a new decision, D62.
-- **Row 4:** the round limit already ends the build as "Open issues remain", and its three choices are the existing review actions (Ask for changes, Approve & push, Not yet), so no engine change is needed. The suggested spec change can be the diff of the drafted revision against the approved spec, and the proposed tasks the drafted `tasks.md`'s new rows; check whether the side-by-side texts need the reviewer's spec-problem report to name the spec text and the conflicting source.
+- **Row 4:** the round limit already ends the build as "Open issues remain", and its three choices are the existing review actions (Ask for changes, Approve & push, Not yet), so no engine change is needed. Decided in D63: the spec problem record gains three texts (the spec's words, the conflicting source and a suggested fix), the approved `SPECS.md` and `tasks.md` are copied in memory at Revise for the diff, and Not yet on the round-limit screen keeps the page. The suggested spec change can be the diff of the drafted revision against the approved spec, and the proposed tasks the drafted `tasks.md`'s new rows; check whether the side-by-side texts need the reviewer's spec-problem report to name the spec text and the conflicting source.
 
 ## Follow-ups
 
 Raised by p7-tasks-panel (built on its feature branch, its spec in `docs/specs/p7-tasks-panel/`):
 
 - **Branch chip during a build (resolved in p7-tasks-panel revision 1).** The documents read now gives the project's current branch at every node, through the git module, so the chip shows during a build too. The earlier gap and its choice are in the spec's revision 1 record.
-- **Proposed rows.** The Proposed state is built and unit-tested, but its input (`proposed` in `buildTasksOf`) stays empty until p7-decision-screens feeds the drafted revision's new tasks.
+- **Proposed rows (resolved in p7-decision-screens, D63).** The drafted revision's new tasks, the rows of the current `tasks.md` whose ids the approved copy lacks, feed `buildTasksOf`'s `proposed` input while the revision waits, and show as Proposed rows with the note "Added only if you approve the changed spec.".
 - **Title bar breadcrumb.** The Builds page's breadcrumb reads "Builds / <feature>"; the design's project name is not drawn, because the page's target holds the project's id only.
 - **Main column rows (resolved in p7-rounds-agents-issues).** The main column draws the rounds, agents, issues and files, and the page's Next bar sits below it, with the Workspace's sentence and buttons.
 - **Layout check.** The page's 1440 by 900 capture during a build is compared with Build.png in design-notes §7 (kept differences); a visual check in `pnpm dev` is still open for a reviewer.

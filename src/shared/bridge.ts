@@ -238,6 +238,11 @@ export interface BuildStateResult {
   pausedBy: 'you' | 'spec problem' | null;
   revisionsLeft: number;
   pauseRequested: boolean;
+  /**
+   * The approved SPECS.md and tasks.md copied at Revise (D63, p7-decision-screens): set only while a revised spec waits
+   * for its approval, and null otherwise, with no controller, and after a restart.
+   */
+  revisionBase: { spec: string; tasks: string } | null;
 }
 
 /** The push that tells the window a feature's build changed (D59). */

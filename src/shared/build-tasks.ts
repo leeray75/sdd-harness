@@ -36,7 +36,7 @@ export interface BuildTasksInput {
   outcome: Outcome | null;
   /** The open issues the summary lists (SUMMARY.md's Open issues bullets), in order. */
   openIssues: readonly string[];
-  /** Proposed task titles. Empty until the spec-change screens (p7-decision-screens) feed it. */
+  /** Proposed task titles: the tasks a drafted revision adds, while it waits for approval (p7-decision-screens, D63). */
   proposed: readonly string[];
 }
 
@@ -346,12 +346,12 @@ export function buildTasksOf(input: BuildTasksInput): BuildTasks {
  * The derivation for one feature's documents as main read them (FeatureDocs): tasks.md, the ledger and its outcome, and
  * the open issues SUMMARY.md lists. The Workspace's Tasks tab and the Builds page both call it, so they count the same.
  */
-export function buildTasksOfDocs(docs: FeatureDocs): BuildTasks {
+export function buildTasksOfDocs(docs: FeatureDocs, proposed: readonly string[] = []): BuildTasks {
   return buildTasksOf({
     tasksText: docs.files['tasks.md'].text,
     ledgerText: docs.build.ledgerText,
     outcome: docs.build.ledger.outcome,
     openIssues: parseSummary(docs.files['SUMMARY.md'].text).openIssues,
-    proposed: [],
+    proposed,
   });
 }
