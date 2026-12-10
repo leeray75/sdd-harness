@@ -12,7 +12,7 @@ Ten phases from an empty repo to the v1 pilot. Each phase is one Claude Code cha
 | 5     | [Workspace part 1: shell, sidebar and chat (F4)](phases/phase-05-workspace-shell-chat.md)                   | F4 shell, sidebar, chat, start flow            | done        | [progress](phases/phase-05-progress.md) |
 | 6     | [Workspace part 2: documents pane, Next bar and the full flow (F4)](phases/phase-06-workspace-docs-next.md) | F4 documents pane, Next bar, full flow         | done        | [progress](phases/phase-06-progress.md) |
 | 7     | [Build view (F5)](phases/phase-07-build-view.md)                                                            | F5 build view                                  | done        | [progress](phases/phase-07-progress.md) |
-| 8     | [Models and agents (F6)](phases/phase-08-models-agents-ui.md)                                               | F6 settings UI                                 | not started |                                         |
+| 8     | [Models and agents (F6)](phases/phase-08-models-agents-ui.md)                                               | F6 settings UI                                 | in progress | [progress](phases/phase-08-progress.md) |
 | 9     | [Usage, cost and pilot release (F7)](phases/phase-09-usage-and-pilot.md)                                    | F7 usage and cost, pilot builds                | not started |                                         |
 
 Update the Status column (`not started`, `in progress`, `done`) and link the phase's progress file when a phase starts and ends.
