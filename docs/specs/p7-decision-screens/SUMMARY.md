@@ -123,6 +123,14 @@ Covers every revision, copied from `docs/specs/p7-decision-screens/build-ledger.
 
 No findings. The reviewer checked the new test and accepted the rejection of (a).
 
+### User-requested change round U1 (PASS)
+
+Asked for after the first commit (02a7e5a), to fix CI run 48464022528. On Windows, test (j) timed out waiting for the Next bar's working state, because the fake build paused before that state was seen.
+
+| Finding | Severity | Location | Implementor decision | Reasoning | Action |
+| --- | --- | --- | --- | --- | --- |
+| U1-1 | major | tests/e2e/build-view.spec.ts (j) | ACCEPT | The wait for the working class races a fast build | (j) and (k) click Start build directly and keep their own end-state waits; local e2e 11 passed |
+
 ## Spec revisions
 
 none

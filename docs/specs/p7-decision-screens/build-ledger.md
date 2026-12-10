@@ -43,6 +43,16 @@ Needs a runtime check: the new test's `vi.waitFor` uses a 10 s timeout, which ma
 
 Outcome: Clean
 
+## User-requested change round U1 (PASS)
+
+Asked for after the commit, to fix CI run 48464022528: on Windows, test (j) failed all 3 attempts waiting for `next-bar--working`, because the fake build reached its spec-problem pause before that class was seen.
+
+| Finding | Severity | Location | Implementor decision | Reasoning | Action |
+| --- | --- | --- | --- | --- | --- |
+| U1-1 | major | tests/e2e/build-view.spec.ts (j) | ACCEPT | The wait for the working class races a fast build; the test's own assertion is the paused sentence | (j) and (k) click Start build directly and keep their own end-state waits; the shared helper is unchanged. Local build-view e2e 11 passed; lint and format clean |
+
+The reviewer passed it: the change is limited to (j) and (k), and no assertion is weakened beyond the racy wait. Needs a runtime check: the Windows CI job.
+
 ## Spec problems
 
 none

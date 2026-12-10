@@ -600,7 +600,9 @@ test.describe('the Builds page with the fake model server', () => {
     try {
       const page = await openWorkspace(app);
       await approveSpec(page);
-      await startBuild(page);
+      // Clicks Start build directly: the fake build can reach the pause before the bar shows its working state, so the
+      // shared helper's wait for the working class races it (U1-1). The pause sentence is the wait that matters here.
+      await nextBar(page).getByRole('button', { name: 'Start build', exact: true }).click();
       await expect(nextBar(page)).toContainText('The build is paused on a spec problem', LONG);
       await openBuildsFromWorkspace(page);
       await expect(buildsPage(page)).toBeVisible(LONG);
@@ -647,7 +649,8 @@ test.describe('the Builds page with the fake model server', () => {
     try {
       const page = await openWorkspace(app);
       await approveSpec(page);
-      await startBuild(page);
+      // Clicks Start build directly, as test (j) does: the fake build can finish before the working class is seen (U1).
+      await nextBar(page).getByRole('button', { name: 'Start build', exact: true }).click();
       // SUMMARY.md is written when the build ends; until then the file is absent, so the poll reads it as empty.
       await expect
         .poll(() => {

@@ -39,6 +39,7 @@
 | tests/fixtures/chat/build-fix-2.sse | created | Fake writer answer, Mode 2 after round 2: ACCEPT for R2-1. | T6 |
 | tests/fixtures/chat/build-issues-3.sse | created | Fake reviewer answer, round 3: two defects (R3-1, R3-2), so the build ends at the limit. | T6 |
 | tests/e2e/build-view.spec.ts | edited | Tests (j) spec-problem pause (banner, cards, three choices, Stop the build) and (k) round limit (table, options, Not yet keeps the page), with the 1440 by 900 captures; (k) polls SUMMARY.md tolerating its absence. | T6 |
+| tests/e2e/build-view.spec.ts | edited | Tests (j) and (k) click Start build directly instead of the shared startBuild helper, whose wait for the working class raced the fake build on Windows (CI run 48464022528). The shared helper and the other tests are unchanged. | U1, change round U1 |
 | docs/decisions.md | edited | D63: the spec problem record, the in-memory copy and its lifetime, the derivation, Not yet keeps the page, the options not taken, and what is left out. | T8 |
 | CHANGELOG.md | edited | Entry under `## [Unreleased]` for the decision screens. | T8 |
 | docs/design-notes.md | edited | §6 "Decision screens" part; §7 "Kept differences from the Build designs (p7-decision-screens, G5)" with the capture paths and each kept difference. | T7, T8 |
