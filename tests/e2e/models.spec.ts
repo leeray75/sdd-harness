@@ -1,0 +1,287 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  _electron as electron,
+  expect,
+  test,
+  type ElectronApplication,
+  type Page,
+} from '@playwright/test';
+
+// The Models and agents page in the built app (p8-providers-overview, AC4 and AC5). The store file `models.json` and two
+// stored keys are seeded in a temp app-data folder (HARNESS_USER_DATA). The keys go in through the dev secrets handoff
+// (`--harness-secrets=set`, D25): this test is the script's end of the one-shot pipe, so no key is on a command line.
+// Linux runs with the test-only weak-backend override, as the other suites do. The page is captured at 1440 by 900 for
+// the design comparison; the capture is written under test-results and is not committed.
+
+const root = join(__dirname, '..', '..');
+const SHOTS = join(root, 'test-results', 'models');
+const SWITCHES = ['--use-mock-keychain', '--password-store=basic'];
+
+const ANTHROPIC_KEY = 'sk-ant-e2e-only-KEY-4417';
+const OPENAI_KEY = 'sk-oai-e2e-only-KEY-8830';
+const ADD_REASON = 'Adding providers comes in a later version.';
+
+const ANTHROPIC_ID = '0b7e6f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b';
+const OPENAI_ID = '1c8f7a3b-2d4e-4f60-9b0c-1d2e3f4a5b6c';
+const GPU_ID = '2d9a8b4c-3e5f-4071-8c1d-2e3f4a5b6c7d';
+const OLLAMA_ID = '3eab9c5d-4f60-4182-9d2e-3f4a5b6c7d8e';
+
+const LOCAL_CHECK = { at: '2026-12-01T10:00:00.000Z', ok: true };
+
+/** The models store as the app writes it: three hosted-or-server providers and the four assignments. */
+const MODELS_FILE = {
+  version: 1,
+  providers: [
+    {
+      id: ANTHROPIC_ID,
+      kind: 'hosted',
+      name: 'Anthropic',
+      vendor: 'anthropic',
+      format: 'anthropic',
+      hasKey: true,
+      lastCheck: {
+        ...LOCAL_CHECK,
+        models: [
+          { id: 'claude-sonnet-5-5', contextWindow: 200000 },
+          { id: 'claude-haiku-5-5', contextWindow: 200000 },
+          { id: 'claude-opus-5', contextWindow: 200000 },
+        ],
+      },
+    },
+    {
+      id: OPENAI_ID,
+      kind: 'hosted',
+      name: 'OpenAI',
+      vendor: 'openai',
+      format: 'openai',
+      hasKey: true,
+      lastCheck: {
+        ...LOCAL_CHECK,
+        models: [
+          { id: 'gpt-5-1', contextWindow: 400000 },
+          { id: 'gpt-5-mini', contextWindow: 400000 },
+        ],
+      },
+    },
+    {
+      id: GPU_ID,
+      kind: 'server',
+      name: 'gpu-box',
+      preset: 'vllm',
+      address: 'http://gpu-box.lan:8000/v1',
+      format: 'openai',
+      headers: {},
+      private: false,
+      hasKey: false,
+      lastCheck: {
+        ...LOCAL_CHECK,
+        models: [
+          { id: 'qwen3-coder-30b', contextWindow: 128000 },
+          { id: 'gpt-oss-120b', contextWindow: 128000 },
+        ],
+      },
+    },
+    {
+      id: OLLAMA_ID,
+      kind: 'server',
+      name: 'Ollama',
+      preset: 'ollama',
+      address: 'http://localhost:11434/v1',
+      format: 'openai',
+      headers: {},
+      private: false,
+      hasKey: false,
+      lastCheck: {
+        ...LOCAL_CHECK,
+        models: [{ id: 'qwen3-8b', contextWindow: 32000 }],
+      },
+    },
+  ],
+  assignments: {
+    planner: {
+      model: { provider: ANTHROPIC_ID, model: 'claude-sonnet-5-5' },
+      backup: { provider: OPENAI_ID, model: 'gpt-5-1' },
+    },
+    writer: {
+      model: { provider: GPU_ID, model: 'qwen3-coder-30b' },
+      backup: { provider: ANTHROPIC_ID, model: 'claude-haiku-5-5' },
+    },
+    reviewer: {
+      model: { provider: ANTHROPIC_ID, model: 'claude-sonnet-5-5' },
+      backup: { provider: GPU_ID, model: 'gpt-oss-120b' },
+    },
+    reader: {
+      model: { provider: OLLAMA_ID, model: 'qwen3-8b' },
+      backup: { provider: ANTHROPIC_ID, model: 'claude-haiku-5-5' },
+    },
+  },
+};
+
+interface Fixture {
+  userData: string;
+  cleanup(): void;
+}
+
+function makeFixture(): Fixture {
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'sdd-e2e-models-')));
+  const userData = join(base, 'user-data');
+  mkdirSync(userData, { recursive: true });
+  writeFileSync(join(userData, 'models.json'), `${JSON.stringify(MODELS_FILE, null, 2)}\n`);
+  return { userData, cleanup: () => rmSync(base, { recursive: true, force: true }) };
+}
+
+/** The variables every launch of this suite gets: the data folder, and the test-only weak-backend override. */
+function baseEnv(userData: string): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value === undefined || key === 'ELECTRON_RENDERER_URL') continue;
+    if (key.startsWith('HARNESS_SPIKE_') || key === 'HARNESS_USER_DATA') continue;
+    if (key === 'HARNESS_ALLOW_WEAK_SECRETS') continue;
+    env[key] = value;
+  }
+  env['HARNESS_USER_DATA'] = userData;
+  env['HARNESS_ALLOW_WEAK_SECRETS'] = '1';
+  return env;
+}
+
+/**
+ * Saves one secret through the dev secrets mode: the app connects to a one-shot server this test runs, reads the value,
+ * and quits. The value is written to the connection and never passed on the command line.
+ */
+async function seedSecret(userData: string, name: string, value: string): Promise<void> {
+  const dir = mkdtempSync(join(tmpdir(), 'sdd-e2e-models-pipe-'));
+  const address =
+    process.platform === 'win32'
+      ? `\\\\.\\pipe\\sdd-harness-secret-${randomBytes(16).toString('hex')}`
+      : join(dir, 's.sock');
+  const server = createServer((socket) => {
+    socket.end(value);
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(address, () => resolve());
+  });
+  try {
+    const app = await electron.launch({
+      args: [
+        ...SWITCHES,
+        root,
+        `--harness-secrets=set`,
+        `--harness-secret-name=${name}`,
+        `--harness-secret-pipe=${address}`,
+      ],
+      cwd: root,
+      env: baseEnv(userData),
+    });
+    const child = app.process();
+    await new Promise<void>((resolve) => {
+      if (child.exitCode !== null) resolve();
+      else child.once('exit', () => resolve());
+    });
+  } finally {
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function launchApp(userData: string): Promise<ElectronApplication> {
+  return electron.launch({ args: [...SWITCHES, root], cwd: root, env: baseEnv(userData) });
+}
+
+/** The window at 1440 by 900, for the design comparison. */
+async function setWindow(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows()[0]?.setContentSize(1440, 900);
+  });
+}
+
+test('the Models and agents page shows the cards, the job table and the tools table, with no key text', async () => {
+  const fixture = makeFixture();
+  try {
+    await seedSecret(fixture.userData, `provider-${ANTHROPIC_ID}`, ANTHROPIC_KEY);
+    await seedSecret(fixture.userData, `provider-${OPENAI_ID}`, OPENAI_KEY);
+
+    const app = await launchApp(fixture.userData);
+    try {
+      const page: Page = await app.firstWindow();
+      await page.waitForLoadState('domcontentloaded');
+      await setWindow(app);
+
+      // 1. The page from the rail, with its breadcrumb in the title bar.
+      await page
+        .getByRole('navigation', { name: 'Main' })
+        .getByRole('button', { name: 'Models', exact: true })
+        .click();
+      await expect(
+        page.getByRole('heading', { name: 'Models and agents', level: 1, exact: true }),
+      ).toBeVisible();
+      await expect(page.getByRole('navigation', { name: 'Location' })).toContainText('Settings');
+      await expect(page.getByRole('navigation', { name: 'Location' })).toContainText(
+        'Models and agents',
+      );
+
+      // 2. The cards: a chip with its words, and the facts line.
+      await expect(page.getByText('4 connected', { exact: true })).toBeVisible();
+      await expect(page.getByText('connected', { exact: true }).first()).toBeVisible();
+      await expect(page.getByText('3 models · API key', { exact: true })).toBeVisible();
+      await expect(
+        page.getByText('Ollama · 1 model · this computer', { exact: true }),
+      ).toBeVisible();
+      await expect(page.getByText('vLLM · 2 models · self-hosted', { exact: true })).toBeVisible();
+      await expect(page.getByText('http://gpu-box.lan:8000/v1', { exact: true })).toBeVisible();
+
+      // 3. The add controls are present and disabled, each with its reason.
+      const addProvider = page.getByRole('button', { name: 'Add provider', exact: true });
+      await expect(addProvider).toBeDisabled();
+      await expect(addProvider).toHaveAttribute('title', ADD_REASON);
+      const addServer = page.getByRole('button', { name: 'Add a self-hosted server', exact: true });
+      await expect(addServer).toBeDisabled();
+      await expect(addServer).toHaveAttribute('title', ADD_REASON);
+
+      // 4. The Who does what rows, with their notes (the reader's warns on its 32k window).
+      const who = page.getByRole('table', { name: 'Who does what', exact: true });
+      await expect(who.getByRole('row', { name: /Plans and chats/ })).toContainText(
+        'claude-sonnet-5-5',
+      );
+      await expect(who.getByRole('row', { name: /Plans and chats/ })).toContainText(
+        'Needs long context and tools',
+      );
+      await expect(who.getByRole('row', { name: /Writes code/ })).toContainText(
+        'qwen3-coder-30b · gpu-box',
+      );
+      await expect(who.getByRole('row', { name: /Reads big files/ })).toContainText(
+        '32k context: big files may not fit',
+      );
+
+      // 5. The tools table: the qualifier texts in their cells.
+      const tools = page.getByRole('table', { name: 'What each agent can do', exact: true });
+      await expect(tools.getByRole('row', { name: /Write the plan and spec/ })).toContainText(
+        'until you approve',
+      );
+      await expect(tools.getByRole('row', { name: /Run commands/ })).toContainText(
+        'tests and build only',
+      );
+      await expect(tools.getByRole('row', { name: /Approve, close, change rules/ })).toContainText(
+        'only you',
+      );
+
+      // 6. No key text anywhere in the page.
+      const html = await page.content();
+      expect(html).not.toContain(ANTHROPIC_KEY);
+      expect(html).not.toContain(OPENAI_KEY);
+      expect(html).not.toContain('provider-');
+
+      // The design capture at 1440 by 900 (AC5), written under test-results.
+      mkdirSync(SHOTS, { recursive: true });
+      await page.screenshot({ path: join(SHOTS, 'providers-1440x900.png') });
+    } finally {
+      await app.close();
+    }
+  } finally {
+    fixture.cleanup();
+  }
+});

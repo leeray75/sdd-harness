@@ -10,6 +10,7 @@ import {
   type ServerPresetId,
   type WireFormat,
 } from '../../shared/server-presets';
+import { addressProblem as checkAddress } from './address';
 import { createAnthropicProvider } from './anthropic';
 import { createOpenAIProvider } from './openai';
 import { validateHeaders } from './headers';
@@ -105,21 +106,4 @@ export function createProvider(
   const provider =
     format === 'openai' ? createOpenAIProvider(shared) : createAnthropicProvider(shared);
   return { ok: true, preset: preset.id, format, baseURL, provider };
-}
-
-/** The rule an address breaks, or null when it is usable. Never echoes the address. */
-function checkAddress(baseURL: string): string | null {
-  let url: URL;
-  try {
-    url = new URL(baseURL);
-  } catch {
-    return 'the base URL does not parse as a URL';
-  }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    return 'the base URL must use http or https';
-  }
-  if (url.username !== '' || url.password !== '') {
-    return 'the base URL must not contain a user name or a password';
-  }
-  return null;
 }

@@ -30,7 +30,11 @@ Found while orienting, for the row that needs it:
 
 ## Follow-ups
 
-- (none yet)
+- **Row 1 (p8-providers-overview):** the overview's server fields carry the headers to the window (G3). No value is a key, but `p8-add-server` should decide whether a header value is shown.
+- **Row 1:** changing a server's address or preset keeps its last check. The check should be cleared then, or the card shows a status for another address (D64).
+- **Row 1:** the planner's BASE_TOOLS include write_file and edit_file, but the tools table draws "—" for its Edit source files (the spec's fixed table). The drift test checks only the qualified cells; `p8-test-and-assign` or phase 9 should settle how the table shows the planner's write tools.
+- **Row 1:** `src/renderer/shell/PlaceholderPage.tsx` and its CSS have no importer now. They were not deleted (no delete tool in the build); remove them in a cleanup.
+- **Row 1:** the models e2e (`tests/e2e/models.spec.ts`) seeds keys through the dev secrets pipe, as the test-only path. `p8-add-server` can reuse that helper for its key tests.
 
 ## Phase summary
 

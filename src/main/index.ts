@@ -59,6 +59,8 @@ import { createProjectRegistry } from './projects/registry';
 import { createProjectStore, type Project } from './projects/store';
 import { createServerCalls, type ServerCalls } from './projects/server-calls';
 import { createServerStore, SERVERS_FILE_NAME, type SshServer } from './projects/servers';
+import { createModelsCalls, type ModelsCalls } from './models/calls';
+import { createModelStore, MODELS_FILE_NAME } from './models/store';
 import {
   parseSecretsArgs,
   runSecretsCommand,
@@ -190,6 +192,14 @@ function addProjectCallsOrThrow(): AddProjectCalls {
 
 /** The saved SSH servers' calls (p4-ssh-server-add, D48). Set up with the registry; a call before that is refused. */
 let serverCalls: ServerCalls | null = null;
+
+/** The models overview's calls (p8-providers-overview, D64). Set up at start; a call before that is refused. */
+let modelsCalls: ModelsCalls | null = null;
+
+function modelsCallsOrThrow(): ModelsCalls {
+  if (modelsCalls === null) throw new Error('the models are not set up yet');
+  return modelsCalls;
+}
 
 function serverCallsOrThrow(): ServerCalls {
   if (serverCalls === null) throw new Error('the projects are not set up yet');
@@ -379,6 +389,14 @@ function registerIpcHandlers(): void {
       { senderId: event.sender.id, frameUrl: event.senderFrame?.url },
       raw,
     );
+  });
+
+  // The models overview (D64): the read only. It checks the sender itself, and no key crosses it.
+  ipcMain.handle(IPC_CHANNELS.modelsOverview, (event: IpcMainInvokeEvent) => {
+    return modelsCallsOrThrow().overview({
+      senderId: event.sender.id,
+      frameUrl: event.senderFrame?.url,
+    });
   });
 
   // The Projects screen (D46): the read-only list, and the project action. Each checks the sender itself.
@@ -804,6 +822,25 @@ async function setUpProjects(): Promise<void> {
     logger: log,
   });
   await servers.load();
+
+  // The models store (D64) lives in app data beside the saved servers; its keys are in the secret store. Each successful
+  // write pushes the new overview to the main window (the calls module), so the Models page reads again.
+  const models = createModelStore({
+    filePath: join(app.getPath('userData'), MODELS_FILE_NAME),
+    secrets,
+    logger: log,
+    onChange: () => modelsCalls?.changed(),
+  });
+  await models.load();
+  modelsCalls = createModelsCalls({
+    isTrustedSender: senderOf,
+    store: models,
+    push: (snapshot) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(EVENT_CHANNELS.modelsChanged, snapshot);
+      }
+    },
+  });
 
   // The chat sessions (D51) live in app data beside the projects. They are loaded here, before the window opens.
   const sessionStore = createSessionStore({

@@ -15,6 +15,7 @@ import {
   type StorySourceResult,
 } from '../shared/bridge';
 import type { ActivityRecord } from '../shared/build-activity';
+import type { ModelsSnapshot } from '../shared/models-overview';
 import type {
   AddProjectRequest,
   AddProjectResult,
@@ -295,6 +296,19 @@ const harness: HarnessBridge = {
         project: projectId,
         feature,
       }) as Promise<OpenPullRequestResult>,
+  },
+  // The models overview (D64). The read takes no argument; main checks the sender. The push passes the snapshot only.
+  models: {
+    overview: () => ipcRenderer.invoke(IPC_CHANNELS.modelsOverview) as Promise<ModelsSnapshot>,
+    onChanged: (cb: (snapshot: ModelsSnapshot) => void) => {
+      const listener = (_event: IpcRendererEvent, snapshot: ModelsSnapshot) => {
+        cb(snapshot);
+      };
+      ipcRenderer.on(EVENT_CHANNELS.modelsChanged, listener);
+      return () => {
+        ipcRenderer.removeListener(EVENT_CHANNELS.modelsChanged, listener);
+      };
+    },
   },
   window: {
     minimize: () => ipcRenderer.invoke(IPC_CHANNELS.windowMinimize) as Promise<void>,
