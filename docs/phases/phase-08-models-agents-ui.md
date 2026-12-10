@@ -92,7 +92,7 @@ Status: in progress · Started: <date>
 
 ## Follow-ups
 
-- (none yet)
+- Row 1 (`p8-providers-overview`) follow-ups are listed in [`phase-08-progress.md`](phase-08-progress.md#follow-ups).
 
 ## Phase summary
 

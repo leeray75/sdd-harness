@@ -491,6 +491,15 @@ The build's activity is recorded while it runs and shown in the Builds page's Ac
 - **Call and push.** `harness:build-activity` (sender check, then the request shape, a known project and a valid feature slug; the project need not be reachable, because the log is app data) returns the feature's records, oldest first, or an empty list. `harness:build-activity-changed` (`{ project, feature }`) is sent after each write, clear and removal, and the Builds page reads again on it.
 - **Derivation** (`src/shared/build-activity.ts`). Pure: the record types, the parser of a stored record, the line of each record (local H:MM:SS time, actor word, fixed text, tone) and the four filters (All, Files, Tests, Rules). A refused call is a rule line, and so is a revert or a proxy-only network event. The panel is `src/renderer/builds/ActivityLog.tsx`.
 
+## Models (D64)
+
+The Models and agents page (`p8-providers-overview`) reads the providers and the job assignments. It changes no node, event or transition.
+
+- **Store** (`src/main/models/store.ts`). `models.json` in app data, `{ "version": 1, "providers": [...], "assignments": {...} }`, saved whole through the atomic writer and read through the local environment's files part (no `node:fs`). Each provider's key is in the secret store under `provider-<id>`, never in the file. A bad file is renamed aside as `models.json.corrupt-<timestamp>` with one reason-code line, and the store starts empty. Writes run one at a time; `onChange` runs after each successful write.
+- **Derivation** (`src/shared/models-overview.ts`). Pure: the provider cards and their status (connected, online, not reachable, not checked), the facts line, the connected count, the Who does what rows with their first warning and fixed note, and the tools table. The tools table's qualifier cells stand for a tool in `BASE_TOOLS` (`src/shared/jobs.ts`), and a unit test fails when the two disagree.
+- **Calls** (`src/main/models/calls.ts`). `harness:models-overview` (the read; it checks the sender, as the projects channel does) returns `{ providers, assignments }`. `harness:models-changed` is pushed with the same payload after each store write. No key and no secret name crosses either.
+- **Page** (`src/renderer/models/ModelsPage.tsx`). Reads the overview when it opens and applies each push; a read that started before a push is dropped. The Add controls are disabled with their reason. The breadcrumb is "Settings / Models and agents".
+
 ## Where the code is
 
 - `src/shared/workflow.ts`: the ids, the table, the functions, the stages, the event kinds and the human map.

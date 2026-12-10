@@ -5,7 +5,7 @@ import { ProjectsScreen } from './projects/ProjectsScreen';
 import { BuildsPage, type BuildsTarget } from './builds/BuildsPage';
 import { NavRail, type Page } from './shell/NavRail';
 import { NoProvidersBanner } from './shell/NoProvidersBanner';
-import { PlaceholderPage } from './shell/PlaceholderPage';
+import { ModelsPage } from './models/ModelsPage';
 import { TitleBar } from './TitleBar';
 import { WorkspaceScreen, type WorkspaceCommand } from './workspace/WorkspaceScreen';
 import './shell/Shell.css';
@@ -23,7 +23,7 @@ const ADD_LOCATION = ['Projects', 'Add project'] as const;
 const PAGE_LOCATION: Readonly<Record<Exclude<Page, 'projects' | 'workspace'>, readonly string[]>> =
   {
     builds: ['Builds'],
-    models: ['Models'],
+    models: ['Settings', 'Models and agents'],
   };
 
 export function App() {
@@ -163,7 +163,7 @@ export function App() {
               }}
             />
           ) : null}
-          {page === 'models' ? <PlaceholderPage title="Models and agents" /> : null}
+          {page === 'models' ? <ModelsPage /> : null}
           {page === 'projects' && projectsView === 'add' ? (
             <AddProjectWizard onDone={() => setProjectsView('projects')} />
           ) : null}

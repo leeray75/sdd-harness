@@ -1,0 +1,262 @@
+/* The Models and agents page (p8-providers-overview, G4; docs/design/screens/Providers.dc.html). Every colour is a token
+   from styles/tokens.css. The page is the main column alone: the app main supplies the padding, as the placeholder did. */
+
+.models {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-18);
+  min-width: 0;
+}
+
+.models__header {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-12);
+  flex-wrap: wrap;
+}
+
+.models__intro {
+  display: flex;
+  flex: 1 1 260px;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 260px;
+}
+
+.models__title {
+  margin: 0;
+  font-size: var(--size-page-title);
+  font-weight: var(--weight-semibold);
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+
+.models__subtitle {
+  margin: 0;
+  font-size: var(--size-control);
+  color: var(--text-muted);
+}
+
+.models__add {
+  flex: 0 0 auto;
+}
+
+.models__add-button {
+  height: var(--height-button);
+  padding: 0 var(--space-16);
+  border-radius: var(--radius-control);
+  gap: var(--space-8);
+  white-space: nowrap;
+}
+
+/* The tab row: one tab, the current one. */
+.models__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+}
+
+.models__tab {
+  padding: var(--space-8) var(--space-12);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--bg-chip);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--size-control);
+  font-weight: var(--weight-semibold);
+  cursor: default;
+}
+
+.models__alert {
+  margin: 0;
+  font-size: var(--size-control);
+  color: var(--red-text);
+}
+
+.models__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+}
+
+.models__heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-10);
+  flex-wrap: wrap;
+}
+
+.models__section-title {
+  margin: 0;
+  font-size: var(--size-section-title);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+.models__count,
+.models__hint {
+  font-size: var(--size-meta);
+  color: var(--text-muted);
+}
+
+.models__loading {
+  margin: 0;
+  font-size: var(--size-control);
+  color: var(--text-muted);
+}
+
+/* Provider cards: a grid of 240 px or more. */
+.models__cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: var(--space-12);
+}
+
+.models-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-14);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--bg-surface);
+}
+
+.models-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+.models-card__name {
+  font-size: var(--size-body);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.models-chip {
+  padding: 2px var(--space-8);
+  border-radius: var(--radius-pill);
+  font-size: var(--size-label);
+  white-space: nowrap;
+}
+
+.models-chip--ok {
+  background: var(--green-chip);
+  color: var(--green-text);
+}
+
+.models-chip--bad {
+  background: var(--red-chip);
+  color: var(--red-text);
+}
+
+.models-chip--muted {
+  background: var(--bg-chip);
+  color: var(--text-muted);
+}
+
+.models-card__address {
+  font-family: var(--font-mono);
+  font-size: var(--size-label);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.models-card__facts {
+  font-size: var(--size-meta);
+  color: var(--text-muted);
+}
+
+/* The disabled add card: dashed, and its reason as its title and description. */
+.models-add {
+  display: flex;
+  min-width: 0;
+}
+
+.models-add-card {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-8);
+  min-height: 90px;
+  padding: var(--space-14);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-panel);
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-size: var(--size-control);
+  cursor: not-allowed;
+}
+
+/* Tables: the design's bordered wrap, a header row on the rail colour, and rows with a top rule. */
+.models__table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+}
+
+.models-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-ui);
+  font-size: var(--size-control);
+  color: var(--text-primary);
+}
+
+.models-table--who {
+  min-width: 620px;
+}
+
+.models-table--tools {
+  min-width: 700px;
+}
+
+.models-table thead th {
+  padding: 10px var(--space-12);
+  background: var(--bg-rail);
+  color: var(--text-faint);
+  font-size: var(--size-label);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.05em;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.models-table tbody tr {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.models-table td {
+  padding: 10px var(--space-12);
+  vertical-align: top;
+}
+
+.models-table__job {
+  padding: 10px var(--space-12);
+  font-weight: var(--weight-semibold);
+  text-align: left;
+  vertical-align: top;
+}
+
+.models__note {
+  font-size: var(--size-meta);
+  color: var(--text-secondary);
+}
+
+.models__note--warning {
+  color: var(--amber-text);
+}
+
+.models__check {
+  color: var(--green-strong);
+}
+
+.models__dash {
+  color: var(--text-faint);
+}

@@ -44,6 +44,7 @@ import type { LedgerFile } from './spec-docs';
 import type { CarrySummaryResult, OpenPullRequestResult } from './next-feature';
 import type { PathId } from './workflow';
 import type { ActivityRecord } from './build-activity';
+import type { ModelsSnapshot } from './models-overview';
 
 /** The five documents the pane reads, by file name (D57). */
 export type FeatureDocName = 'PLAN.md' | 'SPECS.md' | 'tasks.md' | 'SUBTASK.md' | 'SUMMARY.md';
@@ -208,6 +209,7 @@ export const IPC_CHANNELS = {
   approvePlan: 'harness:approve-plan',
   carrySummary: 'harness:carry-summary',
   openPullRequest: 'harness:open-pull-request',
+  modelsOverview: 'harness:models-overview',
 } as const;
 
 /** The result of Approve plan (D58): done, or the fixed reason it was refused. */
@@ -222,6 +224,7 @@ export const EVENT_CHANNELS = {
   featureDocsChanged: 'harness:feature-docs-changed',
   buildChanged: 'harness:build-changed',
   buildActivityChanged: 'harness:build-activity-changed',
+  modelsChanged: 'harness:models-changed',
 } as const;
 
 /** The result of a build call (D59): done, or the fixed reason it was refused. */
@@ -457,5 +460,15 @@ export interface HarnessBridge {
     carrySummary(projectId: string, feature: string): Promise<CarrySummaryResult>;
     /** Opens GitHub's new pull request page for the feature's pushed branch (AC3). */
     openPullRequest(projectId: string, feature: string): Promise<OpenPullRequestResult>;
+  };
+  /**
+   * The models store's overview (p8-providers-overview, D64): the providers and the job assignments. Main checks the
+   * sender of the call and of each push; no key and no secret name crosses this member.
+   */
+  models: {
+    /** The overview. Rejects for a sender that is not the app window. */
+    overview(): Promise<ModelsSnapshot>;
+    /** Calls `cb` with the new overview after each write of the store. Returns a function that removes this listener. */
+    onChanged(cb: (snapshot: ModelsSnapshot) => void): () => void;
   };
 }

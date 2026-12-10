@@ -382,6 +382,22 @@ The Activity panel follows the aside of `design/screens/Build.dc.html` and the d
 - **Add a server.** Preset cards fill the address format: vLLM, Ollama (OpenAI-compatible, `:11434/v1`), LM Studio, llama.cpp, TGI/SGLang, LiteLLM, agentgateway, and Other (any OpenAI- or Anthropic-format URL). Then name, address, optional key and headers, and a "private server" checkbox for self-hosted-only projects.
 - **Test and assign.** Three tests per model (chat, use tools, edit a file and run tests), context and speed, a "good for" label, then job checkboxes. Jobs a model can't do are disabled with the reason.
 
+### Built and kept differences (p8-providers-overview, G5)
+
+The overview is built: the title and subtitle, the Add provider button and the Add a self-hosted server card (both disabled, with the reason "Adding providers comes in a later version."), the one tab, the provider cards with their chips, the Who does what table with its notes, and the tools table. It reads the store through `src/shared/models-overview.ts` (D64). At 1440 by 900 it lines up with `Providers.png`: the same columns, the same card grid, the same chip colours and the same table rules. The differences the build keeps:
+
+- **One tab, "Models and providers".** The design's other five tabs (Agents and tools, Workflow rules, Project defaults, Usage and budgets, Appearance) come in later phases or with the project overrides.
+- **Disabled add controls with their reason.** Add provider and Add a self-hosted server are drawn and disabled; the reason shows as the title and as the description, as on the other pages (D46). They are enabled by `p8-add-server`.
+- **Model ids instead of display names.** "Claude Sonnet 5.5" in the design is "claude-sonnet-5-5", the id the provider lists. Display names come in phase 9.
+- **The facts line starts with the server type.** The design's Ollama card reads "6 models · this computer"; the spec's facts line puts the preset label first ("Ollama · 6 models · this computer"), so a server card names its type. A kept difference.
+- **The "If it fails" column is the backup.** The design's column name is kept; its values are the job's backup model, as the store holds them.
+- **The reader's note wording.** The design's "32k context: big files are split" is "32k context: big files may not fit", the warning the spec fixes; the note is shown amber as in the design.
+- **The other jobs' notes are the fixed ones.** The design's "Passed the edit-and-run test" and "Must differ from the writer" wording for the writer is "Needs tools to edit and run tests", the spec's fixed note.
+- **No "key expires in 3 days" chip.** A key expiry is not in the store (phase 9); the LiteLLM card of the design is not drawn.
+- **A "not checked" state.** A provider with no check shows a muted "not checked" chip, and "not reachable" in red when its check failed. The design draws only connected and online.
+- **The no-model banner.** In a run with no chat model the app's No providers banner shows above the page, as on every page; the design's capture has no banner.
+- **The disabled Add provider button.** Its disabled colour is the button's own; the design's blue is for the enabled button.
+
 ### Projects (page 4)
 
 - **Projects.** Cards with environment, path, a six-segment stage bar, the state in words and its one action (amber for decisions). A right panel collects Needs you items from all projects, then Running and Shipped this week.

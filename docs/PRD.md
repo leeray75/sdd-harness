@@ -155,6 +155,8 @@ Design: `Providers.dc.html`, `Models2Add.dc.html`, `Models3Test.dc.html`.
 - Three tests per model (chat, use tools, edit a file and run tests); a model that fails tool use can't write or review code.
 - "Who does what" with a backup model per job; per-project override including "self-hosted only".
 
+Built so far (`p8-providers-overview`, D64): the models store in app data, `models.json`, with each provider's key in the secret store and no key in the file or the window; and the Models and agents overview: the provider cards with their status, the "Who does what" table with its warnings, and the tools table read from the app's tool table. Adding, testing and assigning models come in the next Phase 8 subtasks.
+
 Acceptance:
 
 - [ ] Keys never appear in logs, project files or exported sessions.
