@@ -244,6 +244,14 @@ The Activity panel of the Builds page's side panel, under the facts. It is drawn
 - **Scrolling.** The list keeps the view at the end while lines arrive. A scroll up stops that, and a return to the end starts it again.
 - **Empty states.** "No activity yet." when the feature has no records; "Nothing in this filter yet." when the filter in view matches none.
 
+### Decision screens (p7-decision-screens, D63)
+
+The Builds page draws two screens in place of its main column, from `src/renderer/builds/`, styles in `DecisionScreens.css` (tokens only, focus rings on every control).
+
+- **Spec problem** (`SpecProblemScreen.tsx`, Build2Paused): an amber banner with a padlock, a title ("Build paused: the problem is in the spec, not the code") and a line that says who found the problem, what it is, and that the code so far is kept, uncommitted. Two cards, labelled "Spec" and "Conflicts with", side by side at 1440 wide and stacked below 960 px. Then "How do you want to handle it?" over the three choice cards (the choice-card styles of `BuildChoiceCards.css`). While a revised spec waits, the choices give way to one line, "The changed spec is waiting for your approval in the chat", and a Back to chat button. The suggested spec change is a side block above Activity: the hint, or a line diff in which removed lines start with "−" and added lines with "+", in `--red-text` and `--green-text`; a gap line reads "…".
+- **Round limit** (`RoundLimitScreen.tsx`, Build3Limit): the round cards, then an amber banner "n of n rounds used · k issues left" with the line "The app stops automatic fixing after n rounds so a build can't loop forever.", then "The open issue" (or "The open issues") as a table with the columns Issue, Severity and Location, the failing criteria under it, and "Your options" as the three review actions.
+- **The choices** are one radio group each (a fieldset with its legend), every card a real input with its label. The recommended card is outlined in `--accent` and selected first. A disabled card shows its reason under its text, and is linked to its input. One Confirm button runs the selected choice; a refusal shows its reason under the button. With the project unreachable, every input is disabled.
+
 ### Forms
 
 Labels above fields (12px, `text/muted`). Inputs 38–40px, `bg/app` fill, `border/control`. URLs, keys and model ids in mono. Secrets in password fields, stored in the OS keychain (Electron `safeStorage`), never in project files. Toggles are `input type="checkbox" role="switch"`; rules the app requires are shown on and disabled.
@@ -328,6 +336,23 @@ Checked against the captures of the local e2e run (`test-results/build-view/buil
 - **An empty issues table keeps its header and says "No issues found in this revision yet."** The design draws no empty state; the row is a full-width cell.
 - **The Next bar shows the state the build is in.** Test (g) is an interrupted build (Start build only), and test (h) is a build waiting on the result (Approve & push, Ask for changes, Not yet). The design shows its own sample state (Back to chat and Pause).
 - **The reader's card and the Tasks rows follow the earlier list.** The reader shows "not used", and the Tasks panel has no Elapsed, Cost or Activity, as above.
+
+### Kept differences from the Build designs (p7-decision-screens, G5)
+
+The three Build screens were captured at 1440 by 900 by the e2e (`test-results/build-view/builds-page-build.png`, `builds-page-spec-problem.png` and `builds-page-round-limit.png`, the tests (h), (j) and (k) of `tests/e2e/build-view.spec.ts`) and compared with `design/png/Build.png`, `Build2Paused.png` and `Build3Limit.png`. The layout matches in each: the banner, the two cards, the choices and the suggested change above Activity on the pause; the banner, the round cards, the table, the failing criteria and the options on the limit. The differences kept are:
+
+- **The choice wording is the app's own.** "Revise the spec", "Continue as a deviation" and "Stop the build" on the pause, and "Ask for changes", "Approve & push" and "Not yet" on the limit, where the design says "Update the spec", "Keep the spec as it is", "Stop build", "Approve as it is" and "Not yet". The Workspace's cards and the Next bar use the app's words, so the two places agree (D63).
+- **The open-issue table has no Measured and no Limit column.** The reviewer's report gives an issue, its severity and its location; the table shows those, and the failing criteria under it (D63).
+- **No Elapsed and no Cost in the facts.** The app does not time or price a build; both are phase 8.
+- **The diff is shown only after Revise.** Before a choice the suggested change is the hint (the reviewer's suggested fix), not a drafted diff. Claude drafts a revision only after the person chooses Revise the spec, which keeps the build loop's transitions unchanged (D63).
+- **The proposed row shows only while a revision waits.** The design lists the drafted task (T8, "proposed") under the pause; the app has no drafted task until Revise, so the Tasks panel shows the rows of the current `tasks.md` at the pause.
+- **The pause's banner line is the record's text**, "The reviewer found: <problem> (spec line: …). The code so far is kept, uncommitted.", not the design's longer sentence, which needs the reviewer's own prose.
+- **The cards show the record's texts in the mono face,** the spec's words and the source, not the design's sans text.
+- **Choices are a plain line each, with a Confirm button** under the group, and the choice cards are 560 px wide; the design's cards are full width with two-line explanations, and its buttons sit in the Next bar. The Next bar keeps its own sentence and buttons, so on the pause it reads "The build is paused on a spec problem", not the design's "Decide how to handle the spec problem".
+- **The round-limit banner has no icon, and the choices have no explanation line.** The banner's amber and its text carry the status; the design's alert icon and its explanations are not drawn.
+- **The round cards are the existing ones.** Their wording ("Found issues · 1 finding") and their plain last card are the p7-rounds-agents-issues cards; the design's wording ("2 issues") and its amber last round are not drawn.
+- **The limit screen is taller than the design at 900 px,** so the page scrolls to reach the Next bar; the design fits the same content in 900 px.
+- **The captures show a fixture's state.** The default Build capture is a clean build that has ended (the design shows a build in progress); the names, the ticket, the branch and the counts are the fixture's, not the design's.
 
 ### Kept differences from the Build design (p7-activity-log)
 

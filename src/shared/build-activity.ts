@@ -45,7 +45,8 @@ export type AppEvent =
   | { kind: 'build-done'; clean: boolean }
   | { kind: 'build-stopped' }
   | { kind: 'build-failed' }
-  | { kind: 'change-round-started'; u: number };
+  | { kind: 'change-round-started'; u: number }
+  | { kind: 'revision-base-missing' };
 
 /** One tool call: allowed (it ran) or refused (with the fixed reason of the gate or the before-gate). */
 export interface ToolActivityRecord {
@@ -238,6 +239,8 @@ export function parseAppEvent(value: unknown): AppEvent | null {
       const u = value['u'];
       return isCount(u, 1000) ? { kind: 'change-round-started', u } : null;
     }
+    case 'revision-base-missing':
+      return { kind: 'revision-base-missing' };
     default:
       return null;
   }
@@ -407,6 +410,8 @@ export function appText(event: AppEvent): { text: string; tone: ActivityTone } {
       return { text: 'build failed', tone: 'app' };
     case 'change-round-started':
       return { text: `change round ${event.u} started`, tone: 'app' };
+    case 'revision-base-missing':
+      return { text: "the approved spec wasn't copied, so the change can't be shown", tone: 'app' };
   }
 }
 

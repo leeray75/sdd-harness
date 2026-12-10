@@ -1,0 +1,8 @@
+data: {"id":"build-issues-3","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{"role":"assistant","content":"## Review round 3\nVerdict: ISSUES\nSummary: One defect left.\n### Findings\n- id: R3-1\n  severity: major\n  location: src/demo.ts:4\n  problem: the value is still wrong\n  evidence: src/demo.ts line 4\n  suggested fix: use the right value\n- id: R3-2\n  severity: minor\n  location: src/demo.ts:5\n  problem: the name is off\n  evidence: src/demo.ts line 5\n  suggested fix: rename it\n"},"finish_reason":null}]}
+
+data: {"id":"build-issues-3","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: {"id":"build-issues-3","object":"chat.completion.chunk","created":1,"model":"fake","choices":[],"usage":{"prompt_tokens":120,"total_tokens":154,"completion_tokens":34}}
+
+data: [DONE]
+

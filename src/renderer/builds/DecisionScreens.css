@@ -1,0 +1,237 @@
+/* The Builds page's decision screens (p7-decision-screens, G4; design-notes §6 "Decision screens"): tokens only, no hex and
+   no rgb or hsl. The banner's colour is never its only sign: it has a padlock or a title. The choice cards reuse the
+   styles of BuildChoiceCards.css. */
+
+.decision-screen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  min-width: 0;
+}
+
+.decision-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-16);
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border-subtle);
+}
+
+.decision-banner--amber {
+  background: var(--amber-panel);
+  border-color: var(--amber-panel-border);
+}
+
+.decision-banner__icon {
+  flex: none;
+  margin-top: var(--space-2);
+  color: var(--amber-text);
+}
+
+.decision-banner__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.decision-banner__title {
+  margin: 0;
+  font-size: var(--size-body);
+  font-weight: var(--weight-semibold);
+  color: var(--amber-text);
+}
+
+.decision-banner__text {
+  margin: 0;
+  font-size: var(--size-meta);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.decision-cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-12);
+}
+
+@media (max-width: 960px) {
+  .decision-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.decision-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-16);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-card);
+  background: var(--bg-surface);
+  min-width: 0;
+}
+
+.decision-card__head {
+  margin: 0;
+  font-size: var(--size-label);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--letter-spacing-label);
+  color: var(--text-muted);
+}
+
+.decision-card__text {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--size-meta);
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.decision-card__text--fallback {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.decision-waiting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  flex-wrap: wrap;
+}
+
+.decision-waiting__text {
+  margin: 0;
+  font-size: var(--size-body);
+  color: var(--text-primary);
+}
+
+.decision-section__head {
+  margin: 0;
+  font-size: var(--size-body);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+.decision-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+}
+
+.decision-table-wrap:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.decision-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--size-meta);
+  color: var(--text-primary);
+}
+
+.decision-table th,
+.decision-table td {
+  padding: var(--space-8) var(--space-12);
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.decision-table th {
+  font-size: var(--size-label);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--letter-spacing-label);
+  color: var(--text-muted);
+}
+
+.decision-table__id {
+  font-family: var(--font-mono);
+  font-weight: var(--weight-semibold);
+}
+
+.decision-table__location {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.decision-table__failing {
+  margin: 0;
+  font-size: var(--size-meta);
+  color: var(--text-muted);
+}
+
+.decision-suggest {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-16);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--bg-surface);
+}
+
+.decision-suggest__head {
+  margin: 0;
+  font-size: var(--size-label);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--letter-spacing-label);
+  color: var(--text-muted);
+}
+
+.decision-suggest__text {
+  margin: 0;
+  font-size: var(--size-meta);
+  color: var(--text-secondary);
+}
+
+.decision-diff {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-mono);
+  font-size: var(--size-meta);
+  overflow-x: auto;
+}
+
+.decision-diff__line {
+  display: flex;
+  gap: var(--space-8);
+  padding: 0 var(--space-4);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.decision-diff__mark {
+  flex: none;
+  width: 1ch;
+  font-weight: var(--weight-semibold);
+}
+
+.decision-diff__line--removed {
+  color: var(--red-text);
+}
+
+.decision-diff__line--added {
+  color: var(--green-text);
+}
+
+.decision-diff__line--context {
+  color: var(--text-secondary);
+}
+
+.decision-diff__line--gap {
+  color: var(--text-faint);
+}
+
+.decision-screen button:focus-visible,
+.decision-screen input:focus-visible,
+.decision-screen a:focus-visible,
+.decision-suggest:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

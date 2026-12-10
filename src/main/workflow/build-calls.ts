@@ -115,6 +115,7 @@ function noBuild(): BuildStateResult {
     pausedBy: null,
     revisionsLeft: 2,
     pauseRequested: false,
+    revisionBase: null,
   };
 }
 
@@ -371,6 +372,8 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
         pausedBy: controller.pausedBy(),
         revisionsLeft: controller.revisionsLeft(),
         pauseRequested: controller.isPauseRequested(),
+        // D63: the approved copy is sent only while a revision waits for its approval.
+        revisionBase: controller.awaitingRevision() ? controller.revisionBase() : null,
       };
     },
 

@@ -17,6 +17,7 @@ import { DEFAULT_POLICY_CONTEXT, type PolicyContext } from '../../src/main/polic
 import type { ToolRunner } from '../../src/main/agent/router';
 import { detectFolder, type DetectInput } from '../../src/shared/spec-detect';
 import { parseLedger } from '../../src/shared/spec-docs';
+import { specProblemDetailOf } from '../../src/shared/build-run';
 import {
   createScriptedProvider,
   type ScriptedRequest,
@@ -480,6 +481,61 @@ describe("pauses and the person's choice (AC3)", () => {
     expect(readDoc('SUMMARY.md')).toContain('Review rounds: 2, change rounds: 0');
   });
 
+  it('records a reviewer spec-change as the spec problem fields, and writes them as sub-lines (D63)', async () => {
+    await lockFeature(SPEC_V1);
+    const { controller } = await makeController({
+      writer: [{ text: IMPL_OK }, { text: fixAnalysis(1, 'R1-1') }],
+      reviewer: [{ text: REVIEW_SPEC(1) }, { text: REVIEW_PASS(2) }],
+    });
+    await controller.start();
+    const ledger = readDoc('build-ledger.md');
+    expect(ledger).toContain('  spec text: "the limit is 3 or 4"');
+    expect(ledger).toContain('  conflicts with: "SPECS.md line 5"');
+    expect(ledger).toContain('  suggestion: "name one value"');
+    expect(specProblemDetailOf(ledger)).toMatchObject({
+      specText: 'the limit is 3 or 4',
+      source: 'SPECS.md line 5',
+      suggestion: 'name one value',
+    });
+  });
+
+  it("reads a writer's NEEDS-SPEC-CHANGE line tolerantly, and leaves the fields it cannot read empty (D63)", async () => {
+    await lockFeature(SPEC_V1);
+    const conflict = IMPL_NEEDS.replace(
+      'NEEDS-SPEC-CHANGE in T2: "the gate allows two files" is unclear.',
+      'NEEDS-SPEC-CHANGE in T2: "the gate allows two files" conflicts with src/gate.ts rule: "max one file". Candidates: allow one file; allow two files.',
+    );
+    const { controller } = await makeController({ writer: [{ text: conflict }], reviewer: [] });
+    expect(await controller.start()).toMatchObject({ kind: 'paused' });
+    const ledger = readDoc('build-ledger.md');
+    expect(specProblemDetailOf(ledger)).toMatchObject({
+      specText: 'the gate allows two files',
+      source: 'src/gate.ts rule',
+      suggestion: 'allow one file; allow two files.',
+    });
+  });
+
+  it('writes no sub-lines for a writer line that names none of the three fields', async () => {
+    await lockFeature(SPEC_V1);
+    const bare = IMPL_NEEDS.replace(
+      'NEEDS-SPEC-CHANGE in T2: "the gate allows two files" is unclear.',
+      'NEEDS-SPEC-CHANGE in T2: the gate is unclear.',
+    );
+    const { controller } = await makeController({ writer: [{ text: bare }], reviewer: [] });
+    await controller.start();
+    const ledger = readDoc('build-ledger.md');
+    expect(ledger).not.toContain('  spec text:');
+    expect(ledger).not.toContain('  conflicts with:');
+    expect(ledger).not.toContain('  suggestion:');
+    expect(specProblemDetailOf(ledger)).toEqual({
+      problem: expect.stringContaining('NEEDS-SPEC-CHANGE in T2'),
+      step: 'writer, Mode 1',
+      specText: '',
+      source: '',
+      suggestion: '',
+    });
+  });
+
   it('does not reset the counter on continue: three reviews still end the build', async () => {
     await lockFeature(SPEC_V1);
     const { controller, requests } = await makeController({
@@ -535,6 +591,52 @@ describe("pauses and the person's choice (AC3)", () => {
     expect(mode3).toContain('approved again');
     expect(mode3).toContain('- id: R1-1');
     expect(readDoc('build-ledger.md')).toContain('## Implementation, revision 2 (Mode 3)');
+  });
+
+  it('copies SPECS.md and tasks.md at Revise, holds the copy only while the revision waits, and clears it on approval (D63)', async () => {
+    await lockFeature(SPEC_V1);
+    const tasksV1 = '# Tasks\n\n- [x] **T1 — first**\n';
+    await writeFile(folderPath('tasks.md'), tasksV1);
+    const events: AppEvent[] = [];
+    const { controller } = await makeController(
+      {
+        writer: [{ text: IMPL_OK }, { text: `${fixAnalysis(1, 'R1-1')}\n${IMPL_OK}` }],
+        reviewer: [{ text: REVIEW_SPEC(1) }, { text: REVIEW_PASS(1) }],
+      },
+      { onActivity: (event) => events.push(event) },
+    );
+    await controller.start();
+    expect(controller.revisionBase()).toBeNull();
+
+    await controller.resume('revise');
+    expect(controller.revisionBase()).toEqual({ spec: SPEC_V1, tasks: tasksV1 });
+    // The human-only edit changes the file; the copy keeps the approved text.
+    await writeFile(folderPath('SPECS.md'), SPEC_V2);
+    expect(controller.revisionBase()).toEqual({ spec: SPEC_V1, tasks: tasksV1 });
+    expect(events).not.toContainEqual({ kind: 'revision-base-missing' });
+
+    await lockFeature(SPEC_V2);
+    expect(await controller.approved()).toEqual({ kind: 'done', outcome: 'Clean' });
+    expect(controller.revisionBase()).toBeNull();
+  });
+
+  it('still revises when the approved copy cannot be read: the base is null and the log gets one line', async () => {
+    await lockFeature(SPEC_V1);
+    // No tasks.md: the copy of that file fails, so the base is null.
+    const events: AppEvent[] = [];
+    const { controller } = await makeController(
+      {
+        writer: [{ text: IMPL_OK }],
+        reviewer: [{ text: REVIEW_SPEC(1) }],
+      },
+      { onActivity: (event) => events.push(event) },
+    );
+    await controller.start();
+    expect(await controller.resume('revise')).toEqual({ kind: 'awaiting-approval' });
+    expect(controller.node()).toBe('spec-changed');
+    expect(controller.revisionBase()).toBeNull();
+    expect(events.filter((event) => event.kind === 'revision-base-missing')).toHaveLength(1);
+    expect(JSON.stringify(events)).not.toContain(SPEC_V1.slice(0, 20));
   });
 
   it('allows two revisions, and a spec problem in Mode 3 can pause again', async () => {
@@ -1141,6 +1243,7 @@ describe('the build activity of the controller (p7-activity-log, G1)', () => {
 
   it('a spec revision: the revision number of the new revision starts', async () => {
     await lockFeature(SPEC_V1);
+    await writeFile(folderPath('tasks.md'), '# Tasks\n');
     const { events, onActivity } = collect();
     const { controller } = await makeController(
       { writer: [{ text: IMPL_NEEDS }], reviewer: [] },

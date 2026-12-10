@@ -61,7 +61,7 @@ The result is pass or fail for each row. A fail row does not by itself make the 
   location: <path>:<line>
   spec line: "<the quoted conflicting spec line>"
   problem: <why the code cannot satisfy it as written>
-  evidence: <what you read>
+  evidence: <name the conflicting source (a rule, file or text) and quote it>
   suggested fix: <how the spec could be revised>
 
 ### Needs a runtime check (optional, not defects)

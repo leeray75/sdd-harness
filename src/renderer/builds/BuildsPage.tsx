@@ -13,12 +13,24 @@ import { TicketChip } from '../workspace/HeaderChips';
 import { StageStepper } from '../workspace/StageStepper';
 import { TasksRows } from '../workspace/TasksRows';
 import type { BuildStateResult } from '../../shared/bridge';
-import { isPushed, nextBuildOf, type BarTarget } from '../workspace/next-bar-calls';
+import {
+  approveResultCall,
+  isPushed,
+  nextBuildOf,
+  resumeBuildCall,
+  reviseBuildCall,
+  type BarActionResult,
+  type BarTarget,
+} from '../workspace/next-bar-calls';
 import { NextBarView } from '../workspace/NextBar';
 import { nextBarOf, type NextBarInput } from '../../shared/next-bar';
+import { decisionFactsOf, type DecisionChoiceId } from '../../shared/decision-screens';
+import { CHAT_REASONS } from '../../shared/chat-sessions';
 import { BuildMainColumn } from './BuildMain';
 import { buildsBarHandlers } from './builds-bar';
 import { ActivityLog } from './ActivityLog';
+import { RoundLimitScreen } from './RoundLimitScreen';
+import { SpecProblemScreen, SuggestedChangeBlock } from './SpecProblemScreen';
 import type { ActivityRecord } from '../../shared/build-activity';
 import './BuildsPage.css';
 
@@ -43,6 +55,7 @@ export const BUILDS_TEXTS = {
   factsLabel: 'Build facts',
   rounds: 'Rounds',
   spec: 'Spec',
+  proposedNote: 'Added only if you approve the changed spec.',
   noTarget: {
     heading: 'No build to show',
     text: 'Pick a feature in the Workspace, then open its build with See every step.',
@@ -82,6 +95,13 @@ export interface BuildsViewProps {
   main?: BuildMain | null;
   /** The page's own Next bar, drawn below the main column (p7-rounds-agents-issues, G6); null or absent when none. */
   nextBar?: ReactNode;
+  /**
+   * A decision screen (p7-decision-screens, G4), drawn in place of the main column while the build is paused for a spec
+   * problem or ends at the round limit; null or absent for the normal main column.
+   */
+  mainScreen?: ReactNode;
+  /** The suggested spec change of the side panel, above Activity, while the spec-problem screen shows; null or absent. */
+  sideSuggestion?: ReactNode;
   /** The Activity log of the side panel, under the facts (p7-activity-log, G7); null or absent when none. */
   activity?: ReactNode;
   /** build-ledger.md's text, for the Build ledger reader; null when absent. */
@@ -151,6 +171,8 @@ export function BuildsView({
   tasks,
   main = null,
   nextBar = null,
+  mainScreen = null,
+  sideSuggestion = null,
   activity = null,
   ledgerText,
   unreachable,
@@ -216,7 +238,7 @@ export function BuildsView({
           />
         ) : (
           <section className="builds-page__main" aria-label="Build rows">
-            {main === null ? null : <BuildMainColumn main={main} />}
+            {mainScreen ?? (main === null ? null : <BuildMainColumn main={main} />)}
             {nextBar}
           </section>
         )}
@@ -225,6 +247,9 @@ export function BuildsView({
         <aside className="builds-page__side" aria-label="Build side panel">
           <section aria-label="Tasks" className="builds-page__panel">
             <TasksRows tasks={tasks} heading />
+            {tasks.rows.some((row) => row.state === 'proposed') ? (
+              <p className="builds-page__note">{BUILDS_TEXTS.proposedNote}</p>
+            ) : null}
           </section>
           <dl className="builds-page__facts" aria-label={BUILDS_TEXTS.factsLabel}>
             <dt>{BUILDS_TEXTS.rounds}</dt>
@@ -232,6 +257,7 @@ export function BuildsView({
             <dt>{BUILDS_TEXTS.spec}</dt>
             <dd>{facts.spec}</dd>
           </dl>
+          {sideSuggestion}
           {activity}
         </aside>
       )}
@@ -366,8 +392,12 @@ export function BuildsPage({ target, onBackToChat, noModel }: BuildsPageProps): 
   const current = read !== null && read.key === key ? read : null;
   const docs = current?.docs ?? null;
   const ledgerText = docs === null ? null : docs.build.ledgerText;
+  // The decision screen (p7-decision-screens, G3): the spec-problem pause or the round limit, from the documents and the state.
+  const decision = docs === null ? null : decisionFactsOf({ docs, build: current?.state ?? null });
+  const proposed =
+    decision?.kind === 'spec-problem' ? decision.proposed.map((task) => task.title) : [];
   // A feature with no ledger has no build: the page shows its empty state, not the rows of tasks.md.
-  const tasks = docs === null || ledgerText === null ? null : buildTasksOfDocs(docs);
+  const tasks = docs === null || ledgerText === null ? null : buildTasksOfDocs(docs, proposed);
   const ticket = docs === null ? '' : parseSpecs(docs.files['SPECS.md'].text).ticket;
   const branch = docs?.branch ?? null;
   const knownRepo = repo !== null && repo.project === projectId ? repo.repo : null;
@@ -434,6 +464,48 @@ export function BuildsPage({ target, onBackToChat, noModel }: BuildsPageProps): 
       />
     );
 
+  // The decision screens (p7-decision-screens, G4): each choice runs the call the Workspace's cards and the Next bar run.
+  // Not yet changes nothing and keeps the page; Ask for changes goes back to the chat.
+  function decide(id: DecisionChoiceId): Promise<BarActionResult> {
+    if (barTarget === null) return Promise.resolve({ ok: false, reason: CHAT_REASONS.request });
+    switch (id) {
+      case 'revise':
+        return reviseBuildCall(barTarget);
+      case 'continue':
+        return resumeBuildCall(barTarget, 'continue');
+      case 'stop':
+        return resumeBuildCall(barTarget, 'stop');
+      case 'approve-and-push':
+        return approveResultCall(barTarget, commitMessage);
+      case 'ask-for-changes':
+        onBackToChat();
+        return Promise.resolve({ ok: true });
+      case 'not-yet':
+        return Promise.resolve({ ok: true });
+    }
+  }
+  const unreachable = current?.unreachable ?? false;
+  const screen =
+    decision === null ? null : decision.kind === 'spec-problem' ? (
+      <SpecProblemScreen
+        facts={decision}
+        disabled={unreachable}
+        onChoice={decide}
+        onBackToChat={onBackToChat}
+      />
+    ) : (
+      <RoundLimitScreen
+        facts={decision}
+        rounds={main?.rounds ?? null}
+        disabled={unreachable}
+        onChoice={decide}
+      />
+    );
+  const sideSuggestion =
+    decision?.kind === 'spec-problem' ? (
+      <SuggestedChangeBlock suggestion={decision.suggestion} />
+    ) : null;
+
   return (
     <BuildsView
       feature={feature}
@@ -444,6 +516,8 @@ export function BuildsPage({ target, onBackToChat, noModel }: BuildsPageProps): 
       tasks={tasks}
       main={main}
       nextBar={nextBar}
+      mainScreen={screen}
+      sideSuggestion={sideSuggestion}
       activity={<ActivityLog records={activityRecords} />}
       ledgerText={ledgerText}
       unreachable={current?.unreachable ?? false}

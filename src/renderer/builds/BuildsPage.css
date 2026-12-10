@@ -77,6 +77,12 @@
   flex-direction: column;
 }
 
+.builds-page__note {
+  margin: var(--space-8) 0 0;
+  font-size: var(--size-meta);
+  color: var(--text-muted);
+}
+
 .builds-page__facts {
   margin: 0;
   display: grid;

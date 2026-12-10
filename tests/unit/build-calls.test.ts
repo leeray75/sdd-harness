@@ -383,7 +383,16 @@ describe('the build state call (D59)', () => {
       pausedBy: null,
       revisionsLeft: 2,
       pauseRequested: false,
+      revisionBase: null,
     });
+  });
+
+  it('gives no approved copy (D63) to a feature with no controller, even for a wrong-shape request', () => {
+    const harness = harnessWith();
+    expect(harness.calls.state(TRUSTED, START).revisionBase).toBeNull();
+    expect(
+      harness.calls.state(TRUSTED, { project: PROJECT, feature: FEATURE, x: 1 }).revisionBase,
+    ).toBeNull();
   });
 
   it('gives the same state to an untrusted sender, and to a request with a wrong shape', () => {
@@ -396,6 +405,55 @@ describe('the build state call (D59)', () => {
     const harness = harnessWith();
     expect(() => harness.calls.resumeAfterApproval(PROJECT, FEATURE)).not.toThrow();
   });
+});
+
+const TASKS_V1 = '# Tasks\n\n- [x] **T1 — first**\n';
+const NEEDS_REPORT = `## Implementation report
+- Tasks completed: none   - Tasks not completed: T2 (spec gap)
+- Changes file: docs/specs/${FEATURE}/changes.md; rows: 0 (created 0, edited 0, deleted 0, moved 0)
+- Checks run: none
+- Deviations or concerns: NEEDS-SPEC-CHANGE in T2: "the gate allows two files" is unclear.
+`;
+
+/** A runner whose writer always reports the spec gap, so the build pauses on a spec problem at its first step. */
+function gapRunner(): JobRunner {
+  return (async () => ({
+    ok: true,
+    text: NEEDS_REPORT,
+    streamed: '',
+    messages: [],
+    usage: null,
+    stopped: 'answered',
+  })) as unknown as JobRunner;
+}
+
+describe('the approved copy on the state call (D63)', () => {
+  it('gives the copy only while a revision waits, and clears it when the approval runs', async () => {
+    await lockFeature();
+    await writeFile(folderPath('tasks.md'), TASKS_V1);
+    const harness = harnessWith({}, gapRunner());
+    expect(await harness.calls.start(TRUSTED, START)).toEqual({ ok: true });
+    // A live controller that is paused, not waiting for a revision: no copy.
+    await vi.waitFor(
+      () => expect(harness.calls.state(TRUSTED, START).pausedBy).toBe('spec problem'),
+      { timeout: 10_000 },
+    );
+    expect(harness.calls.state(TRUSTED, START).revisionBase).toBeNull();
+
+    const revised = await harness.calls.resume(TRUSTED, { ...START, choice: 'revise' });
+    expect(revised.ok).toBe(true);
+    expect(harness.calls.state(TRUSTED, START)).toMatchObject({
+      revisionBase: { spec: SPEC, tasks: TASKS_V1 },
+    });
+
+    // The approval runs the revision: the copy is cleared, and the writer pauses again on the same gap.
+    harness.calls.resumeAfterApproval(PROJECT, FEATURE);
+    await vi.waitFor(
+      () => expect(harness.calls.state(TRUSTED, START).pausedBy).toBe('spec problem'),
+      { timeout: 10_000 },
+    );
+    expect(harness.calls.state(TRUSTED, START).revisionBase).toBeNull();
+  }, 30_000);
 });
 
 describe('the build activity call and the start clear (p7-activity-log, D62)', () => {

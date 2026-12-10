@@ -291,8 +291,24 @@ describe('buildTasksOf: paused', () => {
       state: 'paused-for-revision',
       pausedBy: 'spec problem',
       specProblems: [
-        { revision: 1, step: 'writer, Mode 1', problem: 'Old rule', resolution: 'Settled' },
-        { revision: 1, step: 'writer, Mode 1', problem: 'The spec is wrong', resolution: '' },
+        {
+          revision: 1,
+          step: 'writer, Mode 1',
+          problem: 'Old rule',
+          resolution: 'Settled',
+          specText: '',
+          source: '',
+          suggestion: '',
+        },
+        {
+          revision: 1,
+          step: 'writer, Mode 1',
+          problem: 'The spec is wrong',
+          resolution: '',
+          specText: '',
+          source: '',
+          suggestion: '',
+        },
       ],
       entries: [implementation(1, ['T1'])],
     });
@@ -304,7 +320,17 @@ describe('buildTasksOf: paused', () => {
     const ledgerText = ledgerOf({
       state: 'paused-for-revision',
       pausedBy: 'spec problem',
-      specProblems: [{ revision: 1, step: 'writer, Mode 1', problem: 'Old', resolution: 'Done' }],
+      specProblems: [
+        {
+          revision: 1,
+          step: 'writer, Mode 1',
+          problem: 'Old',
+          resolution: 'Done',
+          specText: '',
+          source: '',
+          suggestion: '',
+        },
+      ],
       entries: [implementation(1, ['T1'])],
     });
     const result = buildTasksOf(input({ ledgerText }));

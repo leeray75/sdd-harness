@@ -97,6 +97,34 @@ function detectLedger(text: string) {
   return detectFolder(input);
 }
 
+describe('renderLedger: the spec problem sub-lines (D63)', () => {
+  const problem = {
+    revision: 1,
+    step: 'reviewer, round 1',
+    problem: 'R1-2: contradictory',
+    resolution: '',
+    specText: 'the limit is 3\nor 4',
+    source: 'SPECS.md line 5',
+    suggestion: '',
+  };
+
+  it('writes one indented sub-line per non-empty field, under the problem line, with line breaks made safe', () => {
+    const text = renderLedger(stateOf({ specProblems: [problem] }));
+    expect(text).toContain(
+      [
+        '## Spec problems',
+        '',
+        '- revision 1, reviewer, round 1: "R1-2: contradictory"',
+        '  spec text: "the limit is 3 or 4"',
+        '  conflicts with: "SPECS.md line 5"',
+        '',
+        '## Carried findings',
+      ].join('\n'),
+    );
+    expect(text).not.toContain('  suggestion:');
+  });
+});
+
 describe('renderLedger', () => {
   it('writes the header lines that parseLedger reads, with no problems', () => {
     const ledger = parseLedger(renderLedger(stateOf()));
@@ -157,6 +185,9 @@ describe('renderLedger', () => {
             step: 'writer, Mode 1',
             problem: 'the spec is silent',
             resolution: 'user chose: continue',
+            specText: '',
+            source: '',
+            suggestion: '',
           },
         ],
         carried: [FINDING],
@@ -463,6 +494,9 @@ describe('renderSummary', () => {
             step: 'reviewer, round 1',
             problem: 'spec line 3 conflicts',
             resolution: 'user chose: stop',
+            specText: '',
+            source: '',
+            suggestion: '',
           },
         ],
         openIssues: ['spec line 3 conflicts'],

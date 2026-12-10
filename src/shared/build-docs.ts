@@ -47,6 +47,49 @@ export interface SpecProblem {
   step: string;
   problem: string;
   resolution: string;
+  /** The spec's words that conflict ('' when not known). D63. */
+  specText: string;
+  /** The rule, file or text the spec conflicts with ('' when not known). D63. */
+  source: string;
+  /** A suggested fix, or the candidate resolutions ('' when not known). D63. */
+  suggestion: string;
+}
+
+/** The three texts of a spec problem record (D63); each is '' when it is not known. */
+export interface SpecProblemFields {
+  specText: string;
+  source: string;
+  suggestion: string;
+}
+
+export const NO_SPEC_PROBLEM_FIELDS: SpecProblemFields = {
+  specText: '',
+  source: '',
+  suggestion: '',
+};
+
+/** The writer's first quoted text: `"…"` or `'…'`. */
+const QUOTED = /"([^"]+)"|'([^']+)'/;
+/** The text after `conflicts with`, to a colon before a quote, a full stop or semicolon, or the end. */
+const CONFLICTS = /conflicts with\s+(.+?)(?=\s*:\s*["']|\s*[.;](?:\s|$)|\s*$)/i;
+/** The candidate resolutions, when the line lists them after a label. */
+const CANDIDATES =
+  /(?:candidate resolutions?|candidates?|resolutions?|suggested fix|suggestion)\s*[:-]\s*(.+)$/i;
+
+/**
+ * Reads a writer's NEEDS-SPEC-CHANGE text tolerantly (D63): the first quoted text is the spec text, the text after
+ * `conflicts with` is the source, and the candidate resolutions are the text after a label such as "Candidates:". A
+ * text with none of these gives '' for each field.
+ */
+export function specProblemFieldsOf(text: string): SpecProblemFields {
+  const quoted = QUOTED.exec(text);
+  const conflicts = CONFLICTS.exec(text);
+  const candidates = CANDIDATES.exec(text);
+  return {
+    specText: quoted ? (quoted[1] ?? quoted[2] ?? '').trim() : '',
+    source: conflicts ? (conflicts[1] ?? '').replace(/^["']|["']$/g, '').trim() : '',
+    suggestion: candidates ? (candidates[1] ?? '').trim() : '',
+  };
 }
 
 /** Everything the two documents show about one feature's build. */
@@ -155,9 +198,15 @@ function entrySection(entry: LedgerEntry): string[] {
   );
 }
 
-function specProblemLine(problem: SpecProblem): string {
+/** The problem's line, then one indented sub-line per non-empty field (D63). */
+function specProblemLines(problem: SpecProblem): string[] {
   const resolution = problem.resolution === '' ? '' : ` (${line(problem.resolution)})`;
-  return `- revision ${problem.revision}, ${line(problem.step)}: "${line(problem.problem)}"${resolution}`;
+  const head = `- revision ${problem.revision}, ${line(problem.step)}: "${line(problem.problem)}"${resolution}`;
+  const subs: string[] = [];
+  if (problem.specText !== '') subs.push(`  spec text: "${line(problem.specText)}"`);
+  if (problem.source !== '') subs.push(`  conflicts with: "${line(problem.source)}"`);
+  if (problem.suggestion !== '') subs.push(`  suggestion: "${line(problem.suggestion)}"`);
+  return [head, ...subs];
 }
 
 function carriedLine(finding: ReviewFinding): string {
@@ -183,7 +232,7 @@ export function renderLedger(state: BuildState): string {
   }
   out.push('', '## Spec problems', '');
   out.push(
-    ...(state.specProblems.length === 0 ? ['none'] : state.specProblems.map(specProblemLine)),
+    ...(state.specProblems.length === 0 ? ['none'] : state.specProblems.flatMap(specProblemLines)),
   );
   out.push('', '## Carried findings', '');
   out.push(...(state.carried.length === 0 ? ['none'] : state.carried.map(carriedLine)));
@@ -308,7 +357,7 @@ export function renderSummary(state: BuildState, changesText: string | null): st
     '',
     '## Spec revisions',
     '',
-    ...listOrNone(state.specProblems.map(specProblemLine)),
+    ...listOrNone(state.specProblems.flatMap(specProblemLines)),
     '',
     '## Rejected findings',
     '',

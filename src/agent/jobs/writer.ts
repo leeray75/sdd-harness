@@ -14,7 +14,7 @@ Ground rules for your work:
 - Change files with write_file and edit_file. Run commands with run_command only: the checks written in docs/specs/<feature>/tasks.md, and the project's own test and build commands. Each command starts in the project root, and only the forms the app allows run.
 - Leave your work as uncommitted changes on the current branch. The app commits and pushes only after the user approves the result.
 - Stay inside the spec. If a task or a finding needs something the spec does not cover, stop and report it as NEEDS-SPEC-CHANGE; do not improvise.
-- A NEEDS-SPEC-CHANGE report quotes the spec line (or names the missing decision), says what is missing or wrong, and offers two to four candidate resolutions, one line each. The user chooses the resolution. You never edit the spec yourself.
+- A NEEDS-SPEC-CHANGE report quotes the spec line (or names the missing decision), says what is missing or wrong, and offers two to four candidate resolutions, one line each. Name the conflicting source in that line as conflicts with <source>: "<text>", where <text> is the quoted spec line. The user chooses the resolution. You never edit the spec yourself.
 - If a task needs information you cannot reach with your tools, stop that task and say what is missing.
 
 The changes file, every round:
