@@ -60,7 +60,7 @@ import { createProjectStore, type Project } from './projects/store';
 import { createServerCalls, type ServerCalls } from './projects/server-calls';
 import { createServerStore, SERVERS_FILE_NAME, type SshServer } from './projects/servers';
 import { createModelsCalls, type ModelsCalls } from './models/calls';
-import { createModelStore, MODELS_FILE_NAME } from './models/store';
+import { createModelStore, MODELS_FILE_NAME, providerSecretName } from './models/store';
 import {
   parseSecretsArgs,
   runSecretsCommand,
@@ -437,6 +437,34 @@ function registerIpcHandlers(): void {
     return modelsCallsOrThrow().remove(
       { senderId: event.sender.id, frameUrl: event.senderFrame?.url },
       id,
+    );
+  });
+
+  // Test and assign (p8-test-and-assign, D66). Each checks the sender itself; the calls build the provider with its
+  // stored key in memory and answer with fixed texts only.
+  ipcMain.handle(
+    IPC_CHANNELS.modelsListModels,
+    (event: IpcMainInvokeEvent, providerId: unknown) => {
+      return modelsCallsOrThrow().listModels(
+        { senderId: event.sender.id, frameUrl: event.senderFrame?.url },
+        providerId,
+      );
+    },
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.modelsProbe,
+    (event: IpcMainInvokeEvent, providerId: unknown, modelId: unknown) => {
+      return modelsCallsOrThrow().probe(
+        { senderId: event.sender.id, frameUrl: event.senderFrame?.url },
+        providerId,
+        modelId,
+      );
+    },
+  );
+  ipcMain.handle(IPC_CHANNELS.modelsAssign, (event: IpcMainInvokeEvent, changes: unknown) => {
+    return modelsCallsOrThrow().assign(
+      { senderId: event.sender.id, frameUrl: event.senderFrame?.url },
+      changes,
     );
   });
 
@@ -876,6 +904,8 @@ async function setUpProjects(): Promise<void> {
   modelsCalls = createModelsCalls({
     isTrustedSender: senderOf,
     store: models,
+    // A saved provider's key is read here for one call and handed to the provider in memory (D66); it never leaves main.
+    storedKey: (providerId) => secrets.read(providerSecretName(providerId)),
     push: (snapshot) => {
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send(EVENT_CHANNELS.modelsChanged, snapshot);

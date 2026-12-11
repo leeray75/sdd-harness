@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '../components/Button';
 import { createLatestGate } from '../projects/view';
 import { AddServerWizard } from './AddServerWizard';
+import { TestAssign } from './TestAssign';
 import { AddProviderDialog } from './AddProviderDialog';
 import { RemoveProviderDialog } from './RemoveProviderDialog';
 import {
@@ -33,12 +34,17 @@ function StatusChip({ card }: { card: ProviderCardView }) {
   return <span className={`models-chip models-chip--${card.tone}`}>{card.status}</span>;
 }
 
-/** A provider card, with its Remove button (p8-add-server, G4): the confirm modal opens from it. */
+/**
+ * A provider card (p8-add-server, G4; p8-test-and-assign, G7): the Test models button opens step 3 for it, and Remove opens
+ * the confirm modal.
+ */
 function ProviderCard({
   card,
+  onTest,
   onRemove,
 }: {
   card: ProviderCardView;
+  onTest: (provider: { id: string; name: string }) => void;
   onRemove: (provider: { id: string; name: string }) => void;
 }) {
   return (
@@ -50,6 +56,13 @@ function ProviderCard({
       {card.address !== null ? <span className="models-card__address">{card.address}</span> : null}
       <span className="models-card__facts">{card.facts}</span>
       <div className="models-card__actions">
+        <Button
+          variant="secondary"
+          aria-label={`Test models for ${card.name}`}
+          onClick={() => onTest({ id: card.id, name: card.name })}
+        >
+          Test models
+        </Button>
         <Button
           variant="ghost"
           aria-label={`Remove ${card.name}`}
@@ -184,10 +197,18 @@ export interface ModelsViewProps {
   onAddProvider?: () => void;
   /** Opens the Remove confirmation of a provider. */
   onRemove?: (provider: { id: string; name: string }) => void;
+  /** Opens step 3, Test and assign, for a saved provider (p8-test-and-assign, G7). */
+  onTest?: (provider: { id: string; name: string }) => void;
 }
 
 /** The page as it draws from a state. Pure apart from the ids the controls use. */
-export function ModelsView({ state, onAddServer, onAddProvider, onRemove }: ModelsViewProps) {
+export function ModelsView({
+  state,
+  onAddServer,
+  onAddProvider,
+  onRemove,
+  onTest,
+}: ModelsViewProps) {
   const { snapshot, failed } = state;
   const cards = snapshot === null ? [] : providerCards(snapshot.providers);
   const rows = snapshot === null ? [] : whoDoesWhat(snapshot);
@@ -230,7 +251,12 @@ export function ModelsView({ state, onAddServer, onAddProvider, onRemove }: Mode
         </div>
         <div className="models__cards">
           {cards.map((card) => (
-            <ProviderCard key={card.id} card={card} onRemove={onRemove ?? (() => undefined)} />
+            <ProviderCard
+              key={card.id}
+              card={card}
+              onTest={onTest ?? (() => undefined)}
+              onRemove={onRemove ?? (() => undefined)}
+            />
           ))}
           <AddServerCard onOpen={onAddServer ?? (() => undefined)} />
         </div>
@@ -306,12 +332,36 @@ export function ModelsView({ state, onAddServer, onAddProvider, onRemove }: Mode
  * The page. It reads the overview when it opens and applies each push of the store. A read that was started before a push
  * is stale: its answer is dropped, so an older overview never replaces a newer one.
  */
-export function ModelsPage() {
+export interface ModelsPageProps {
+  /** Reports the title bar's last crumb while the wizard or step 3 is open, or null (p8-test-and-assign). */
+  onCrumb?: (crumb: string | null) => void;
+}
+
+export function ModelsPage({ onCrumb }: ModelsPageProps = {}) {
   const [state, setState] = useState<ModelsState>(EMPTY_MODELS_STATE);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
+  // Step 3, Test and assign, for one saved provider. Reached from the wizard's Next, or from a card's Test models.
+  const [testing, setTesting] = useState<{
+    id: string;
+    name: string;
+    fromWizard: boolean;
+  } | null>(null);
   const gate = useRef(createLatestGate());
+
+  // The title bar's last crumb: "Add server" through the wizard and its step 3 (the design's breadcrumb), and "Test models"
+  // for a provider card's step 3. The crumb is cleared when the page closes.
+  const crumb =
+    wizardOpen || (testing !== null && testing.fromWizard)
+      ? 'Add server'
+      : testing !== null
+        ? 'Test models'
+        : null;
+  useEffect(() => {
+    onCrumb?.(crumb);
+  }, [crumb, onCrumb]);
+  useEffect(() => () => onCrumb?.(null), [onCrumb]);
 
   useEffect(() => {
     const read = () => {
@@ -334,7 +384,29 @@ export function ModelsPage() {
 
   // The page shows the overview, or the Add a self-hosted server wizard in its place (p8-add-server, G1). The Add provider
   // dialog and the Remove confirmation are modals over the overview (G3, G4).
-  if (wizardOpen) return <AddServerWizard onDone={() => setWizardOpen(false)} />;
+  // Step 2's Next saves the server and opens step 3 for it; the page then shows step 3 in place of the overview.
+  if (wizardOpen) {
+    return (
+      <AddServerWizard
+        onDone={() => setWizardOpen(false)}
+        onSaved={(saved) => {
+          setWizardOpen(false);
+          setTesting({ id: saved.id, name: saved.name, fromWizard: true });
+        }}
+      />
+    );
+  }
+  if (testing !== null) {
+    return (
+      <TestAssign
+        provider={{ id: testing.id, name: testing.name }}
+        fromWizard={testing.fromWizard}
+        snapshot={state.snapshot}
+        onBack={() => setTesting(null)}
+        onSaved={() => setTesting(null)}
+      />
+    );
+  }
   return (
     <>
       <ModelsView
@@ -342,6 +414,7 @@ export function ModelsPage() {
         onAddServer={() => setWizardOpen(true)}
         onAddProvider={() => setAdding(true)}
         onRemove={(provider) => setRemoving(provider)}
+        onTest={(provider) => setTesting({ ...provider, fromWizard: false })}
       />
       {adding ? <AddProviderDialog onDone={() => setAdding(false)} /> : null}
       {removing === null ? null : (

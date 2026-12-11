@@ -6,8 +6,9 @@
 // Test connection builds the provider here, with the key in memory for the call only, and returns one fixed text per
 // failure kind, so no result, refusal or log line holds a key, a header value or an address.
 
-import { listServerModels } from '../../agent/probes/run';
+import { listServerModels, probeModel } from '../../agent/probes/run';
 import { createProvider, type ServerConfig } from '../../agent/provider/factory';
+import type { Provider } from '../../agent/provider/types';
 import type { HumanActionSender } from '../human/channel';
 import {
   HOSTED_KEY_REASON,
@@ -27,12 +28,20 @@ import {
 } from '../../shared/add-server';
 import type {
   HostedVendor,
+  ModelInfo,
+  ModelProbeSummary,
   ModelProvider,
   ModelsSnapshot,
   ServerSnapshotProvider,
   SnapshotProvider,
 } from '../../shared/models-overview';
 import { getServerPreset, type ServerPresetId, type WireFormat } from '../../shared/server-presets';
+import type {
+  AddServerAnswer,
+  AssignAnswer,
+  ListingAnswer,
+  ProbeAnswer,
+} from '../../shared/test-assign';
 import { MAX_SECRET_VALUE_LENGTH } from '../secrets/store';
 import { MODEL_REASONS, type ModelStore } from './store';
 
@@ -42,6 +51,15 @@ export const MODELS_UNTRUSTED_REASON = 'the call did not come from the app windo
 /** How long Test connection waits for the server's list, in ms (D65). */
 export const TEST_TIMEOUT_MS = 10_000;
 
+/** The runs per probe in Test a model (D66): two, so a step-3 test is quicker than the probes' default of three. */
+export const PROBE_RUNS = 2;
+
+/** The fixed texts of the step-3 calls. None echoes a value from the input or from a server. */
+export const PROBE_TEXTS = {
+  invalid: 'the model is not valid',
+  failed: 'the test did not finish, so nothing was saved',
+} as const;
+
 /** The name a connection test uses: the test does not save, so the name never reaches a server. */
 const TEST_NAME = 'Connection test';
 
@@ -49,12 +67,29 @@ export interface ModelsCallsDeps {
   /** True only for the app's own window and top-level page. */
   isTrustedSender: (sender: HumanActionSender) => boolean;
   /** The store the snapshot is read from and the saves are written to. */
-  store: Pick<ModelStore, 'list' | 'assignments' | 'add' | 'remove' | 'recordCheck'>;
+  store: Pick<
+    ModelStore,
+    | 'list'
+    | 'get'
+    | 'assignments'
+    | 'add'
+    | 'remove'
+    | 'recordCheck'
+    | 'recordProbe'
+    | 'setAssignment'
+  >;
   /** Sends the snapshot to the main window, when it is open. A throw from it is caught. */
   push: (snapshot: ModelsSnapshot) => void;
+  /**
+   * The key a saved provider is built with, read from the secret store by main (D64). It is used in memory for one call
+   * and never returned. Unset, a saved provider is built with no key.
+   */
+  storedKey?: (providerId: string) => string | null;
   /** The provider factory and the listing. Unset, the app's own are used; a test passes fakes. */
   createProvider?: typeof createProvider;
   listModels?: typeof listServerModels;
+  /** The probe runner (D66). Unset, the app's own is used; a test passes a fake. */
+  runProbes?: typeof probeModel;
   /** The fetch a provider reaches its server with. Unset, the global fetch is used; a test injects a fake. */
   fetch?: typeof globalThis.fetch;
 }
@@ -64,13 +99,22 @@ export interface ModelsCalls {
   overview(sender: HumanActionSender): Promise<ModelsSnapshot>;
   /** Lists a server's models (or a hosted vendor's) under a timeout. Never saves anything. */
   testConnection(sender: HumanActionSender, request: unknown, key?: unknown): Promise<TestAnswer>;
-  /** Saves a self-hosted server, then records its check when one is given. */
+  /** Saves a self-hosted server, then records its check when one is given. The answer carries the saved id (D66). */
   addServer(
     sender: HumanActionSender,
     request: unknown,
     key?: unknown,
     check?: unknown,
-  ): Promise<ModelsResult>;
+  ): Promise<AddServerAnswer>;
+  /** Lists a saved provider's models with its stored key, in memory only (D66). Saves nothing. */
+  listModels(sender: HumanActionSender, providerId: unknown): Promise<ListingAnswer>;
+  /**
+   * Tests one model of a saved provider: the three probes, two runs each, in main (D66). The summary is stored and
+   * returned. A failure gives a fixed reason and stores nothing.
+   */
+  probe(sender: HumanActionSender, providerId: unknown, modelId: unknown): Promise<ProbeAnswer>;
+  /** Applies the changes in order through the store's setAssignment, stopping at the first refusal (D66). */
+  assign(sender: HumanActionSender, changes: unknown): Promise<AssignAnswer>;
   /** Saves a hosted provider with its key, then records its check when one is given. */
   addHosted(
     sender: HumanActionSender,
@@ -97,6 +141,7 @@ export function snapshotProviderOf(provider: ModelProvider): SnapshotProvider {
       format: provider.format,
       hasKey: provider.hasKey,
       lastCheck: provider.lastCheck,
+      probes: provider.probes.map((probe) => ({ ...probe })),
       vendor: provider.vendor,
     };
   }
@@ -107,6 +152,7 @@ export function snapshotProviderOf(provider: ModelProvider): SnapshotProvider {
     format: provider.format,
     hasKey: provider.hasKey,
     lastCheck: provider.lastCheck,
+    probes: provider.probes.map((probe) => ({ ...probe })),
     preset: provider.preset,
     address: provider.address,
     private: provider.private,
@@ -246,10 +292,48 @@ async function listingOf(
   return { ok: true, models: listing.models };
 }
 
+/**
+ * The config a saved provider is built with (D65, D66): its stored address and headers, or a vendor's official address
+ * for a hosted provider. The key is not part of the config; it is passed on its own.
+ */
+function configOfStored(provider: ModelProvider): ServerConfig {
+  if (provider.kind === 'hosted') {
+    const official = HOSTED_VENDORS[provider.vendor];
+    return { preset: 'other', format: official.format, baseURL: official.address };
+  }
+  return {
+    preset: provider.preset,
+    format: provider.format,
+    baseURL: provider.address,
+    headers: { ...provider.headers },
+  };
+}
+
+/** The context window a listing gives a model, or null when the listing does not give one (D66). */
+function windowIn(models: readonly ModelInfo[], model: string): number | null {
+  return models.find((listed) => listed.id === model)?.contextWindow ?? null;
+}
+
 export function createModelsCalls(deps: ModelsCallsDeps): ModelsCalls {
   const { isTrustedSender, store, push } = deps;
   const untrusted = (sender: HumanActionSender): void => {
     if (!isTrustedSender(sender)) throw new Error(MODELS_UNTRUSTED_REASON);
+  };
+
+  /** The saved provider with this id, or null when the id is not a string or no provider has it. */
+  const savedOf = (providerId: unknown): { id: string; provider: ModelProvider } | null => {
+    if (typeof providerId !== 'string') return null;
+    const provider = store.get(providerId);
+    return provider === null ? null : { id: providerId, provider };
+  };
+
+  /** The saved provider built in memory with its stored key, or null when the factory refuses it (D66). */
+  const buildStored = (provider: ModelProvider, providerId: string): Provider | null => {
+    const build = deps.createProvider ?? createProvider;
+    const fetchOption = deps.fetch === undefined ? {} : { fetch: deps.fetch };
+    const key = deps.storedKey?.(providerId) ?? null;
+    const built = build(configOfStored(provider), key, { maxRetries: 0, ...fetchOption });
+    return built.ok ? built.provider : null;
   };
 
   return {
@@ -280,7 +364,7 @@ export function createModelsCalls(deps: ModelsCallsDeps): ModelsCalls {
         if (!added.ok) return refusal(added.reason);
         // The check is recorded only with the save. A refused check leaves the server saved without one.
         if (check !== undefined) await store.recordCheck(added.provider.id, check);
-        return { ok: true };
+        return { ok: true, id: added.provider.id };
       } catch {
         return refusal(MODEL_REASONS.failed);
       }
@@ -300,6 +384,81 @@ export function createModelsCalls(deps: ModelsCallsDeps): ModelsCalls {
         );
         if (!added.ok) return refusal(added.reason);
         if (check !== undefined) await store.recordCheck(added.provider.id, check);
+        return { ok: true };
+      } catch {
+        return refusal(MODEL_REASONS.failed);
+      }
+    },
+
+    async listModels(sender, providerId) {
+      untrusted(sender);
+      try {
+        const saved = savedOf(providerId);
+        if (saved === null) return { ok: false, reason: MODEL_REASONS.noProvider };
+        const built = buildStored(saved.provider, saved.id);
+        if (built === null) return { ok: false, reason: TEST_TEXTS.invalid };
+        const listing = await (deps.listModels ?? listServerModels)(built, {
+          timeoutMs: TEST_TIMEOUT_MS,
+        });
+        if (!listing.ok) return { ok: false, reason: TEST_TEXTS[testFailureOf(listing.failure)] };
+        return { ok: true, latencyMs: listing.latencyMs, models: listing.models };
+      } catch {
+        return { ok: false, reason: TEST_TEXTS.failed };
+      }
+    },
+
+    async probe(sender, providerId, modelId) {
+      untrusted(sender);
+      try {
+        const saved = savedOf(providerId);
+        if (saved === null) return { ok: false, reason: MODEL_REASONS.noProvider };
+        if (typeof modelId !== 'string' || modelId === '' || modelId !== modelId.trim()) {
+          return { ok: false, reason: PROBE_TEXTS.invalid };
+        }
+        const built = buildStored(saved.provider, saved.id);
+        if (built === null) return { ok: false, reason: TEST_TEXTS.invalid };
+        // The context window comes from this provider's own listing of the model (D66); an unknown one reads as null.
+        const listing = await (deps.listModels ?? listServerModels)(built, {
+          timeoutMs: TEST_TIMEOUT_MS,
+        });
+        if (!listing.ok) return { ok: false, reason: TEST_TEXTS[testFailureOf(listing.failure)] };
+        const probed = await (deps.runProbes ?? probeModel)(
+          built,
+          modelId,
+          windowIn(listing.models, modelId),
+          { runs: PROBE_RUNS },
+        );
+        const summary: ModelProbeSummary = {
+          model: modelId,
+          at: new Date().toISOString(),
+          chat: probed.chat.status,
+          toolUse: probed.toolUse.status,
+          editRun: probed.editRun.status,
+          contextWindow: probed.contextWindow,
+          tokensPerSecond: probed.tokensPerSecond,
+        };
+        const recorded = await store.recordProbe(saved.id, summary);
+        if (!recorded.ok) return { ok: false, reason: recorded.reason };
+        return { ok: true, summary };
+      } catch {
+        return { ok: false, reason: PROBE_TEXTS.failed };
+      }
+    },
+
+    async assign(sender, changes) {
+      untrusted(sender);
+      try {
+        if (!Array.isArray(changes)) return refusal(MODEL_REASONS.invalid);
+        // The changes are applied in order; the first refusal stops them, and the ones before it stay.
+        for (const change of changes) {
+          if (!isRecord(change)) return refusal(MODEL_REASONS.invalid);
+          const applied = await store.setAssignment(
+            change['job'],
+            change['slot'],
+            change['ref'] ?? null,
+          );
+          if (!applied.ok) return refusal(applied.reason);
+        }
         return { ok: true };
       } catch {
         return refusal(MODEL_REASONS.failed);

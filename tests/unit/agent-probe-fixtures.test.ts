@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { probeModel, listServerModels, type ProbeOptions } from '../../src/agent/probes/run';
 import { TOOL_RESULT } from '../../src/agent/probes/tool-use';
+import { EDIT_RESULT, EDIT_TOOL_NAME, RUN_RESULT } from '../../src/agent/probes/edit-run';
 import { createProvider } from '../../src/agent/provider/factory';
 import { ProviderError, type Provider } from '../../src/agent/provider/types';
 import { caught, makeClock, type Clock } from './probe-helpers';
@@ -15,7 +16,7 @@ import { caught, makeClock, type Clock } from './probe-helpers';
 // the results, the thrown errors and the console must never hold them.
 
 type Format = 'openai' | 'anthropic';
-type Kind = 'models' | 'chat' | 'step1' | 'step2';
+type Kind = 'models' | 'chat' | 'step1' | 'step2' | 'edit1' | 'edit2' | 'edit3';
 type JsonObject = Record<string, unknown>;
 
 interface Reply {
@@ -32,6 +33,9 @@ const FILE_FOR: Record<Kind, string> = {
   chat: 'chat.sse',
   step1: 'tool-turn1.sse',
   step2: 'tool-turn2.sse',
+  edit1: 'edit-turn1.sse',
+  edit2: 'edit-turn2.sse',
+  edit3: 'edit-turn3.sse',
 };
 const MODEL: Record<Format, string> = {
   openai: 'qwen3.8-flash-next-nothink',
@@ -194,7 +198,15 @@ const noToken = (text: string): string => text.replace(/PROBE-OK/gi, 'NOPE-XX');
 
 /** A fake fetch that answers each request by its kind and its index within the kind. */
 function replayFetch(route: Route) {
-  const counts: Record<Kind, number> = { models: 0, chat: 0, step1: 0, step2: 0 };
+  const counts: Record<Kind, number> = {
+    models: 0,
+    chat: 0,
+    step1: 0,
+    step2: 0,
+    edit1: 0,
+    edit2: 0,
+    edit3: 0,
+  };
   const requests: Array<{ url: string; headers: Headers }> = [];
   const fake = (input: string | URL, init?: RequestInit): Promise<Response> => {
     const url = String(input);
@@ -205,8 +217,13 @@ function replayFetch(route: Route) {
     } else if (!Array.isArray(body['tools']) || body['tools'].length === 0) {
       // The chat request has no tools field (U1); an empty list is also a chat request.
       kind = 'chat';
+    } else if (JSON.stringify(body).includes(EDIT_RESULT)) {
+      // The edit-and-run results: the run result is in the history of the third request only.
+      kind = JSON.stringify(body).includes(RUN_RESULT) ? 'edit3' : 'edit2';
     } else if (JSON.stringify(body).includes(TOOL_RESULT)) {
       kind = 'step2';
+    } else if (JSON.stringify(body['tools']).includes(EDIT_TOOL_NAME)) {
+      kind = 'edit1';
     } else {
       kind = 'step1';
     }
@@ -340,15 +357,18 @@ describe.each<Format>(['openai', 'anthropic'])('probe fixtures, %s format', (for
     expect(result.model).toBe(model);
     expect(result.chat).toMatchObject({ status: 'passed', runs: 3, passes: 3, failures: [] });
     expect(result.toolUse).toMatchObject({ status: 'passed', runs: 3, passes: 3, failures: [] });
+    expect(result.editRun).toMatchObject({ status: 'passed', runs: 3, passes: 3, failures: [] });
     // Each event arrives 100 ms after the last, so the first event is at 100 ms.
     expect(result.chat.latencyMs).toBe(100);
     expect(result.toolUse.latencyMs).toBe(100);
+    expect(result.editRun.latencyMs).toBe(100);
     expect(result.chat.tokensPerSecond).toBeGreaterThan(0);
     expect(result.toolUse.tokensPerSecond).toBeGreaterThan(0);
+    expect(result.editRun.tokensPerSecond).toBeGreaterThan(0);
     expect(result.tokensPerSecond).toBeGreaterThan(0);
-    // Three chat requests (no tools), then two tool requests per tool-use run.
+    // Three chat requests (no tools), two tool requests per tool-use run, three per edit-and-run run.
     expect(requests.filter((r) => r.url.endsWith('/models'))).toHaveLength(1);
-    expect(requests).toHaveLength(1 + 3 + 3 * 2);
+    expect(requests).toHaveLength(1 + 3 + 3 * 2 + 3 * 3);
   });
 
   it('gives unreliable when some chat runs lack the token', async () => {

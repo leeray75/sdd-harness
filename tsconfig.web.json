@@ -25,6 +25,7 @@
     "tests/unit/activity-log-render.test.ts",
     "tests/unit/decision-screens-render.test.ts",
     "tests/unit/models-page.test.ts",
-    "tests/unit/add-server-wizard.test.ts"
+    "tests/unit/add-server-wizard.test.ts",
+    "tests/unit/test-assign-step.test.ts"
   ]
 }

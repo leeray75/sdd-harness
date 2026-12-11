@@ -52,6 +52,13 @@ import type {
   ServerRequest,
   TestAnswer,
 } from './add-server';
+import type {
+  AddServerAnswer,
+  AssignAnswer,
+  AssignmentChange,
+  ListingAnswer,
+  ProbeAnswer,
+} from './test-assign';
 
 /** The five documents the pane reads, by file name (D57). */
 export type FeatureDocName = 'PLAN.md' | 'SPECS.md' | 'tasks.md' | 'SUBTASK.md' | 'SUMMARY.md';
@@ -221,6 +228,9 @@ export const IPC_CHANNELS = {
   modelsAddServer: 'harness:models-add-server',
   modelsAddHosted: 'harness:models-add-hosted',
   modelsRemove: 'harness:models-remove',
+  modelsListModels: 'harness:models-list-models',
+  modelsProbe: 'harness:models-probe',
+  modelsAssign: 'harness:models-assign',
 } as const;
 
 /** The result of Approve plan (D58): done, or the fixed reason it was refused. */
@@ -485,8 +495,18 @@ export interface HarnessBridge {
     onChanged(cb: (snapshot: ModelsSnapshot) => void): () => void;
     /** Lists the models of a server or a hosted vendor. Saves nothing. */
     testConnection(request: ConnectionRequest, key?: string): Promise<TestAnswer>;
-    /** Saves a self-hosted server, with its key and its check when one was given. */
-    addServer(request: ServerRequest, key?: string, check?: ProviderCheck): Promise<ModelsResult>;
+    /** Saves a self-hosted server, with its key and its check when one was given. The answer carries the saved id. */
+    addServer(
+      request: ServerRequest,
+      key?: string,
+      check?: ProviderCheck,
+    ): Promise<AddServerAnswer>;
+    /** Lists a saved provider's models, with its stored key in main. Saves nothing (D66). */
+    listModels(providerId: string): Promise<ListingAnswer>;
+    /** Tests one model of a saved provider: the three probes in main, stored and returned (D66). */
+    probe(providerId: string, modelId: string): Promise<ProbeAnswer>;
+    /** Saves the ticked jobs' changes in order; stops at the first refusal and keeps the ones before it (D66). */
+    assign(changes: AssignmentChange[]): Promise<AssignAnswer>;
     /** Saves a hosted provider with its key, and its check when one was given. */
     addHosted(request: HostedRequest, key: string, check?: ProviderCheck): Promise<ModelsResult>;
     /** Removes a provider, its key and the assignments that name it. */

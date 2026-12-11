@@ -25,7 +25,8 @@ import './AddServerWizard.css';
 // The Add a server wizard (p8-add-server, G1, design Models2Add.dc.html). A full page in the Models section: step 1 picks
 // the server type, step 2 connects it (name, address, format, key, extra headers, private). Test connection runs in main
 // (D65); the key and the header values go in and never come back. Next saves the server, with the test's answer as its
-// last check when the test ran with these exact values. Step 3 is drawn and cannot be reached in this build.
+// last check when the test ran with these exact values. Then the page opens step 3, Test and assign, for the saved id
+// (p8-test-and-assign, D66); the step is drawn by the page, not by this wizard.
 
 /** The message for a call that threw or did not answer. Fixed text, with nothing the user typed. */
 const FAILED_TEXT = 'The action failed.';
@@ -47,12 +48,14 @@ interface TestRun {
 }
 
 export interface AddServerWizardProps {
-  /** Called when the wizard closes: after Next saved, or on Cancel (nothing saved). */
+  /** Called when the wizard closes on Cancel (nothing saved), or after a save when no `onSaved` is given. */
   onDone: () => void;
+  /** Called after Next saved the server, with its id and name, so the page can open step 3 for it (D66). */
+  onSaved?: (saved: { id: string; name: string }) => void;
 }
 
 /** The step pills: a done step is ticked, the current one is marked, the future one is dashed and cannot be reached. */
-function StepPills({ step }: { step: WizardStep }) {
+export function StepPills({ step }: { step: WizardStep }) {
   return (
     <ol aria-label="Steps" className="add-server__steps">
       {WIZARD_PILLS.map((pill, index) => {
@@ -191,7 +194,7 @@ function HeaderRows({
   );
 }
 
-export function AddServerWizard({ onDone }: AddServerWizardProps) {
+export function AddServerWizard({ onDone, onSaved }: AddServerWizardProps) {
   const titleId = useId();
   const keyId = useId();
   const keyHintId = useId();
@@ -268,6 +271,10 @@ export function AddServerWizard({ onDone }: AddServerWizardProps) {
     }
     // The key is in the secret store now; drop it from the window before the page changes.
     setKey('');
+    if (onSaved !== undefined) {
+      onSaved({ id: result.id, name: form.name.trim() });
+      return;
+    }
     onDone();
   }
 

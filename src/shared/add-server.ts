@@ -360,23 +360,28 @@ export function hostedTestMatches(
 // ---------------------------------------------------------------------------------------------
 
 /** The step ids of the wizard. Step 3 is drawn but cannot be reached in this build. */
-export type WizardStep = 'type' | 'connect';
+/** The wizard's steps: 1 the server type, 2 the connection, 3 Test and assign (p8-test-and-assign, D66). */
+export type WizardStep = 'type' | 'connect' | 'test';
 
 /** The three step pills, in order. */
-export const WIZARD_PILLS: readonly { id: 'type' | 'connect' | 'test'; label: string }[] = [
+export const WIZARD_PILLS: readonly { id: WizardStep; label: string }[] = [
   { id: 'type', label: 'Server type' },
   { id: 'connect', label: 'Connect' },
   { id: 'test', label: 'Test and assign' },
 ];
 
-/** A pill's state: done (ticked), the current step, or a future step that cannot be reached. */
-export function pillState(
-  current: WizardStep,
-  pill: 'type' | 'connect' | 'test',
-): 'done' | 'current' | 'future' {
-  if (pill === 'test') return 'future';
+/** The place of a step in the pills' order. */
+function orderOf(step: WizardStep): number {
+  return WIZARD_PILLS.findIndex((pill) => pill.id === step);
+}
+
+/**
+ * A pill's state: done (ticked) for a step before the current one, the current step, or a future step that cannot be
+ * reached yet. Step 3 is reached when step 2 saves the server (D66).
+ */
+export function pillState(current: WizardStep, pill: WizardStep): 'done' | 'current' | 'future' {
   if (pill === current) return 'current';
-  return current === 'connect' && pill === 'type' ? 'done' : 'future';
+  return orderOf(pill) < orderOf(current) ? 'done' : 'future';
 }
 
 /** The step Next goes to: step 1 to step 2. Step 2's Next saves and is not a step. */

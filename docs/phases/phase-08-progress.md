@@ -14,6 +14,7 @@ Status: in progress · Started: 2026-12-10
 
 - **D64** (row 1): the models store, `models.json` in app data with keys in the secret store as `provider-<id>`, and the overview read and push.
 - **D65** (row 2): the Add a server wizard and Add provider; Test connection runs in main with the key in memory; the window gets header names only; each hosted vendor has one official address.
+- **D66** (row 3): the edit-and-run probe (in memory, no disk or process); two runs per probe in step 3; the stored summary per model and when it clears; the tool-use rule enforced in the store; the Good for and suggestion rules; the probes run in main through calls, so the D28 `run-probes` and `probe-result` messages stay unbuilt.
 
 ## Decide during planning
 
@@ -36,13 +37,18 @@ Found while orienting, for the row that needs it:
 - **Row 2 (p8-add-server):** the store clears the last check only for a server. A hosted provider's vendor change keeps its check, though its endpoint changes too. The spec names servers only, so this is left for a later row to decide.
 - **Row 2:** the Ollama detail line on the wizard's first step is the design's full "OpenAI-compatible · :11434/v1"; the spec's G1 list shows ":11434/v1" alone. The design's line is kept (design-notes, p8-add-server).
 - **Row 2:** `addServer` and `addHosted` save the provider, then record its check. If the check write fails, the provider stays saved with no check, and the call still returns ok (commented in `src/main/models/calls.ts`).
-- **Row 2:** the wizard's step 2 does not redraw the server-type cards above Connect, though the design does; this is a kept difference (design-notes). Row 3's step 3 should keep the same step layout.
+- **Row 2:** the wizard's step 2 does not redraw the server-type cards above Connect, though the design does; this is a kept difference (design-notes). Row 3's step 3 should keep the same step layout. **Settled in row 3:** step 3 keeps the title row and the step pills, and its picker and results are the kept differences in design-notes.
 - **Row 2:** the pull request's CI ([run 48718465172](https://github.com/leeray75/sdd-harness/actions/runs/48718465172)) passed every job. The smoke e2e was run with the build this time.
-- **Row 1:** the planner's BASE_TOOLS include write_file and edit_file, but the tools table draws "—" for its Edit source files (the spec's fixed table). The drift test checks only the qualified cells; `p8-test-and-assign` or phase 9 should settle how the table shows the planner's write tools.
+- **Row 1:** the planner's BASE_TOOLS include write_file and edit_file, but the tools table draws "—" for its Edit source files (the spec's fixed table). The drift test checks only the qualified cells. **Settled in row 3 (D66, G8):** the planner's "until you approve" qualifier names write_file and edit_file, and the drift test checks both; Edit source files stays "—" for the planner.
 - **Row 1:** `src/renderer/shell/PlaceholderPage.tsx` and its CSS have no importer now. They were not deleted (no delete tool in the build); remove them in a cleanup.
 - **Row 1:** T4's manual check (the Models page in `pnpm dev` with an empty store) was not run; the e2e covers the seeded page only.
 - **Row 1:** the merge of PR #60 turned `main` red ([run 48671135326](https://github.com/leeray75/sdd-harness/actions/runs/48671135326)): `tests/e2e/smoke.spec.ts` lists the bridge's members and lacked `models`. Fixed in `fix/p8-smoke-bridge-keys`. A build that adds a bridge member must run the smoke e2e too.
 - **Row 1:** the models e2e (`tests/e2e/models.spec.ts`) seeds keys through the dev secrets pipe, as the test-only path. `p8-add-server` can reuse that helper for its key tests.
+- **Row 3 (p8-test-and-assign), settled by revision 1 (2026-12-11):** Save and use keeps a writer's or reviewer's backup when its previous model did not pass Use tools, and the card line says so; G4 stays strict. The earlier question is below for the record.
+- **Row 3 (p8-test-and-assign), was open:** Save and use moves a job's previous model to its backup slot (G7). The tool-use rule refuses a writer or reviewer backup whose model is untested or did not pass Use tools (G4, which says the rule covers backup slots). So a writer or reviewer whose previous model never passed Use tools cannot be changed through Save and use. The build follows the spec as written and shows the refusal in the Next bar; the e2e seeds an empty writer slot. Candidates: keep the rule for backups and let the old model be dropped; allow an old model in the backup slot; or show the backup as "Not set" when it would be refused.
+- **Row 3, not yet run:** the live suite (`pnpm test:live`) has not been run against a real model, so the edit-and-run probe is unproven on real servers. The fixtures `tests/fixtures/probes/<format>/edit-turn1..3.sse` were hand-built to the probe's rules, not recorded; `pnpm record:probes` re-records them from agentgateway, and the probe's pass rule is checked against the recording before it is written.
+- **Row 3:** the speed a summary keeps is indicative (D28). A fast local stream can show a large figure, so the store bounds speed far above any real stream rather than at a server's rate.
+- **Row 3:** the models e2e runs its whole flow against a fake server on 127.0.0.1 (`startProbeModelServer`); the fake answers the probes' own turns by what the request offers, so the probe rules are checked on the wire.
 
 ## Phase summary
 

@@ -22,6 +22,7 @@ describe('probe result types (AC4)', () => {
       contextWindow: 32768,
       chat: PROBE,
       toolUse: { ...PROBE, status: 'failed', passes: 0, failures: ['wrong-arguments', 'timeout'] },
+      editRun: { ...PROBE, status: 'failed', passes: 0, failures: ['no-edit', 'bad-edit'] },
       tokensPerSecond: 41.5,
     };
     const listing: ServerListing = {

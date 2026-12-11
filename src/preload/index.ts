@@ -24,6 +24,13 @@ import type {
   TestAnswer,
 } from '../shared/add-server';
 import type {
+  AddServerAnswer,
+  AssignAnswer,
+  AssignmentChange,
+  ListingAnswer,
+  ProbeAnswer,
+} from '../shared/test-assign';
+import type {
   AddProjectRequest,
   AddProjectResult,
   BrowseRequest,
@@ -325,7 +332,14 @@ const harness: HarnessBridge = {
         request,
         key,
         check,
-      ) as Promise<ModelsResult>,
+      ) as Promise<AddServerAnswer>,
+    // Test and assign (D66): the id goes in and the fixed answers come back. No key or header value crosses here.
+    listModels: (providerId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.modelsListModels, providerId) as Promise<ListingAnswer>,
+    probe: (providerId: string, modelId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.modelsProbe, providerId, modelId) as Promise<ProbeAnswer>,
+    assign: (changes: AssignmentChange[]) =>
+      ipcRenderer.invoke(IPC_CHANNELS.modelsAssign, changes) as Promise<AssignAnswer>,
     addHosted: (request: HostedRequest, key: string, check?: ProviderCheck) =>
       ipcRenderer.invoke(
         IPC_CHANNELS.modelsAddHosted,
