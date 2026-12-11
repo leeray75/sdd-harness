@@ -46,6 +46,8 @@ A starting point. Claude adjusts it in step 2 and you confirm.
 | 3   | `p8-test-and-assign`              | Probes including edit-and-run, assignment rules                       |
 | 4   | `p8-routing-and-self-hosted-only` | Per-project routing, self-hosted-only enforcement, backup switch-over |
 
+Row 3 was built as `p8-test-and-assign` (D66): the three probes per model (the new edit-and-run probe among them), the step 3 Test and assign, the stored results and the tool-use rule in the store. The probes run in main through calls, as Test connection does (D65), so the D28 `run-probes` and `probe-result` messages stay unbuilt.
+
 ## Definition of done
 
 - [ ] All F6 acceptance criteria pass

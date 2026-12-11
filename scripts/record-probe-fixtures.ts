@@ -9,9 +9,10 @@
 // The format is the first argument: openai (default) or anthropic. AGENTGATEWAY_BASE_URL is the
 // gateway root without /v1; the script adds the path for each format.
 //
-// It writes four files: models.json (the /models body), chat.sse (the chat probe's stream),
-// tool-turn1.sse and tool-turn2.sse (the tool-use probe's two streams). The prompts, the tool and
-// the tokens come from the probe modules, so the fixtures match what the probes send. Each reply is
+// It writes seven files: models.json (the /models body), chat.sse (the chat probe's stream),
+// tool-turn1.sse and tool-turn2.sse (the tool-use probe's two streams), and edit-turn1.sse,
+// edit-turn2.sse and edit-turn3.sse (the edit-and-run probe's three streams, D66). The prompts, the
+// tools and the tokens come from the probe modules, so the fixtures match what the probes send. Each reply is
 // checked with the probe's own rules before anything is written: a recording the probes would fail
 // is refused. The script saves response bodies only, never request headers, never prints the key,
 // and refuses to write if the key string appears in any body.
@@ -27,6 +28,16 @@ import {
   TOOL_PROMPT,
   TOOL_RESULT,
 } from '../src/agent/probes/tool-use';
+import {
+  checkEditCall,
+  checkRunCall,
+  EDIT_CODE,
+  EDIT_PROMPT,
+  EDIT_RESULT,
+  EDIT_RUN_TOOLS,
+  RUN_RESULT,
+} from '../src/agent/probes/edit-run';
+import type { Message, ToolDefinition } from '../src/agent/provider/types';
 
 type Format = 'openai' | 'anthropic';
 type JsonObject = Record<string, unknown>;
@@ -326,6 +337,158 @@ function secondToolBody(format: Format, model: string, reply: Reply, call: Call)
   };
 }
 
+/** The edit-and-run tools in the format's wire shape. */
+function toolsOf(format: Format, tools: readonly ToolDefinition[]): JsonObject[] {
+  return tools.map((tool) =>
+    format === 'anthropic'
+      ? { name: tool.name, description: tool.description, input_schema: tool.parameters }
+      : {
+          type: 'function',
+          function: {
+            name: tool.name,
+            description: tool.description,
+            parameters: tool.parameters,
+          },
+        },
+  );
+}
+
+/** A conversation in the probe's own messages, in the format's wire shape, as the adapters send it. */
+function messagesOf(format: Format, history: readonly Message[]): JsonObject[] {
+  if (format === 'openai') {
+    return history.map((message) => {
+      if (message.role === 'user') {
+        return { role: 'user', content: message.text };
+      }
+      if (message.role === 'tool') {
+        return { role: 'tool', tool_call_id: message.toolCallId, content: message.content };
+      }
+      return {
+        role: 'assistant',
+        content: message.text === '' ? null : message.text,
+        tool_calls: message.toolCalls.map((call) => ({
+          id: call.id,
+          type: 'function',
+          function: { name: call.name, arguments: call.arguments },
+        })),
+      };
+    });
+  }
+  return history.map((message) => {
+    if (message.role === 'user') {
+      return { role: 'user', content: message.text };
+    }
+    if (message.role === 'tool') {
+      return {
+        role: 'user',
+        content: [
+          { type: 'tool_result', tool_use_id: message.toolCallId, content: message.content },
+        ],
+      };
+    }
+    const content: JsonObject[] = [];
+    if (message.text !== '') {
+      content.push({ type: 'text', text: message.text });
+    }
+    for (const call of message.toolCalls) {
+      content.push({
+        type: 'tool_use',
+        id: call.id,
+        name: call.name,
+        input: toolInput(call.arguments),
+      });
+    }
+    return { role: 'assistant', content };
+  });
+}
+
+/** One streamed request of the edit-and-run probe: the conversation so far, with both edit tools. */
+function editBody(format: Format, model: string, history: readonly Message[]): JsonObject {
+  const body: JsonObject = {
+    model,
+    stream: true,
+    max_tokens: MAX_TOKENS,
+    messages: messagesOf(format, history),
+    tools: toolsOf(format, EDIT_RUN_TOOLS),
+  };
+  if (format === 'openai') {
+    body['stream_options'] = { include_usage: true };
+  }
+  return body;
+}
+
+/**
+ * Records the edit-and-run probe's three streams (D66): the edit call, the test-run call and the reply. Each
+ * step is checked with the probe's own rule, as the other probes are, before the stream is kept.
+ */
+async function recordEdit(
+  format: Format,
+  base: string,
+  key: string,
+  model: string,
+): Promise<[string, string, string]> {
+  const history: Message[] = [{ role: 'user', text: EDIT_PROMPT }];
+  const firstBody = await postStream(
+    format,
+    base,
+    key,
+    editBody(format, model, history),
+    'edit probe, step 1',
+  );
+  const firstReply = parseReply(format, firstBody);
+  const editCall = firstReply.calls[0];
+  if (editCall === undefined) {
+    fail('the edit reply has no tool call; the probe would fail this recording (no-edit)');
+  }
+  const editFailure = checkEditCall(editCall);
+  if (editFailure !== null) {
+    fail(
+      `the edit call fails the probe check (${editFailure}); the probe would fail this recording`,
+    );
+  }
+  console.log('edit probe step 1: edit_file call received');
+
+  history.push(
+    { role: 'assistant', text: firstReply.text, toolCalls: [editCall] },
+    { role: 'tool', toolCallId: editCall.id, content: EDIT_RESULT },
+  );
+  const secondBody = await postStream(
+    format,
+    base,
+    key,
+    editBody(format, model, history),
+    'edit probe, step 2',
+  );
+  const secondReply = parseReply(format, secondBody);
+  const runCall = secondReply.calls[0];
+  if (runCall === undefined) {
+    fail('the run reply has no tool call; the probe would fail this recording (no-run)');
+  }
+  const runFailure = checkRunCall(runCall);
+  if (runFailure !== null) {
+    fail(`the run call fails the probe check (${runFailure}); the probe would fail this recording`);
+  }
+  console.log('edit probe step 2: run_command call received');
+
+  history.push(
+    { role: 'assistant', text: secondReply.text, toolCalls: [runCall] },
+    { role: 'tool', toolCallId: runCall.id, content: RUN_RESULT },
+  );
+  const thirdBody = await postStream(
+    format,
+    base,
+    key,
+    editBody(format, model, history),
+    'edit probe, step 3',
+  );
+  const thirdReply = parseReply(format, thirdBody);
+  if (!thirdReply.text.toLowerCase().includes(EDIT_CODE.toLowerCase())) {
+    fail(`the final reply does not contain ${EDIT_CODE}; the probe would fail this recording`);
+  }
+  console.log('edit probe step 3: reply with the code received');
+  return [firstBody, secondBody, thirdBody];
+}
+
 /** Names the request and its full URL, so the failing one is clear. Never includes the key. */
 function hintFor(status: number, request: string, url: string): string {
   if (status === 404) {
@@ -432,8 +595,11 @@ async function main(): Promise<void> {
   checkFinalReply(parseReply(format, finalTool));
   console.log('tool probe step 2: reply with the code received');
 
+  const [editFirst, editSecond, editThird] = await recordEdit(format, base, key, model);
+
   // Refuse before writing anything if the key is in any body.
-  if ([models, chat, firstTool, finalTool].some((body) => body.includes(key))) {
+  const bodies = [models, chat, firstTool, finalTool, editFirst, editSecond, editThird];
+  if (bodies.some((body) => body.includes(key))) {
     fail('refusing to write: the API key appears in a response body');
   }
 
@@ -444,6 +610,9 @@ async function main(): Promise<void> {
     ['chat.sse', chat],
     ['tool-turn1.sse', firstTool],
     ['tool-turn2.sse', finalTool],
+    ['edit-turn1.sse', editFirst],
+    ['edit-turn2.sse', editSecond],
+    ['edit-turn3.sse', editThird],
   ];
   for (const [name, text] of files) {
     const path = join(outDir, name);

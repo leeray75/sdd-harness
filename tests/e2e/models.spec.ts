@@ -12,6 +12,16 @@ import {
   type Page,
 } from '@playwright/test';
 import { FORM_REASONS } from '../../src/shared/add-server';
+import { PROBE_TOKEN } from '../../src/agent/probes/chat';
+import {
+  EDIT_CODE,
+  EDIT_FILE_PATH,
+  EDIT_RESULT,
+  EDIT_TOOL_NAME,
+  RUN_RESULT,
+  RUN_TOOL_NAME,
+} from '../../src/agent/probes/edit-run';
+import { TOOL_CODE, TOOL_NAME, TOOL_RESULT } from '../../src/agent/probes/tool-use';
 
 // The Models and agents page in the built app (p8-providers-overview, AC4 and AC5). The store file `models.json` and two
 // stored keys are seeded in a temp app-data folder (HARNESS_USER_DATA). The keys go in through the dev secrets handoff
@@ -362,8 +372,13 @@ test('the wizard adds a self-hosted server: Test connection lists the fake model
       await expect(listed).toContainText('fake-model-a');
       await expect(listed).toContainText('fake-model-b');
 
-      // Next saves the server (with the passed test as its check) and returns to the overview.
+      // Next saves the server (with the passed test as its check) and opens step 3 for it (D66). Back returns to the
+      // overview with nothing assigned.
       await page.getByRole('button', { name: 'Next', exact: true }).click();
+      await expect(page.getByRole('region', { name: 'Next action' })).toContainText(
+        'vLLM is ready',
+      );
+      await page.getByRole('button', { name: 'Back', exact: true }).click();
       await expect(
         page.getByRole('heading', { name: 'Models and agents', level: 1, exact: true }),
       ).toBeVisible();
@@ -447,6 +462,186 @@ test('Remove, with its confirm, takes the provider card away', async () => {
       await app.close();
     }
   } finally {
+    fixture.cleanup();
+  }
+});
+
+/** The one model the probe fake lists. */
+const PROBE_MODEL = 'probe-model';
+
+/** One reply of the probe fake: a text, or one tool call with its JSON arguments. */
+type ProbeReply = { text: string } | { call: string; name: string; args: string };
+
+/**
+ * The reply for one request, by what it offers and what it already holds (the probes' own turns, D66). The chat request
+ * has no tools; the edit-and-run turns offer edit_file, and the tool-use turns offer lookup_code.
+ */
+function probeReplyFor(body: { tools?: unknown }, raw: string): ProbeReply {
+  const tools = Array.isArray(body.tools) ? body.tools : [];
+  if (tools.length === 0) return { text: PROBE_TOKEN };
+  const names = JSON.stringify(tools);
+  if (names.includes(EDIT_TOOL_NAME)) {
+    if (raw.includes(RUN_RESULT)) return { text: `The tests print the code ${EDIT_CODE}.` };
+    if (raw.includes(EDIT_RESULT)) {
+      return {
+        call: 'call_run',
+        name: RUN_TOOL_NAME,
+        args: JSON.stringify({ program: 'node', args: ['sum.test.js'] }),
+      };
+    }
+    return {
+      call: 'call_edit',
+      name: EDIT_TOOL_NAME,
+      args: JSON.stringify({
+        path: EDIT_FILE_PATH,
+        old_text: 'return a - b;',
+        new_text: 'return a + b;',
+      }),
+    };
+  }
+  if (raw.includes(TOOL_RESULT)) return { text: `The code is ${TOOL_CODE}.` };
+  return { call: 'call_lookup', name: TOOL_NAME, args: JSON.stringify({ name: 'harness' }) };
+}
+
+/** The openai-format stream of one reply: the text or the call, then the finish and the usage. */
+function probeStreamOf(reply: ProbeReply): string {
+  const id = 'chatcmpl-e2e-probe';
+  const chunk = (choice: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    `data: ${JSON.stringify({ id, object: 'chat.completion.chunk', choices: [], ...extra, ...(Object.keys(choice).length > 0 ? { choices: [choice] } : {}) })}\n\n`;
+  const body =
+    'text' in reply
+      ? chunk({ index: 0, delta: { role: 'assistant', content: reply.text }, finish_reason: null })
+      : chunk({
+          index: 0,
+          delta: {
+            tool_calls: [
+              {
+                index: 0,
+                id: reply.call,
+                type: 'function',
+                function: { name: reply.name, arguments: reply.args },
+              },
+            ],
+          },
+          finish_reason: null,
+        });
+  const end = chunk({
+    index: 0,
+    delta: {},
+    finish_reason: 'text' in reply ? 'stop' : 'tool_calls',
+  });
+  const usage = chunk({}, { usage: { prompt_tokens: 5, completion_tokens: 10, total_tokens: 15 } });
+  return `${body}${end}${usage}data: [DONE]\n\n`;
+}
+
+/**
+ * A local fake model server for the whole flow (p8-test-and-assign, AC10). It lists one model at /v1/models, and streams the
+ * probes' turns at /v1/chat/completions, answering each by what the request offers and holds. It binds to 127.0.0.1 on a free
+ * port, and the test closes it in its finally.
+ */
+async function startProbeModelServer(): Promise<{ url: string; close(): Promise<void> }> {
+  const server = createHttpServer((request, response) => {
+    if (request.method === 'GET' && request.url === '/v1/models') {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(
+        JSON.stringify({
+          object: 'list',
+          data: [{ id: PROBE_MODEL, object: 'model', max_model_len: 32768 }],
+        }),
+      );
+      return;
+    }
+    if (request.method === 'POST' && request.url === '/v1/chat/completions') {
+      const parts: Buffer[] = [];
+      request.on('data', (part: Buffer) => parts.push(part));
+      request.on('end', () => {
+        const raw = Buffer.concat(parts).toString('utf8');
+        const body = JSON.parse(raw) as { tools?: unknown };
+        response.writeHead(200, { 'content-type': 'text/event-stream' });
+        response.end(probeStreamOf(probeReplyFor(body, raw)));
+      });
+      return;
+    }
+    response.writeHead(404);
+    response.end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const { port } = server.address() as AddressInfo;
+  return {
+    url: `http://127.0.0.1:${port}`,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
+}
+
+test('the whole flow: add a server, test a model in step 3, use it for writing code, and see it in Who does what', async () => {
+  // The seeded writer is an untested model (qwen3-coder-30b, gpu-box) with an Anthropic backup. Save and use replaces the
+  // model and keeps the backup, since the untested model may not become the backup (revision 1, G6).
+  const fixture = makeFixture();
+  const fake = await startProbeModelServer();
+  try {
+    const app = await launchApp(fixture.userData);
+    try {
+      const page: Page = await app.firstWindow();
+      await page.waitForLoadState('domcontentloaded');
+      await setWindow(app);
+      await openModelsPage(page);
+
+      // 1. Add a server: the type, the connection (the fake address), then Next saves it.
+      await page.getByRole('button', { name: 'Add a self-hosted server', exact: true }).click();
+      await page.getByRole('button', { name: 'Next', exact: true }).click();
+      await page.getByLabel('Server address', { exact: true }).fill(fake.url);
+      await page.getByRole('button', { name: 'Test connection', exact: true }).click();
+      await expect(page.getByRole('list', { name: 'Models the server listed' })).toContainText(
+        PROBE_MODEL,
+      );
+      await page.getByRole('button', { name: 'Next', exact: true }).click();
+
+      // 2. Step 3 opens for the saved server, with its model ticked and its listing's latency.
+      await expect(
+        page.getByRole('heading', { name: 'Add a self-hosted server', level: 1, exact: true }),
+      ).toBeVisible();
+      await expect(
+        page.getByText(/^vLLM answered in \d+ ms\. Here is what each model can do\./),
+      ).toBeVisible();
+      await expect(page.getByRole('checkbox', { name: PROBE_MODEL, exact: true })).toBeChecked();
+      await page.getByRole('button', { name: 'Test', exact: true }).click();
+      const results = page.getByRole('table');
+      await expect(results).toContainText('writing code');
+      await expect(results.getByRole('row', { name: new RegExp(PROBE_MODEL) })).toContainText(
+        'passed',
+      );
+      // The title bar's breadcrumb names the wizard while it is open (the design's "Settings / Models and agents / Add server").
+      await expect(page.getByRole('navigation', { name: 'Location' })).toContainText('Add server');
+      mkdirSync(SHOTS, { recursive: true });
+      await page.screenshot({ path: join(SHOTS, 'test-assign-step3-1440x900.png') });
+
+      // 3. Tick the Writes code job and press Save and use: the page returns to the overview.
+      const writes = page.getByRole('checkbox', { name: 'Writes code', exact: true });
+      await expect(writes).toBeEnabled();
+      // The card says the untested model stays out of the backup slot.
+      await expect(
+        page.getByText(/replaces qwen3-coder-30b · gpu-box, which can't be the backup/),
+      ).toBeVisible();
+      await writes.check();
+      await page.getByRole('button', { name: 'Save and use', exact: true }).click();
+      await expect(
+        page.getByRole('heading', { name: 'Models and agents', level: 1, exact: true }),
+      ).toBeVisible();
+
+      await expect(page.getByRole('navigation', { name: 'Location' })).not.toContainText(
+        'Add server',
+      );
+
+      // 4. Who does what: the writer uses the tested model, and the backup is the one it had (kept, not refused).
+      const who = page.getByRole('table', { name: 'Who does what', exact: true });
+      const writerRow = who.getByRole('row', { name: /Writes code/ });
+      await expect(writerRow).toContainText(`${PROBE_MODEL} · vLLM`);
+      await expect(writerRow).toContainText('claude-haiku-5-5');
+    } finally {
+      await app.close();
+    }
+  } finally {
+    await fake.close();
     fixture.cleanup();
   }
 });

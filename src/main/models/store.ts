@@ -21,8 +21,10 @@ import {
   type HostedVendor,
   type JobSlot,
   type ModelInfo,
+  type ModelProbeSummary,
   type ModelProvider,
   type ModelRef,
+  type ProbeStatus,
   type ProviderCheck,
 } from '../../shared/models-overview';
 import { getServerPreset, type ServerPresetId, type WireFormat } from '../../shared/server-presets';
@@ -73,6 +75,9 @@ export const MODEL_REASONS = {
   keyAndClear: 'a new key and clearing the key cannot be given together',
   keySave: 'the key could not be saved, so nothing changed',
   check: 'the check is not valid',
+  probe: 'the test result is not valid',
+  untested: 'this model has not been tested yet: test it before it writes or reviews code',
+  noToolUse: "this model did not pass Use tools, so it can't write or review code",
   job: 'the job is not one of the four jobs',
   slot: 'the slot must be model or backup',
   reference: 'the model is not valid',
@@ -121,6 +126,11 @@ export interface ModelStore {
   remove(id: string): Promise<ProviderResult>;
   /** Records a check of the provider: its time, its result and the models it listed. */
   recordCheck(id: string, check: unknown): Promise<ProviderResult>;
+  /**
+   * Records the summary of one tested model (D66), replacing any earlier one for that model. The provider's other
+   * fields are not touched. Refused with a fixed reason for an unknown provider or an invalid summary.
+   */
+  recordProbe(id: string, summary: unknown): Promise<ProviderResult>;
   /** Sets one job's model or backup to a reference to a saved provider, or to null. */
   setAssignment(job: unknown, slot: unknown, ref: unknown): Promise<AssignmentResult>;
 }
@@ -305,6 +315,80 @@ function checkFieldsOf(value: unknown): ProviderCheck | null {
   return { at, ok: isOk, models: isOk ? models : [] };
 }
 
+/** The one fixed set of probe statuses (D66). */
+const PROBE_STATUSES: readonly string[] = ['passed', 'unreliable', 'failed'];
+/**
+ * The largest speed a summary may hold, in tokens per second. It only bounds garbage: a fast local server over a very short
+ * stream can show a large figure, so the bound is far above any real stream.
+ */
+const MAX_TOKENS_PER_SECOND = 1_000_000_000;
+const PROBE_KEYS = [
+  'model',
+  'at',
+  'chat',
+  'toolUse',
+  'editRun',
+  'contextWindow',
+  'tokensPerSecond',
+] as const;
+
+function isProbeStatus(value: unknown): value is ProbeStatus {
+  return typeof value === 'string' && PROBE_STATUSES.includes(value);
+}
+
+/**
+ * A model's test summary from its input, or null when any field fails its check (D66). The fields are the summary's
+ * only: a text from a server or any other key makes it invalid.
+ */
+function probeSummaryOf(value: unknown): ModelProbeSummary | null {
+  if (!isRecord(value) || !onlyKeys(value, PROBE_KEYS)) return null;
+  const model = cleanModelId(value['model']);
+  const at = cleanAt(value['at']);
+  const chat = value['chat'];
+  const toolUse = value['toolUse'];
+  const editRun = value['editRun'];
+  if (model === null || at === null) return null;
+  if (!isProbeStatus(chat) || !isProbeStatus(toolUse) || !isProbeStatus(editRun)) return null;
+  const window = value['contextWindow'];
+  const windowOk =
+    window === null ||
+    (typeof window === 'number' &&
+      Number.isInteger(window) &&
+      window >= 1 &&
+      window <= MAX_CONTEXT_WINDOW);
+  const speed = value['tokensPerSecond'];
+  const speedOk =
+    speed === null ||
+    (typeof speed === 'number' &&
+      Number.isFinite(speed) &&
+      speed >= 0 &&
+      speed <= MAX_TOKENS_PER_SECOND);
+  if (!windowOk || !speedOk) return null;
+  return {
+    model,
+    at,
+    chat,
+    toolUse,
+    editRun,
+    contextWindow: window as number | null,
+    tokensPerSecond: speed as number | null,
+  };
+}
+
+/**
+ * A provider's stored summaries, or null when one fails its check or two name the same model. A file from before D66
+ * has no `probes` field, which reads as no summaries (the caller handles that), so it is never set aside for it.
+ */
+function storedProbes(values: unknown[]): ModelProbeSummary[] | null {
+  const out: ModelProbeSummary[] = [];
+  for (const value of values) {
+    const summary = probeSummaryOf(value);
+    if (summary === null || out.some((other) => other.model === summary.model)) return null;
+    out.push(summary);
+  }
+  return out;
+}
+
 /** A provider read from the file, or null when any part fails its check. */
 function storedProvider(value: unknown): ModelProvider | null {
   if (!isRecord(value)) return null;
@@ -324,7 +408,15 @@ function storedProvider(value: unknown): ModelProvider | null {
     check = checkFieldsOf(lastCheck);
     if (check === null) return null;
   }
-  const base = { id, name: f.name, format: f.format, hasKey, lastCheck: check };
+  // A row 2 file has no `probes` field: it reads as no summaries (D66).
+  let probes: ModelProbeSummary[] = [];
+  if (value['probes'] !== undefined) {
+    const list = value['probes'];
+    const checked = Array.isArray(list) ? storedProbes(list) : null;
+    if (checked === null) return null;
+    probes = checked;
+  }
+  const base = { id, name: f.name, format: f.format, hasKey, lastCheck: check, probes };
   if (f.kind === 'hosted') return { kind: 'hosted', vendor: f.vendor, ...base };
   return {
     kind: 'server',
@@ -390,8 +482,9 @@ function copyOfProvider(provider: ModelProvider): ModelProvider {
           ...provider.lastCheck,
           models: provider.lastCheck.models.map((model) => ({ ...model })),
         };
-  if (provider.kind === 'hosted') return { ...provider, lastCheck };
-  return { ...provider, headers: { ...provider.headers }, lastCheck };
+  const probes = provider.probes.map((probe) => ({ ...probe }));
+  if (provider.kind === 'hosted') return { ...provider, lastCheck, probes };
+  return { ...provider, headers: { ...provider.headers }, lastCheck, probes };
 }
 
 function copyOfAssignments(assignments: Assignments): Assignments {
@@ -593,6 +686,7 @@ export function createModelStore(options: ModelStoreOptions): ModelStore {
             format: fields.value.format,
             hasKey: given !== undefined,
             lastCheck: null,
+            probes: [],
           };
           const provider: ModelProvider =
             fields.value.kind === 'hosted'
@@ -668,19 +762,22 @@ export function createModelStore(options: ModelStoreOptions): ModelStore {
             }
           }
           // A server's last check describes its address, preset and format (D65). When one of them changes, the check
-          // is stale and is cleared. A change of the name or the private flag keeps it.
+          // is stale and is cleared. A change of the name or the private flag keeps it. The model test summaries (D66)
+          // describe the same server, so they clear with the check.
           const reached =
             current.kind === 'server' &&
             fields.value.kind === 'server' &&
             fields.value.address === current.address &&
             fields.value.preset === current.preset &&
             fields.value.format === current.format;
+          const stale = current.kind === 'server' && !reached;
           const base = {
             id,
             name: fields.value.name,
             format: fields.value.format,
             hasKey,
-            lastCheck: current.kind === 'server' && !reached ? null : current.lastCheck,
+            lastCheck: stale ? null : current.lastCheck,
+            probes: stale ? [] : current.probes,
           };
           const updated: ModelProvider =
             fields.value.kind === 'hosted'
@@ -751,6 +848,29 @@ export function createModelStore(options: ModelStoreOptions): ModelStore {
         }
       }),
 
+    recordProbe: (id, summary) =>
+      enqueue(async (): Promise<ProviderResult> => {
+        try {
+          const index = indexOf(id);
+          const current = providers[index];
+          if (index < 0 || current === undefined) return refuse(MODEL_REASONS.noProvider);
+          const probe = probeSummaryOf(summary);
+          if (probe === null) return refuse(MODEL_REASONS.probe);
+          // A later summary for the same model replaces the earlier one, in its place.
+          const probes = current.probes.some((earlier) => earlier.model === probe.model)
+            ? current.probes.map((earlier) => (earlier.model === probe.model ? probe : earlier))
+            : [...current.probes, probe];
+          const updated = { ...current, probes } as ModelProvider;
+          const next = providers.map((provider, at) => (at === index ? updated : provider));
+          if (!(await persist(next, slots))) return refuse(MODEL_REASONS.save);
+          providers = next;
+          changed();
+          return { ok: true, provider: copyOfProvider(updated) };
+        } catch {
+          return refuse(MODEL_REASONS.failed);
+        }
+      }),
+
     setAssignment: (job, slot, ref) =>
       enqueue(async (): Promise<AssignmentResult> => {
         try {
@@ -768,6 +888,15 @@ export function createModelStore(options: ModelStoreOptions): ModelStore {
             chosen = parsed;
           }
           const jobId = job as JobId;
+          // The tool-use rule (D66): a writer or reviewer slot needs a model whose stored Use tools result passed.
+          // Clearing a slot is always allowed, and the planner and the reader are not limited by it.
+          const picked = chosen;
+          if (picked !== null && (jobId === 'writer' || jobId === 'reviewer')) {
+            const provider = providers.find((candidate) => candidate.id === picked.provider);
+            const tested = provider?.probes.find((probe) => probe.model === picked.model);
+            if (tested === undefined) return refuse(MODEL_REASONS.untested);
+            if (tested.toolUse !== 'passed') return refuse(MODEL_REASONS.noToolUse);
+          }
           const next = copyOfAssignments(slots);
           next[jobId][slot] = chosen;
           if (!(await persist(providers, next))) return refuse(MODEL_REASONS.save);

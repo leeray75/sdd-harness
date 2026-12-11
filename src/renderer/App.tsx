@@ -35,6 +35,8 @@ export function App() {
   const [projectsView, setProjectsView] = useState<ProjectsView>('projects');
   // The Workspace's breadcrumb, reported by the page: its project's name and location (Design §2).
   const [workspaceLocation, setWorkspaceLocation] = useState<readonly string[]>(['Workspace']);
+  // The Models page's last crumb while its wizard or step 3 is open (p8-test-and-assign, design Models2Add and Models3Test).
+  const [modelsCrumb, setModelsCrumb] = useState<string | null>(null);
   // The feature the Workspace has selected, which the Builds page shows (p7-tasks-panel, G2); null with none.
   const [buildTarget, setBuildTarget] = useState<BuildsTarget | null>(null);
   // The last command sent to the Workspace (the shortcuts, Design §7).
@@ -124,7 +126,9 @@ export function App() {
         ? workspaceLocation
         : page === 'builds' && buildTarget !== null
           ? ['Builds', buildTarget.feature]
-          : PAGE_LOCATION[page];
+          : page === 'models' && modelsCrumb !== null
+            ? [...PAGE_LOCATION.models, modelsCrumb]
+            : PAGE_LOCATION[page];
 
   // The shell: the title bar, then the left rail and the active page. Projects is the first page (D46). Add project
   // opens the wizard in the Projects page; Cancel or a successful add returns to Projects. The Workspace stays
@@ -163,7 +167,7 @@ export function App() {
               }}
             />
           ) : null}
-          {page === 'models' ? <ModelsPage /> : null}
+          {page === 'models' ? <ModelsPage onCrumb={setModelsCrumb} /> : null}
           {page === 'projects' && projectsView === 'add' ? (
             <AddProjectWizard onDone={() => setProjectsView('projects')} />
           ) : null}

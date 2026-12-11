@@ -10,6 +10,7 @@ import {
   modelCountText,
   providerCards,
   statusOf,
+  TOOL_ROWS,
   toolDisagreements,
   toolRows,
   toolRowsFor,
@@ -38,6 +39,7 @@ function hosted(overrides: Partial<HostedProvider> = {}): HostedProvider {
     format: 'anthropic',
     hasKey: true,
     lastCheck: null,
+    probes: [],
     ...overrides,
   };
 }
@@ -54,6 +56,7 @@ function server(overrides: Partial<ServerProvider> = {}): ServerProvider {
     private: false,
     hasKey: false,
     lastCheck: null,
+    probes: [],
     ...overrides,
   };
 }
@@ -483,5 +486,27 @@ describe('the tools table (G2)', () => {
     };
     const row = toolRowsFor(changed).find((item) => item.label === 'Read Jira, docs and web pages');
     expect(row?.cells.reviewer).toEqual({ kind: 'yes' });
+  });
+
+  it('names both write tools in the planner plan-and-spec qualifier, and keeps Edit source files a dash for the planner (AC12)', () => {
+    const planSpec = TOOL_ROWS.find((spec) => spec.label === 'Write the plan and spec');
+    expect(planSpec?.qualifiers.planner).toEqual({
+      text: 'until you approve',
+      tools: ['write_file', 'edit_file'],
+    });
+    const planner = toolRows().find((row) => row.label === 'Edit source files')?.cells.planner;
+    expect(planner).toEqual({ kind: 'none' });
+    expect(toolDisagreements(BASE_TOOLS)).toEqual([]);
+  });
+
+  it('fails the drift check when the planner base tools lose a tool the qualifier names (AC12)', () => {
+    const drifted: Record<JobId, readonly ToolName[]> = {
+      ...BASE_TOOLS,
+      planner: BASE_TOOLS.planner.filter((tool) => tool !== 'edit_file'),
+    };
+    const problems = toolDisagreements(drifted);
+    expect(problems).toEqual([
+      'Write the plan and spec: planner has no edit_file in its base tools',
+    ]);
   });
 });

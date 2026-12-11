@@ -203,8 +203,11 @@ describe('the models member (p8-add-server, D65)', () => {
     expect(Object.keys(harness.models).sort()).toEqual([
       'addHosted',
       'addServer',
+      'assign',
+      'listModels',
       'onChanged',
       'overview',
+      'probe',
       'remove',
       'testConnection',
     ]);
@@ -221,5 +224,26 @@ describe('the models member (p8-add-server, D65)', () => {
 
     await harness.models.remove('provider-1');
     expect(electron.invoke).toHaveBeenLastCalledWith('harness:models-remove', 'provider-1');
+  });
+
+  it('exposes the test-and-assign calls, each on its own channel with its arguments (D66)', async () => {
+    const harness = electron.exposed.get('harness') as HarnessBridge;
+    expect(Object.keys(harness.models)).toEqual(
+      expect.arrayContaining(['listModels', 'probe', 'assign']),
+    );
+
+    await harness.models.listModels('provider-1');
+    expect(electron.invoke).toHaveBeenLastCalledWith('harness:models-list-models', 'provider-1');
+
+    await harness.models.probe('provider-1', 'qwen-a');
+    expect(electron.invoke).toHaveBeenLastCalledWith(
+      'harness:models-probe',
+      'provider-1',
+      'qwen-a',
+    );
+
+    const changes = [{ job: 'writer' as const, slot: 'model' as const, ref: null }];
+    await harness.models.assign(changes);
+    expect(electron.invoke).toHaveBeenLastCalledWith('harness:models-assign', changes);
   });
 });

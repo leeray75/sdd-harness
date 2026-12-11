@@ -1,0 +1,250 @@
+/* The Test and assign step (p8-test-and-assign, G7). Dark theme tokens only. The step sits in the Models section's page
+   column, the same width as the wizard. The status words always show with their icon, so no colour alone carries one. */
+
+.test-assign {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  font-family: var(--font-ui);
+  color: var(--text-primary);
+}
+
+.test-assign__intro {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.test-assign__title {
+  margin: 0;
+  font-size: var(--size-page-title);
+  font-weight: var(--weight-semibold);
+}
+
+.test-assign__subtitle,
+.test-assign__text,
+.test-assign__muted-text {
+  margin: 0;
+  font-size: var(--size-meta);
+  color: var(--text-muted);
+}
+
+.test-assign__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.test-assign__heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+.test-assign__section-title {
+  margin: 0;
+  font-size: var(--size-body);
+  font-weight: var(--weight-semibold);
+}
+
+.test-assign__hint {
+  font-size: var(--size-meta);
+  color: var(--text-muted);
+}
+
+.test-assign__mono {
+  font-family: var(--font-mono);
+  font-size: var(--size-meta);
+}
+
+.test-assign__picker {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8) var(--space-14);
+}
+
+.test-assign__pick-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  font-size: var(--size-meta);
+}
+
+.test-assign__table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+}
+
+.test-assign__table {
+  width: 100%;
+  min-width: 820px;
+  border-collapse: collapse;
+  font-size: var(--size-body);
+}
+
+.test-assign__table th,
+.test-assign__table td {
+  padding: var(--space-10) var(--space-12);
+  text-align: left;
+  vertical-align: top;
+}
+
+.test-assign__table thead tr {
+  background: var(--bg-chip);
+  color: var(--text-faint);
+  font-size: var(--size-meta);
+  text-transform: uppercase;
+  letter-spacing: var(--letter-spacing-label);
+}
+
+.test-assign__table tbody tr {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.test-assign__model {
+  font-family: var(--font-mono);
+  font-size: var(--size-meta);
+  font-weight: var(--weight-regular);
+}
+
+.test-assign__status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  font-size: var(--size-meta);
+}
+
+.test-assign__status--passed {
+  color: var(--green-text);
+}
+
+.test-assign__status--bad {
+  color: var(--red-text);
+}
+
+.test-assign__failed {
+  color: var(--red-text);
+  font-size: var(--size-meta);
+}
+
+.test-assign__good {
+  display: inline-block;
+  padding: var(--space-2) var(--space-8);
+  border-radius: var(--radius-chip);
+  background: var(--bg-chip);
+  color: var(--text-primary);
+  font-size: var(--size-meta);
+  white-space: nowrap;
+}
+
+/* The Good for tones: green for writing code and reviewing, plain for chat only, red for not usable (design Models3Test). */
+.test-assign__good--ok {
+  background: var(--green-chip);
+  color: var(--green-text);
+}
+
+.test-assign__good--bad {
+  background: var(--red-chip);
+  color: var(--red-text);
+}
+
+.test-assign__cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-10);
+}
+
+.test-assign__card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-14);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--bg-app);
+}
+
+.test-assign__card--off {
+  border-style: dashed;
+  color: var(--text-muted);
+}
+
+.test-assign__job {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-10);
+  font-size: var(--size-body);
+  font-weight: var(--weight-semibold);
+}
+
+.test-assign__line {
+  font-size: var(--size-meta);
+  color: var(--text-muted);
+}
+
+.test-assign__alert {
+  margin: 0;
+  color: var(--red-text);
+  font-size: var(--size-meta);
+}
+
+.test-assign__failure {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-8);
+}
+
+.test-assign__next {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  flex-wrap: wrap;
+  padding: var(--space-12) var(--space-14);
+  border-radius: var(--radius-panel);
+  background: var(--green-chip);
+  border: 1px solid var(--border-subtle);
+}
+
+.test-assign__next-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-control);
+  background: var(--bg-app);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--green-strong);
+}
+
+.test-assign__next-text {
+  flex: 1;
+  min-width: 220px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.test-assign__next-label {
+  font-size: var(--size-meta);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--letter-spacing-label);
+  text-transform: uppercase;
+  color: var(--green-text);
+}
+
+.test-assign__next-title {
+  font-size: var(--size-body);
+  font-weight: var(--weight-semibold);
+}
+
+.test-assign__next-buttons {
+  display: flex;
+  gap: var(--space-8);
+  flex-wrap: wrap;
+}

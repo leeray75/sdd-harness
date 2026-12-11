@@ -29,6 +29,23 @@ export interface ProviderCheck {
   models: ModelInfo[];
 }
 
+/** The status of one probe (D66), as the probe reports it. */
+export type ProbeStatus = 'passed' | 'unreliable' | 'failed';
+
+/**
+ * The stored result of testing one model (D66): when it was tested, the three probe statuses, its context window and
+ * its speed. It holds no failure list, no text from a server, no key, no address and no header value.
+ */
+export interface ModelProbeSummary {
+  model: string;
+  at: string;
+  chat: ProbeStatus;
+  toolUse: ProbeStatus;
+  editRun: ProbeStatus;
+  contextWindow: number | null;
+  tokensPerSecond: number | null;
+}
+
 interface ProviderBase {
   id: string;
   name: string;
@@ -36,6 +53,8 @@ interface ProviderBase {
   /** Whether a key is stored for the provider in the secret store. The key itself never crosses here. */
   hasKey: boolean;
   lastCheck: ProviderCheck | null;
+  /** One summary per tested model, replaced when the model is tested again (D66). */
+  probes: ModelProbeSummary[];
 }
 
 /** A hosted provider: a vendor's API. */
@@ -289,12 +308,13 @@ export function whoDoesWhat(snapshot: ModelsSnapshot): WhoRow[] {
 export type ToolCell = { kind: 'yes' } | { kind: 'none' } | { kind: 'text'; text: string };
 
 /**
- * A qualifier: the text a job's cell shows, and the registry tool it stands for in that job's BASE_TOOLS. A null tool
- * means the text stands for no registry tool (the app's own step, or the user's approval).
+ * A qualifier: the text a job's cell shows, and the registry tools it stands for in that job's BASE_TOOLS. A qualifier may
+ * name a list of tools (the planner's "until you approve" stands for write_file and edit_file, D66). An empty list means
+ * the text stands for no registry tool (the app's own step, or the user's approval).
  */
 export interface ToolQualifier {
   text: string;
-  tool: ToolName | null;
+  tools: readonly ToolName[];
 }
 
 /** One row of the tools table. `derivedFrom` is the tool whose presence in BASE_TOOLS draws the checks. */
@@ -310,31 +330,33 @@ export const TOOL_ROWS: readonly ToolRowSpec[] = [
   {
     label: 'Write the plan and spec',
     derivedFrom: null,
-    qualifiers: { planner: { text: 'until you approve', tool: 'write_file' } },
+    qualifiers: {
+      planner: { text: 'until you approve', tools: ['write_file', 'edit_file'] },
+    },
   },
   {
     label: 'Edit source files',
     derivedFrom: null,
-    qualifiers: { writer: { text: 'after spec approval', tool: 'edit_file' } },
+    qualifiers: { writer: { text: 'after spec approval', tools: ['edit_file'] } },
   },
   {
     label: 'Run commands',
     derivedFrom: null,
     qualifiers: {
-      writer: { text: 'tests and build only', tool: 'run_command' },
-      reviewer: { text: 'tests only', tool: 'run_command' },
+      writer: { text: 'tests and build only', tools: ['run_command'] },
+      reviewer: { text: 'tests only', tools: ['run_command'] },
     },
   },
   { label: 'Read Jira, docs and web pages', derivedFrom: 'read_ticket', qualifiers: {} },
   {
     label: 'Commit and push',
     derivedFrom: null,
-    qualifiers: { reader: { text: 'the app does it after you approve', tool: null } },
+    qualifiers: { reader: { text: 'the app does it after you approve', tools: [] } },
   },
   {
     label: 'Approve, close, change rules',
     derivedFrom: null,
-    qualifiers: { planner: { text: 'only you', tool: null } },
+    qualifiers: { planner: { text: 'only you', tools: [] } },
   },
 ];
 
@@ -382,9 +404,10 @@ export function toolDisagreements(base: Record<JobId, readonly ToolName[]>): str
   const problems: string[] = [];
   for (const spec of TOOL_ROWS) {
     for (const job of JOB_IDS) {
-      const qualifier = spec.qualifiers[job];
-      if (qualifier?.tool && !base[job].includes(qualifier.tool)) {
-        problems.push(`${spec.label}: ${job} has no ${qualifier.tool} in its base tools`);
+      for (const tool of spec.qualifiers[job]?.tools ?? []) {
+        if (!base[job].includes(tool)) {
+          problems.push(`${spec.label}: ${job} has no ${tool} in its base tools`);
+        }
       }
     }
   }

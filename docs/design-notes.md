@@ -407,13 +407,31 @@ The Add a self-hosted server wizard is built: steps 1 and 2 (`src/renderer/model
 - **The Test the connection sentence.** The design says it "tries a few small tasks with each one". Those tasks are step 3 (`p8-test-and-assign`), so the build says "Checks the address and lists the models."
 - **Next beside Test connection.** The design's region has Test connection and Cancel. The spec adds Next to the region (G1), as a secondary button after Test connection.
 - **The selected card's fill.** The design's `#16233A` has no token; the selected card and the current step pill use `--accent-soft`, and the border and text use the accent tokens, as the design's colours do.
-- **The title-bar breadcrumb.** The design's breadcrumb ends "Add server". The title bar is the app's shell and shows "Settings / Models and agents" while the page is the Models page.
+- **The title-bar breadcrumb.** The design's breadcrumb ends "Add server". The title bar is the app's shell and shows "Settings / Models and agents" while the page is the Models page. Superseded by p8-test-and-assign (user change): the wizard's steps 1 to 3 add "Add server" as the last crumb, as the design does.
 - **The Ollama detail line.** It reads "OpenAI-compatible · :11434/v1", the design's full line. The spec's list in G1 shows the address part alone; the design's line is used.
 - **The no-model banner.** The app's No providers banner shows above the wizard while no model is connected, as on every page; the design's capture has none.
-- **Step 3 is drawn and not reachable.** It is dashed and carries no click, as the spec says. Nothing else on the step 3 pill is active.
+- **Step 3 was drawn and not reachable.** Set by p8-add-server; `p8-test-and-assign` makes it reachable (see its part below).
 - **No Back button.** The design has none on step 2; a user who wants another type cancels and starts again.
 - **Undrawn dialogs and Remove.** The Add provider dialog, the Remove button on each provider card and its confirm modal are not in any design. They follow the D48 dialog pattern and the spec's texts (G3, G4).
 - **Test connection results.** A list of the listed model ids, or the one fixed text for the failure. The design shows no result, since its step 3 comes later.
+
+### Built and kept differences (p8-test-and-assign, G7)
+
+Step 3, Test and assign, is built (`src/renderer/models/TestAssign.tsx` with its pure view in `test-assign-view.ts`). It keeps the design's title row, the step pills (shown when reached from the wizard, hidden from a provider card), the results table with its seven columns, the "Use these models for" cards and the Next action region, at 1440 by 900 with the design's order and wording.
+
+- **A model picker.** The design lists no models to test. The step shows the provider's listed models with checkboxes, with a Test button. At most five can be ticked: a provider with five or fewer has them all ticked, and a sixth box is disabled with the hint "Test up to 5 models at a time".
+- **The "Good for" rule.** The label is a fixed rule on the model's three results: writing code (all passed), reviewing (chat and use tools passed, the edit probe not), chat only (chat passed, use tools not), not usable (chat not passed). The design's labels are the same words; the design does not say which rule they follow.
+- **Waiting and testing rows.** A row whose call runs shows "testing…" in its three test cells, and a queued one shows "waiting". The design shows neither.
+- **Failed rows.** A failed call shows its fixed text across the result cells of its row. The design draws no failure.
+- **Stored tests are listed.** The table holds the models tested before as well as the ones ticked now, so a card's Test models opens the step with its earlier results.
+- **Context and speed.** Context reads in whole thousands ("128k") and speed in whole tokens per second ("41 tok/s"), with a dash when the server did not say. The design's values read the same way.
+- **The subtitle while the list loads.** "Checking the connection…" shows until the listing answers; the design's subtitle has the latency, so it appears once the listing is in.
+- **The job cards' lines.** Each line is the suggested model's name and what it does to the job ("replaces …, which becomes the backup", "replaces …, which can't be the backup because it hasn't passed Use tools" for a writer or reviewer whose model did not pass Use tools, "no model is set for this job yet", "already used for this job"), or the job's fixed reason. The design's sample lines are not the rule's texts.
+- **The cards' titles.** Writes code, Reviews code, Plans and chats and Reads big files, in that order, as the spec names them. The design's order is the same.
+- **The Good for chip tones.** Writing code and reviewing are green, chat only is plain, and not usable is the red tone, so a model that fails the chat test reads as a failure. The design draws only the first three; the words always show. (User change, p8-test-and-assign.)
+- **The title-bar crumb.** Steps 1 to 3 of the wizard end the breadcrumb with "Add server", as the design does, and step 3 from a provider card ends it with "Test models" (a kept difference: the design has no card entry). The crumb is cleared when the page closes.
+- **The page width.** The step fills the content width of the page, as the design does, with no narrower cap. (User change.)
+- **The step from a card.** A provider card's Test models opens the step with no pills and the provider's name as the title, since the wizard's title and steps do not apply.
 
 ### Projects (page 4)
 

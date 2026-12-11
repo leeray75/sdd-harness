@@ -13,6 +13,11 @@ export type ProbeFailure =
   | 'wrong-tool'
   | 'bad-arguments'
   | 'wrong-arguments'
+  | 'no-edit'
+  | 'bad-edit'
+  | 'not-fixed'
+  | 'no-run'
+  | 'wrong-command'
   | 'timeout'
   | ProviderErrorKind;
 
@@ -29,13 +34,15 @@ export interface ProbeResult {
   failures: ProbeFailure[];
 }
 
-/** Both probes for one model, with the context window the listing reported. */
+/** The three probes for one model, with the context window the listing reported. */
 export interface ModelProbeResult {
   model: string;
   contextWindow: number | null;
   chat: ProbeResult;
   toolUse: ProbeResult;
-  /** Median over the run speeds of both probes, to one decimal. */
+  /** The edit-and-run probe (D66). */
+  editRun: ProbeResult;
+  /** Median over the run speeds of all three probes, to one decimal. */
   tokensPerSecond: number | null;
 }
 

@@ -117,9 +117,10 @@ describe('a push follows each write (G3)', () => {
     expect(pushes[0]?.providers.map((provider) => provider.name)).toEqual(['OpenAI']);
 
     if (!added.ok) throw new Error('setup failed');
-    await store.setAssignment('writer', 'model', { provider: added.provider.id, model: 'gpt-x' });
+    // The planner, not the writer: a writer slot needs a model that passed Use tools (D66).
+    await store.setAssignment('planner', 'model', { provider: added.provider.id, model: 'gpt-x' });
     expect(pushes).toHaveLength(2);
-    expect(pushes[1]?.assignments.writer.model).toEqual({
+    expect(pushes[1]?.assignments.planner.model).toEqual({
       provider: added.provider.id,
       model: 'gpt-x',
     });
@@ -363,8 +364,9 @@ describe('the add-server calls (p8-add-server, G2, G5, G7, AC2)', () => {
       SAVE_KEY,
       CHECK,
     );
-    expect(result).toEqual({ ok: true });
     const [saved] = store.list();
+    // The answer carries the saved id, so step 2 can open step 3 for it (D66).
+    expect(result).toEqual({ ok: true, id: saved?.id });
     expect(saved?.lastCheck).toEqual(CHECK);
     expect(values.get(`provider-${saved?.id}`)).toBe(SAVE_KEY);
     expect(JSON.stringify(result)).not.toContain(SAVE_KEY);

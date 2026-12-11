@@ -100,15 +100,19 @@ test('shell boots with the bridge and no Node access in the renderer', async () 
       'toggleMaximize',
     ]);
 
-    // window.harness.models has exactly the overview, the push and the four add-server calls (p8-add-server, D65).
+    // window.harness.models has exactly the overview, the push, the add-server calls (p8-add-server, D65) and the
+    // test-and-assign calls (p8-test-and-assign, D66).
     const modelKeys = await page.evaluate(() =>
       Object.keys((globalThis as unknown as RendererGlobal).harness.models).sort(),
     );
     expect(modelKeys).toEqual([
       'addHosted',
       'addServer',
+      'assign',
+      'listModels',
       'onChanged',
       'overview',
+      'probe',
       'remove',
       'testConnection',
     ]);

@@ -6,6 +6,7 @@
 import { ProviderError, type Provider } from '../provider/types';
 import { runChatOnce, type RunAttempt } from './chat';
 import { runToolUseOnce } from './tool-use';
+import { runEditOnce } from './edit-run';
 import { throwIfCallerAborted, type RequestOutcome } from './stream';
 import type { ModelProbeResult, ProbeFailure, ProbeResult, ServerListing } from './types';
 
@@ -177,9 +178,10 @@ export async function listServerModels(
 }
 
 /**
- * Runs the chat probe and then the tool-use probe, each `runs` times, one after another. The
- * context window is passed through from the listing. Its tokensPerSecond is the median over the run
- * speeds of both probes. A caller abort throws ProviderError('aborted') and no partial result.
+ * Runs the chat probe, the tool-use probe and the edit-and-run probe (D66), each `runs` times, one
+ * after another. The context window is passed through from the listing. Its tokensPerSecond is the
+ * median over the run speeds of all three probes. A caller abort throws ProviderError('aborted') and
+ * no partial result.
  */
 export async function probeModel(
   provider: Provider,
@@ -204,7 +206,12 @@ export async function probeModel(
     toolRuns.push(summarize(await runToolUseOnce(provider, model, runOptions)));
   }
 
-  const speeds = [...chatRuns, ...toolRuns].flatMap((run) =>
+  const editRuns: RunSummary[] = [];
+  for (let index = 0; index < resolved.runs; index += 1) {
+    editRuns.push(summarize(await runEditOnce(provider, model, runOptions)));
+  }
+
+  const speeds = [...chatRuns, ...toolRuns, ...editRuns].flatMap((run) =>
     run.speed === null ? [] : [run.speed],
   );
   const overall = median(speeds);
@@ -213,6 +220,7 @@ export async function probeModel(
     contextWindow,
     chat: toProbeResult(chatRuns),
     toolUse: toProbeResult(toolRuns),
+    editRun: toProbeResult(editRuns),
     tokensPerSecond: overall === null ? null : roundOneDecimal(overall),
   };
 }

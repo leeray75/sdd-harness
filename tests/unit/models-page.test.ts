@@ -28,6 +28,7 @@ const SNAPSHOT: ModelsSnapshot = {
         ok: true,
         models: [{ id: 'claude-sonnet-5-5', contextWindow: 200000 }],
       },
+      probes: [],
     },
     {
       kind: 'server',
@@ -40,6 +41,7 @@ const SNAPSHOT: ModelsSnapshot = {
       private: false,
       hasKey: false,
       lastCheck: { at: '2026-12-01T10:00:00.000Z', ok: false, models: [] },
+      probes: [],
     },
   ],
   assignments: {
