@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -8,7 +8,18 @@ import {
   type ModelsCalls,
 } from '../../src/main/models/calls';
 import type { HumanActionSender } from '../../src/main/human/channel';
-import { createModelStore, MODELS_FILE_NAME, type ModelStore } from '../../src/main/models/store';
+import {
+  createModelStore,
+  MODEL_REASONS,
+  MODELS_FILE_NAME,
+  type ModelStore,
+} from '../../src/main/models/store';
+import {
+  FORM_REASONS,
+  HOSTED_KEY_REASON,
+  TEST_TEXTS,
+  type TestAnswer,
+} from '../../src/shared/add-server';
 import type { Logger } from '../../src/main/log';
 import type { SecretStore } from '../../src/main/secrets/store';
 import type { ModelsSnapshot } from '../../src/shared/models-overview';
@@ -140,5 +151,275 @@ describe('a push follows each write (G3)', () => {
     const added = await store.add({ kind: 'hosted', name: 'OpenAI', vendor: 'openai' });
     expect(added.ok).toBe(true);
     expect(store.list()).toHaveLength(1);
+  });
+});
+
+describe('the snapshot carries header names only (D65, AC3)', () => {
+  const HEADER_VALUE = 'hdr-value-DISTINCT-5581';
+  const SERVER_KEY = 'sk-server-DISTINCT-6604';
+
+  it('sends the header names and no header value, key or secret name, by the call and the push', async () => {
+    await store.load();
+    const added = await store.add(
+      {
+        kind: 'server',
+        name: 'gpu-box',
+        preset: 'vllm',
+        address: '',
+        headers: { 'X-Team': HEADER_VALUE },
+      },
+      SERVER_KEY,
+    );
+    if (!added.ok) throw new Error('setup failed');
+    // The store keeps the value; the window must not get it.
+    expect(store.get(added.provider.id)).toMatchObject({
+      kind: 'server',
+      headers: { 'X-Team': HEADER_VALUE },
+    });
+    calls.changed();
+
+    const overview = await calls.overview(APP);
+    const pushed = pushes.at(-1);
+    for (const snapshot of [overview, pushed]) {
+      const text = JSON.stringify(snapshot);
+      expect(text).not.toContain(HEADER_VALUE);
+      expect(text).not.toContain(SERVER_KEY);
+      expect(text).not.toContain(`provider-${added.provider.id}`);
+      expect(text).not.toContain('"headers"');
+    }
+    const [provider] = overview.providers;
+    expect(provider).toMatchObject({ kind: 'server', headerNames: ['X-Team'] });
+    expect(pushed?.providers[0]).toMatchObject({ headerNames: ['X-Team'] });
+  });
+});
+
+describe('the add-server calls (p8-add-server, G2, G5, G7, AC2)', () => {
+  const SERVER_ADDRESS = 'http://fake-gpu.test:8000';
+  const HEADER_VALUE = 'hdr-VALUE-PRIVATE-7702';
+  const SAVE_KEY = 'sk-save-PRIVATE-3319';
+  const CHECK = {
+    at: '2026-12-10T10:00:00.000Z',
+    ok: true,
+    models: [{ id: 'qwen-a', contextWindow: null }],
+  };
+  const SERVER = {
+    kind: 'server',
+    name: 'gpu-box',
+    preset: 'vllm',
+    address: SERVER_ADDRESS,
+    format: 'openai',
+    headers: { 'X-Team': HEADER_VALUE },
+    private: true,
+  };
+
+  /** The models file as it is on disk, for the check that no key reached it. */
+  const readFileOf = (dir: string): string => readFileSync(join(dir, MODELS_FILE_NAME), 'utf8');
+
+  /** A fake fetch: records each URL, and answers with the given responder. No real network is reached. */
+  function fakeFetch(respond: (url: string) => Response | Promise<Response>) {
+    const urls: string[] = [];
+    const fetchFake = (async (input: string | URL | Request) => {
+      const url = String(input instanceof Request ? input.url : input);
+      urls.push(url);
+      return respond(url);
+    }) as unknown as typeof globalThis.fetch;
+    return { fetch: fetchFake, urls };
+  }
+
+  const listing = () =>
+    new Response(JSON.stringify({ object: 'list', data: [{ id: 'qwen-a', object: 'model' }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+
+  function callsWith(
+    fetchFake: typeof globalThis.fetch | undefined,
+    listModels?: unknown,
+  ): ModelsCalls {
+    return createModelsCalls({
+      isTrustedSender: (sender) =>
+        sender.senderId === APP.senderId && sender.frameUrl === APP.frameUrl,
+      store,
+      push: () => undefined,
+      ...(fetchFake === undefined ? {} : { fetch: fetchFake }),
+      ...(listModels === undefined ? {} : { listModels: listModels as never }),
+    });
+  }
+
+  it('rejects a sender that is not the app window for each call, and runs nothing for it', async () => {
+    await store.load();
+    const fetchFake = fakeFetch(listing);
+    const calls2 = callsWith(fetchFake.fetch);
+    await expect(calls2.testConnection(OTHER, SERVER, SAVE_KEY)).rejects.toThrow(
+      MODELS_UNTRUSTED_REASON,
+    );
+    await expect(calls2.addServer(OTHER, SERVER, SAVE_KEY, CHECK)).rejects.toThrow(
+      MODELS_UNTRUSTED_REASON,
+    );
+    await expect(
+      calls2.addHosted(OTHER, { kind: 'hosted', name: 'OpenAI', vendor: 'openai' }, SAVE_KEY),
+    ).rejects.toThrow(MODELS_UNTRUSTED_REASON);
+    await expect(calls2.remove(OTHER, 'any')).rejects.toThrow(MODELS_UNTRUSTED_REASON);
+    expect(fetchFake.urls).toEqual([]);
+    expect(store.list()).toEqual([]);
+  });
+
+  it('lists the models of a server through the fake fetch, with the key and header in memory only', async () => {
+    await store.load();
+    const fetchFake = fakeFetch(listing);
+    const answer = await callsWith(fetchFake.fetch).testConnection(APP, SERVER, SAVE_KEY);
+    expect(answer).toEqual({ ok: true, models: [{ id: 'qwen-a', contextWindow: null }] });
+    expect(fetchFake.urls).toEqual([`${SERVER_ADDRESS}/v1/models`]);
+    expect(store.list()).toEqual([]);
+  });
+
+  it('lists a hosted vendor at its official address (D65)', async () => {
+    await store.load();
+    const fetchFake = fakeFetch(listing);
+    const answer = await callsWith(fetchFake.fetch).testConnection(
+      APP,
+      { kind: 'hosted', vendor: 'openai' },
+      SAVE_KEY,
+    );
+    expect(answer.ok).toBe(true);
+    expect(fetchFake.urls).toEqual(['https://api.openai.com/v1/models']);
+  });
+
+  it('refuses a hosted test with no key, before any call', async () => {
+    await store.load();
+    const fetchFake = fakeFetch(listing);
+    const answer = await callsWith(fetchFake.fetch).testConnection(APP, {
+      kind: 'hosted',
+      vendor: 'anthropic',
+    });
+    expect(answer).toEqual({ ok: false, reason: HOSTED_KEY_REASON });
+    expect(fetchFake.urls).toEqual([]);
+  });
+
+  it('answers a refused key, an unreachable address and a timeout with the fixed texts only', async () => {
+    await store.load();
+    const refused = await callsWith(
+      fakeFetch(() => new Response('{"error":"bad key"}', { status: 401 })).fetch,
+    ).testConnection(APP, SERVER, SAVE_KEY);
+    expect(refused).toEqual({ ok: false, reason: TEST_TEXTS['refused-key'] });
+
+    const unreachable = await callsWith(
+      fakeFetch(() => {
+        throw new TypeError(`connect failed to ${SERVER_ADDRESS} with ${SAVE_KEY} ${HEADER_VALUE}`);
+      }).fetch,
+    ).testConnection(APP, SERVER, SAVE_KEY);
+    expect(unreachable).toEqual({ ok: false, reason: TEST_TEXTS.unreachable });
+
+    const timedOut = await callsWith(fakeFetch(listing).fetch, async () => ({
+      ok: false as const,
+      latencyMs: 0,
+      failure: 'timeout' as const,
+    })).testConnection(APP, SERVER, SAVE_KEY);
+    expect(timedOut).toEqual({ ok: false, reason: TEST_TEXTS.timeout });
+  });
+
+  it('keeps the key, the header value and the address out of every test result', async () => {
+    await store.load();
+    const results: TestAnswer[] = [
+      await callsWith(
+        fakeFetch(() => {
+          throw new TypeError(`${SERVER_ADDRESS} ${SAVE_KEY} ${HEADER_VALUE}`);
+        }).fetch,
+      ).testConnection(APP, SERVER, SAVE_KEY),
+      await callsWith(
+        fakeFetch(() => new Response(`{"echo":"${SAVE_KEY} ${HEADER_VALUE}"}`, { status: 500 }))
+          .fetch,
+      ).testConnection(APP, SERVER, SAVE_KEY),
+    ];
+    for (const result of results) {
+      const text = JSON.stringify(result);
+      expect(text).not.toContain(SAVE_KEY);
+      expect(text).not.toContain(HEADER_VALUE);
+      expect(text).not.toContain(SERVER_ADDRESS);
+    }
+  });
+
+  it('refuses a reserved header before anything is sent or saved', async () => {
+    await store.load();
+    const fetchFake = fakeFetch(listing);
+    const reserved = { ...SERVER, headers: { Authorization: `Bearer ${HEADER_VALUE}` } };
+    expect(await callsWith(fetchFake.fetch).testConnection(APP, reserved, SAVE_KEY)).toEqual({
+      ok: false,
+      reason: TEST_TEXTS.invalid,
+    });
+    expect(await callsWith(fetchFake.fetch).addServer(APP, reserved, SAVE_KEY, CHECK)).toEqual({
+      ok: false,
+      reason: FORM_REASONS.headerRule,
+    });
+    expect(fetchFake.urls).toEqual([]);
+    expect(store.list()).toEqual([]);
+  });
+
+  it('saves a server with its key only in the secret store, and records the check', async () => {
+    await store.load();
+    const result = await callsWith(fakeFetch(listing).fetch).addServer(
+      APP,
+      SERVER,
+      SAVE_KEY,
+      CHECK,
+    );
+    expect(result).toEqual({ ok: true });
+    const [saved] = store.list();
+    expect(saved?.lastCheck).toEqual(CHECK);
+    expect(values.get(`provider-${saved?.id}`)).toBe(SAVE_KEY);
+    expect(JSON.stringify(result)).not.toContain(SAVE_KEY);
+    expect(readFileOf(base)).not.toContain(SAVE_KEY);
+  });
+
+  it('saves a hosted provider with its key and records its check', async () => {
+    await store.load();
+    const result = await callsWith(fakeFetch(listing).fetch).addHosted(
+      APP,
+      { kind: 'hosted', name: 'Anthropic', vendor: 'anthropic' },
+      SAVE_KEY,
+      CHECK,
+    );
+    expect(result).toEqual({ ok: true });
+    const [saved] = store.list();
+    expect(saved).toMatchObject({
+      kind: 'hosted',
+      vendor: 'anthropic',
+      hasKey: true,
+      lastCheck: CHECK,
+    });
+    expect(values.get(`provider-${saved?.id}`)).toBe(SAVE_KEY);
+    expect(JSON.stringify(result)).not.toContain(SAVE_KEY);
+  });
+
+  it('refuses a hosted save with no key', async () => {
+    await store.load();
+    const result = await callsWith(fakeFetch(listing).fetch).addHosted(
+      APP,
+      { kind: 'hosted', name: 'OpenAI', vendor: 'openai' },
+      '',
+    );
+    expect(result).toEqual({ ok: false, reason: HOSTED_KEY_REASON });
+    expect(store.list()).toEqual([]);
+  });
+
+  it('removes a provider and its key, and refuses an unknown id with the store reason', async () => {
+    await store.load();
+    const added = await callsWith(fakeFetch(listing).fetch).addHosted(
+      APP,
+      { kind: 'hosted', name: 'OpenAI', vendor: 'openai' },
+      SAVE_KEY,
+    );
+    expect(added).toEqual({ ok: true });
+    const [saved] = store.list();
+    if (saved === undefined) throw new Error('setup failed');
+    expect(values.has(`provider-${saved.id}`)).toBe(true);
+
+    expect(await callsWith(undefined).remove(APP, saved.id)).toEqual({ ok: true });
+    expect(store.list()).toEqual([]);
+    expect(values.has(`provider-${saved.id}`)).toBe(false);
+    expect(await callsWith(undefined).remove(APP, 'no-such-id')).toEqual({
+      ok: false,
+      reason: MODEL_REASONS.noProvider,
+    });
   });
 });

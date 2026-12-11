@@ -44,7 +44,14 @@ import type { LedgerFile } from './spec-docs';
 import type { CarrySummaryResult, OpenPullRequestResult } from './next-feature';
 import type { PathId } from './workflow';
 import type { ActivityRecord } from './build-activity';
-import type { ModelsSnapshot } from './models-overview';
+import type { ProviderCheck, ModelsSnapshot } from './models-overview';
+import type {
+  ConnectionRequest,
+  HostedRequest,
+  ModelsResult,
+  ServerRequest,
+  TestAnswer,
+} from './add-server';
 
 /** The five documents the pane reads, by file name (D57). */
 export type FeatureDocName = 'PLAN.md' | 'SPECS.md' | 'tasks.md' | 'SUBTASK.md' | 'SUMMARY.md';
@@ -210,6 +217,10 @@ export const IPC_CHANNELS = {
   carrySummary: 'harness:carry-summary',
   openPullRequest: 'harness:open-pull-request',
   modelsOverview: 'harness:models-overview',
+  modelsTestConnection: 'harness:models-test-connection',
+  modelsAddServer: 'harness:models-add-server',
+  modelsAddHosted: 'harness:models-add-hosted',
+  modelsRemove: 'harness:models-remove',
 } as const;
 
 /** The result of Approve plan (D58): done, or the fixed reason it was refused. */
@@ -462,13 +473,23 @@ export interface HarnessBridge {
     openPullRequest(projectId: string, feature: string): Promise<OpenPullRequestResult>;
   };
   /**
-   * The models store's overview (p8-providers-overview, D64): the providers and the job assignments. Main checks the
-   * sender of the call and of each push; no key and no secret name crosses this member.
+   * The models store (p8-providers-overview, D64; p8-add-server, D65): the providers and the job assignments, the Test
+   * connection call and the saves and the remove of the wizard and the Add provider dialog. Main checks the sender of
+   * each call and of each push. A key or a header value goes in, and no call or push sends one back: the snapshot holds
+   * the header names only and no key or secret name.
    */
   models: {
     /** The overview. Rejects for a sender that is not the app window. */
     overview(): Promise<ModelsSnapshot>;
     /** Calls `cb` with the new overview after each write of the store. Returns a function that removes this listener. */
     onChanged(cb: (snapshot: ModelsSnapshot) => void): () => void;
+    /** Lists the models of a server or a hosted vendor. Saves nothing. */
+    testConnection(request: ConnectionRequest, key?: string): Promise<TestAnswer>;
+    /** Saves a self-hosted server, with its key and its check when one was given. */
+    addServer(request: ServerRequest, key?: string, check?: ProviderCheck): Promise<ModelsResult>;
+    /** Saves a hosted provider with its key, and its check when one was given. */
+    addHosted(request: HostedRequest, key: string, check?: ProviderCheck): Promise<ModelsResult>;
+    /** Removes a provider, its key and the assignments that name it. */
+    remove(id: string): Promise<ModelsResult>;
   };
 }

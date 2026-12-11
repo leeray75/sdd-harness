@@ -15,7 +15,14 @@ import {
   type StorySourceResult,
 } from '../shared/bridge';
 import type { ActivityRecord } from '../shared/build-activity';
-import type { ModelsSnapshot } from '../shared/models-overview';
+import type { ModelsSnapshot, ProviderCheck } from '../shared/models-overview';
+import type {
+  ConnectionRequest,
+  HostedRequest,
+  ModelsResult,
+  ServerRequest,
+  TestAnswer,
+} from '../shared/add-server';
 import type {
   AddProjectRequest,
   AddProjectResult,
@@ -309,6 +316,25 @@ const harness: HarnessBridge = {
         ipcRenderer.removeListener(EVENT_CHANNELS.modelsChanged, listener);
       };
     },
+    // The wizard and the dialog (D65): a key or a header value goes in; nothing comes back but the fixed answers.
+    testConnection: (request: ConnectionRequest, key?: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.modelsTestConnection, request, key) as Promise<TestAnswer>,
+    addServer: (request: ServerRequest, key?: string, check?: ProviderCheck) =>
+      ipcRenderer.invoke(
+        IPC_CHANNELS.modelsAddServer,
+        request,
+        key,
+        check,
+      ) as Promise<ModelsResult>,
+    addHosted: (request: HostedRequest, key: string, check?: ProviderCheck) =>
+      ipcRenderer.invoke(
+        IPC_CHANNELS.modelsAddHosted,
+        request,
+        key,
+        check,
+      ) as Promise<ModelsResult>,
+    remove: (id: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.modelsRemove, id) as Promise<ModelsResult>,
   },
   window: {
     minimize: () => ipcRenderer.invoke(IPC_CHANNELS.windowMinimize) as Promise<void>,

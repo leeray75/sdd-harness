@@ -71,9 +71,29 @@ export interface JobSlot {
 /** The slot of every job. A job that is missing from the file reads as both null. */
 export type Assignments = Record<JobId, JobSlot>;
 
-/** What the store holds, and what the overview call and the change push carry. */
+/**
+ * A self-hosted server as the window receives it (D65): its header names only, never a header value. The store keeps the
+ * values in app data; they never cross to the window.
+ */
+export interface ServerSnapshotProvider extends Omit<ServerProvider, 'headers'> {
+  headerNames: string[];
+}
+
+/** A provider as the window receives it. A hosted provider is the same; a server carries its header names. */
+export type SnapshotProvider = HostedProvider | ServerSnapshotProvider;
+
+/**
+ * The fields the page's derivations read: the same for a store provider and a snapshot provider, since neither derivation
+ * reads a header. A store provider and a snapshot provider both fit it.
+ */
+export type ProviderSummary = HostedProvider | Omit<ServerProvider, 'headers'>;
+
+/**
+ * What the overview call and the change push carry: the providers (with no key, no secret name and no header value) and
+ * the job assignments.
+ */
 export interface ModelsSnapshot {
-  providers: ModelProvider[];
+  providers: SnapshotProvider[];
   assignments: Assignments;
 }
 
@@ -114,7 +134,7 @@ export type ProviderStatus = 'connected' | 'online' | 'not reachable' | 'not che
 export type StatusTone = 'ok' | 'bad' | 'muted';
 
 /** A provider's status: the chip words and their tone. Never colour alone: the words always show. */
-export function statusOf(provider: ModelProvider): { status: ProviderStatus; tone: StatusTone } {
+export function statusOf(provider: ProviderSummary): { status: ProviderStatus; tone: StatusTone } {
   const check = provider.lastCheck;
   if (check === null) return { status: 'not checked', tone: 'muted' };
   if (!check.ok) return { status: 'not reachable', tone: 'bad' };
@@ -124,7 +144,7 @@ export function statusOf(provider: ModelProvider): { status: ProviderStatus; ton
 }
 
 /** The number of providers whose last check is ok: the heading's count. */
-export function connectedCount(providers: readonly ModelProvider[]): number {
+export function connectedCount(providers: readonly ProviderSummary[]): number {
   return providers.filter((provider) => provider.lastCheck?.ok === true).length;
 }
 
@@ -143,7 +163,7 @@ export function isLocalAddress(address: string): boolean {
 }
 
 /** The facts line of a provider: the model count only when there is a check, the key or the server's place. */
-export function factsOf(provider: ModelProvider): string {
+export function factsOf(provider: ProviderSummary): string {
   const count =
     provider.lastCheck === null ? null : modelCountText(provider.lastCheck.models.length);
   if (provider.kind === 'hosted') {
@@ -166,7 +186,7 @@ export interface ProviderCardView {
 }
 
 /** The cards, in the store's order. */
-export function providerCards(providers: readonly ModelProvider[]): ProviderCardView[] {
+export function providerCards(providers: readonly ProviderSummary[]): ProviderCardView[] {
   return providers.map((provider) => {
     const { status, tone } = statusOf(provider);
     return {
@@ -185,7 +205,7 @@ export function providerCards(providers: readonly ModelProvider[]): ProviderCard
 // ---------------------------------------------------------------------------------------------
 
 /** The label of a model reference: its model id, plus the provider name for a server (or "removed provider"). */
-export function labelOf(ref: ModelRef | null, providers: readonly ModelProvider[]): string {
+export function labelOf(ref: ModelRef | null, providers: readonly ProviderSummary[]): string {
   if (ref === null) return 'Not set';
   const provider = providers.find((candidate) => candidate.id === ref.provider);
   if (provider === undefined) return `${ref.model} · removed provider`;
@@ -198,7 +218,7 @@ function sameRef(a: ModelRef, b: ModelRef): boolean {
 }
 
 /** The context window of a reference, from its provider's last check; null when it is not known. */
-function contextWindowOf(ref: ModelRef, providers: readonly ModelProvider[]): number | null {
+function contextWindowOf(ref: ModelRef, providers: readonly ProviderSummary[]): number | null {
   const provider = providers.find((candidate) => candidate.id === ref.provider);
   const listed = provider?.lastCheck?.models.find((model) => model.id === ref.model);
   return listed?.contextWindow ?? null;

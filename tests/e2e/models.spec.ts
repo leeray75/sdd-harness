@@ -1,6 +1,7 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { createServer } from 'node:net';
+import { createServer as createHttpServer } from 'node:http';
+import { createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -10,6 +11,7 @@ import {
   type ElectronApplication,
   type Page,
 } from '@playwright/test';
+import { FORM_REASONS } from '../../src/shared/add-server';
 
 // The Models and agents page in the built app (p8-providers-overview, AC4 and AC5). The store file `models.json` and two
 // stored keys are seeded in a temp app-data folder (HARNESS_USER_DATA). The keys go in through the dev secrets handoff
@@ -23,7 +25,7 @@ const SWITCHES = ['--use-mock-keychain', '--password-store=basic'];
 
 const ANTHROPIC_KEY = 'sk-ant-e2e-only-KEY-4417';
 const OPENAI_KEY = 'sk-oai-e2e-only-KEY-8830';
-const ADD_REASON = 'Adding providers comes in a later version.';
+const WIZARD_KEY = 'sk-wizard-e2e-only-KEY-5521';
 
 const ANTHROPIC_ID = '0b7e6f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b';
 const OPENAI_ID = '1c8f7a3b-2d4e-4f60-9b0c-1d2e3f4a5b6c';
@@ -234,13 +236,12 @@ test('the Models and agents page shows the cards, the job table and the tools ta
       await expect(page.getByText('vLLM · 2 models · self-hosted', { exact: true })).toBeVisible();
       await expect(page.getByText('http://gpu-box.lan:8000/v1', { exact: true })).toBeVisible();
 
-      // 3. The add controls are present and disabled, each with its reason.
+      // 3. The add controls are enabled (p8-add-server), and each provider card has its Remove button.
       const addProvider = page.getByRole('button', { name: 'Add provider', exact: true });
-      await expect(addProvider).toBeDisabled();
-      await expect(addProvider).toHaveAttribute('title', ADD_REASON);
+      await expect(addProvider).toBeEnabled();
       const addServer = page.getByRole('button', { name: 'Add a self-hosted server', exact: true });
-      await expect(addServer).toBeDisabled();
-      await expect(addServer).toHaveAttribute('title', ADD_REASON);
+      await expect(addServer).toBeEnabled();
+      await expect(page.getByRole('button', { name: 'Remove gpu-box', exact: true })).toBeVisible();
 
       // 4. The Who does what rows, with their notes (the reader's warns on its 32k window).
       const who = page.getByRole('table', { name: 'Who does what', exact: true });
@@ -278,6 +279,202 @@ test('the Models and agents page shows the cards, the job table and the tools ta
       // The design capture at 1440 by 900 (AC5), written under test-results.
       mkdirSync(SHOTS, { recursive: true });
       await page.screenshot({ path: join(SHOTS, 'providers-1440x900.png') });
+    } finally {
+      await app.close();
+    }
+  } finally {
+    fixture.cleanup();
+  }
+});
+
+/**
+ * A local fake model server (p8-add-server, AC5): it lists two model ids at /v1/models and answers 404 for anything else.
+ * It binds to 127.0.0.1 on a free port, and the test closes it in its teardown.
+ */
+async function startFakeModelServer(): Promise<{ url: string; close(): Promise<void> }> {
+  const server = createHttpServer((request, response) => {
+    if (request.method === 'GET' && request.url === '/v1/models') {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(
+        JSON.stringify({
+          object: 'list',
+          data: [
+            { id: 'fake-model-a', object: 'model' },
+            { id: 'fake-model-b', object: 'model' },
+          ],
+        }),
+      );
+      return;
+    }
+    response.writeHead(404);
+    response.end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const { port } = server.address() as AddressInfo;
+  return {
+    url: `http://127.0.0.1:${port}`,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
+}
+
+/** Opens the Models page from the rail and waits for its heading. */
+async function openModelsPage(page: Page): Promise<void> {
+  await page
+    .getByRole('navigation', { name: 'Main' })
+    .getByRole('button', { name: 'Models', exact: true })
+    .click();
+  await expect(
+    page.getByRole('heading', { name: 'Models and agents', level: 1, exact: true }),
+  ).toBeVisible();
+}
+
+test('the wizard adds a self-hosted server: Test connection lists the fake models, Next saves it, and no key reaches models.json', async () => {
+  const fixture = makeFixture();
+  const fake = await startFakeModelServer();
+  try {
+    const app = await launchApp(fixture.userData);
+    try {
+      const page: Page = await app.firstWindow();
+      await page.waitForLoadState('domcontentloaded');
+      await setWindow(app);
+      await openModelsPage(page);
+      await expect(page.getByText('4 connected', { exact: true })).toBeVisible();
+
+      // Step 1: the server types, with vLLM checked.
+      await page.getByRole('button', { name: 'Add a self-hosted server', exact: true }).click();
+      await expect(
+        page.getByRole('heading', { name: 'Add a self-hosted server', level: 1, exact: true }),
+      ).toBeVisible();
+      await expect(page.getByRole('radio', { name: /^vLLM/ })).toBeChecked();
+      mkdirSync(SHOTS, { recursive: true });
+      await page.screenshot({ path: join(SHOTS, 'wizard-step1-1440x900.png') });
+      await page.getByRole('button', { name: 'Next', exact: true }).click();
+
+      // Step 2: the name is prefilled; the address is changed to the fake server; the key is typed.
+      await expect(page.getByLabel('Name', { exact: true })).toHaveValue('vLLM');
+      await page.getByLabel('Server address', { exact: true }).fill(fake.url);
+      await page.getByLabel('API key (optional)', { exact: true }).fill(WIZARD_KEY);
+      await page.screenshot({ path: join(SHOTS, 'wizard-step2-1440x900.png') });
+
+      // Test connection lists the fake server's models.
+      await page.getByRole('button', { name: 'Test connection', exact: true }).click();
+      const listed = page.getByRole('list', { name: 'Models the server listed' });
+      await expect(listed).toContainText('fake-model-a');
+      await expect(listed).toContainText('fake-model-b');
+
+      // Next saves the server (with the passed test as its check) and returns to the overview.
+      await page.getByRole('button', { name: 'Next', exact: true }).click();
+      await expect(
+        page.getByRole('heading', { name: 'Models and agents', level: 1, exact: true }),
+      ).toBeVisible();
+      await expect(page.getByText('5 connected', { exact: true })).toBeVisible();
+      const card = page.getByRole('article', { name: 'vLLM', exact: true });
+      await expect(card).toContainText('online');
+      await expect(card).toContainText('vLLM · 2 models · this computer');
+
+      // The key is kept in the secret store: it is in neither the models file nor the page.
+      const file = readFileSync(join(fixture.userData, 'models.json'), 'utf8');
+      expect(file).toContain('"name": "vLLM"');
+      expect(file).not.toContain(WIZARD_KEY);
+      expect(await page.content()).not.toContain(WIZARD_KEY);
+    } finally {
+      await app.close();
+    }
+  } finally {
+    await fake.close();
+    fixture.cleanup();
+  }
+});
+
+test('the wizard refuses a reserved header such as Authorization inline, and saves nothing', async () => {
+  const fixture = makeFixture();
+  try {
+    const app = await launchApp(fixture.userData);
+    try {
+      const page: Page = await app.firstWindow();
+      await page.waitForLoadState('domcontentloaded');
+      await setWindow(app);
+      await openModelsPage(page);
+
+      await page.getByRole('button', { name: 'Add a self-hosted server', exact: true }).click();
+      await page.getByRole('button', { name: 'Next', exact: true }).click();
+      await page.getByRole('button', { name: 'Add header', exact: true }).click();
+      await page.getByLabel('Header 1 name', { exact: true }).fill('Authorization');
+      await page.getByLabel('Header 1 value', { exact: true }).fill('Bearer e2e-only-HEADER-3310');
+
+      // The refusal shows with its fixed reason, and Next is not enabled.
+      await expect(page.getByText(FORM_REASONS.headerRule, { exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeDisabled();
+
+      // Cancel returns to the overview with nothing saved.
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(
+        page.getByRole('heading', { name: 'Models and agents', level: 1, exact: true }),
+      ).toBeVisible();
+      await expect(page.getByText('4 connected', { exact: true })).toBeVisible();
+      const file = readFileSync(join(fixture.userData, 'models.json'), 'utf8');
+      expect(file).not.toContain('Authorization');
+      expect(file).not.toContain('HEADER-3310');
+    } finally {
+      await app.close();
+    }
+  } finally {
+    fixture.cleanup();
+  }
+});
+
+test('Remove, with its confirm, takes the provider card away', async () => {
+  const fixture = makeFixture();
+  try {
+    const app = await launchApp(fixture.userData);
+    try {
+      const page: Page = await app.firstWindow();
+      await page.waitForLoadState('domcontentloaded');
+      await setWindow(app);
+      await openModelsPage(page);
+      await expect(page.getByRole('article', { name: 'gpu-box', exact: true })).toBeVisible();
+
+      await page.getByRole('button', { name: 'Remove gpu-box', exact: true }).click();
+      const dialog = page.getByRole('dialog');
+      await expect(dialog).toContainText(
+        'Remove gpu-box? Its key is deleted too, and any job that uses it is set to Not set.',
+      );
+      await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
+
+      await expect(page.getByRole('article', { name: 'gpu-box', exact: true })).toHaveCount(0);
+      await expect(page.getByText('3 connected', { exact: true })).toBeVisible();
+    } finally {
+      await app.close();
+    }
+  } finally {
+    fixture.cleanup();
+  }
+});
+
+test('Add provider opens the dialog with the vendor, the name and the key fields, and Cancel saves nothing', async () => {
+  const fixture = makeFixture();
+  try {
+    const app = await launchApp(fixture.userData);
+    try {
+      const page: Page = await app.firstWindow();
+      await page.waitForLoadState('domcontentloaded');
+      await setWindow(app);
+      await openModelsPage(page);
+
+      await page.getByRole('button', { name: 'Add provider', exact: true }).click();
+      const dialog = page.getByRole('dialog');
+      await expect(
+        dialog.getByRole('heading', { name: 'Add a provider', exact: true }),
+      ).toBeVisible();
+      await expect(dialog.getByRole('radio', { name: 'Anthropic', exact: true })).toBeChecked();
+      await expect(dialog.getByRole('radio', { name: 'OpenAI', exact: true })).not.toBeChecked();
+      await expect(dialog.getByLabel('Name', { exact: true })).toHaveValue('Anthropic');
+      await expect(dialog.getByLabel('API key', { exact: true })).toHaveValue('');
+      await expect(dialog.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+
+      await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(page.getByText('4 connected', { exact: true })).toBeVisible();
     } finally {
       await app.close();
     }

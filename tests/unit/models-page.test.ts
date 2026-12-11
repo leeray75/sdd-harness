@@ -3,7 +3,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { ModelsView } from '../../src/renderer/models/ModelsPage';
 import {
-  ADD_REASON,
   applyFailure,
   applySnapshot,
   EMPTY_MODELS_STATE,
@@ -37,7 +36,7 @@ const SNAPSHOT: ModelsSnapshot = {
       preset: 'vllm',
       address: 'http://gpu-box.lan:8000/v1',
       format: 'openai',
-      headers: {},
+      headerNames: [],
       private: false,
       hasKey: false,
       lastCheck: { at: '2026-12-01T10:00:00.000Z', ok: false, models: [] },
@@ -79,13 +78,13 @@ describe('the page draws the design (G4)', () => {
     expect(html).toContain('vLLM · 0 models · self-hosted');
   });
 
-  it('shows the add controls as disabled buttons with the plain reason', () => {
+  it('shows the add controls as enabled buttons, and a Remove button on each provider card (p8-add-server)', () => {
     const disabled = html.match(/<button[^>]*disabled[^>]*>/g) ?? [];
-    expect(disabled.length).toBeGreaterThanOrEqual(2);
-    for (const tag of disabled) expect(tag).toContain(`title="${ADD_REASON}"`);
+    expect(disabled).toHaveLength(0);
     expect(html).toContain(MODELS_TEXTS.addProvider);
     expect(html).toContain(MODELS_TEXTS.addServer);
-    expect(html).toContain(ADD_REASON);
+    expect(html).toContain('aria-label="Remove Anthropic"');
+    expect(html).toContain('aria-label="Remove gpu-box"');
   });
 
   it('shows the Who does what rows as a table, with the notes in order', () => {

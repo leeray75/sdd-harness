@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { JobId } from '../../src/shared/agent-protocol';
+import { snapshotProviderOf } from '../../src/main/models/calls';
 import { BASE_TOOLS } from '../../src/shared/jobs';
 import {
   connectedCount,
@@ -81,7 +82,8 @@ function snapshotOf(
   providers: ModelProvider[],
   overrides: Partial<Record<JobId, JobSlot>> = {},
 ): ModelsSnapshot {
-  return { providers, assignments: assignments(overrides) };
+  // The page only ever gets the snapshot form, so the helper maps each store provider the way the calls do.
+  return { providers: providers.map(snapshotProviderOf), assignments: assignments(overrides) };
 }
 
 /** The Who does what row of a job, from a snapshot. */

@@ -13,6 +13,7 @@ Status: in progress · Started: 2026-12-10
 ## Decisions added
 
 - **D64** (row 1): the models store, `models.json` in app data with keys in the secret store as `provider-<id>`, and the overview read and push.
+- **D65** (row 2): the Add a server wizard and Add provider; Test connection runs in main with the key in memory; the window gets header names only; each hosted vendor has one official address.
 
 ## Decide during planning
 
@@ -30,8 +31,10 @@ Found while orienting, for the row that needs it:
 
 ## Follow-ups
 
-- **Row 1 (p8-providers-overview):** the overview's server fields carry the headers to the window (G3). No value is a key, but `p8-add-server` should decide whether a header value is shown.
-- **Row 1:** changing a server's address or preset keeps its last check. The check should be cleared then, or the card shows a status for another address (D64).
+- **Row 1 (p8-providers-overview), settled in row 2 (D65):** the window gets a server's header names only; a header value never reaches it. The values stay in `models.json`, as D64 has them.
+- **Row 1, settled in row 2 (D65):** a server's address, preset or format change clears its last check (the store's `update`). A change of its name or private flag keeps it.
+- **Row 2 (p8-add-server):** the store clears the last check only for a server. A hosted provider's vendor change keeps its check, though its endpoint changes too. The spec names servers only, so this is left for a later row to decide.
+- **Row 2:** the Ollama detail line on the wizard's first step is the design's full "OpenAI-compatible · :11434/v1"; the spec's G1 list shows ":11434/v1" alone. The design's line is kept (design-notes, p8-add-server).
 - **Row 1:** the planner's BASE_TOOLS include write_file and edit_file, but the tools table draws "—" for its Edit source files (the spec's fixed table). The drift test checks only the qualified cells; `p8-test-and-assign` or phase 9 should settle how the table shows the planner's write tools.
 - **Row 1:** `src/renderer/shell/PlaceholderPage.tsx` and its CSS have no importer now. They were not deleted (no delete tool in the build); remove them in a cleanup.
 - **Row 1:** T4's manual check (the Models page in `pnpm dev` with an empty store) was not run; the e2e covers the seeded page only.

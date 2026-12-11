@@ -171,6 +171,12 @@
   color: var(--text-muted);
 }
 
+.models-card__actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--space-4);
+}
+
 /* The disabled add card: dashed, and its reason as its title and description. */
 .models-add {
   display: flex;

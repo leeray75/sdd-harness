@@ -21,9 +21,6 @@ export const MODELS_TEXTS = {
   failed: 'The models could not be loaded.',
 } as const;
 
-/** The reason the add controls are disabled (G4, the D46 pattern). */
-export const ADD_REASON = 'Adding providers comes in a later version.';
-
 /** The state the page holds: the last overview it was given, and whether the read failed. */
 export interface ModelsState {
   snapshot: ModelsSnapshot | null;
