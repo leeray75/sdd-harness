@@ -2,17 +2,17 @@
 
 Status: in progress · Started: 2026-12-10
 
-| #   | Feature                         | Goal                                                                                                                                                                                                                                          | Status  | Spec | Commit |
-| --- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ---- | ------ |
-| 1   | p8-providers-overview           | A provider store in app data (keys in the keychain), the saved "Who does what" with a backup per job, and the Models page overview: provider cards, the Add a self-hosted server card, Who does what with warnings, the read-only tools table | pending |      |        |
-| 2   | p8-add-server                   | The Add a server wizard's first two steps (preset cards, name, address, optional key and headers, the private-server checkbox), saving the server and its key, Test connection (listing), and Add provider for Anthropic and OpenAI keys      | pending |      |        |
-| 3   | p8-test-and-assign              | The three probes per model (chat, use tools, the new edit a file and run tests), context and speed, good-for labels, the wizard's Test and assign step and the assignment rules (a model that fails tool use can't write or review code)      | pending |      |        |
-| 4   | p8-routing-and-self-hosted-only | The planner chat and build jobs use the saved assignments instead of the dev spike model (D52), a per-project override including "self-hosted only", enforced in the provider client, with a test that no request leaves the configured hosts | pending |      |        |
-| 5   | p8-backup-switch-over           | The provider offline state (red agent card and model button), the switch to the job's backup model when a provider fails, logged in the activity log, and the three Models screens checked against their designs                              | pending |      |        |
+| #   | Feature                         | Goal                                                                                                                                                                                                                                          | Status  | Spec                                                 | Commit                             |
+| --- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ---------------------------------------------------- | ---------------------------------- |
+| 1   | p8-providers-overview           | A provider store in app data (keys in the keychain), the saved "Who does what" with a backup per job, and the Models page overview: provider cards, the Add a self-hosted server card, Who does what with warnings, the read-only tools table | done    | [SUMMARY](../specs/p8-providers-overview/SUMMARY.md) | `95df297` (PR #60; work `059eb59`) |
+| 2   | p8-add-server                   | The Add a server wizard's first two steps (preset cards, name, address, optional key and headers, the private-server checkbox), saving the server and its key, Test connection (listing), and Add provider for Anthropic and OpenAI keys      | pending |                                                      |                                    |
+| 3   | p8-test-and-assign              | The three probes per model (chat, use tools, the new edit a file and run tests), context and speed, good-for labels, the wizard's Test and assign step and the assignment rules (a model that fails tool use can't write or review code)      | pending |                                                      |                                    |
+| 4   | p8-routing-and-self-hosted-only | The planner chat and build jobs use the saved assignments instead of the dev spike model (D52), a per-project override including "self-hosted only", enforced in the provider client, with a test that no request leaves the configured hosts | pending |                                                      |                                    |
+| 5   | p8-backup-switch-over           | The provider offline state (red agent card and model button), the switch to the job's backup model when a provider fails, logged in the activity log, and the three Models screens checked against their designs                              | pending |                                                      |                                    |
 
 ## Decisions added
 
-- (none yet)
+- **D64** (row 1): the models store, `models.json` in app data with keys in the secret store as `provider-<id>`, and the overview read and push.
 
 ## Decide during planning
 
@@ -34,6 +34,8 @@ Found while orienting, for the row that needs it:
 - **Row 1:** changing a server's address or preset keeps its last check. The check should be cleared then, or the card shows a status for another address (D64).
 - **Row 1:** the planner's BASE_TOOLS include write_file and edit_file, but the tools table draws "—" for its Edit source files (the spec's fixed table). The drift test checks only the qualified cells; `p8-test-and-assign` or phase 9 should settle how the table shows the planner's write tools.
 - **Row 1:** `src/renderer/shell/PlaceholderPage.tsx` and its CSS have no importer now. They were not deleted (no delete tool in the build); remove them in a cleanup.
+- **Row 1:** T4's manual check (the Models page in `pnpm dev` with an empty store) was not run; the e2e covers the seeded page only.
+- **Row 1:** the merge of PR #60 turned `main` red ([run 48671135326](https://github.com/leeray75/sdd-harness/actions/runs/48671135326)): `tests/e2e/smoke.spec.ts` lists the bridge's members and lacked `models`. Fixed in `fix/p8-smoke-bridge-keys`. A build that adds a bridge member must run the smoke e2e too.
 - **Row 1:** the models e2e (`tests/e2e/models.spec.ts`) seeds keys through the dev secrets pipe, as the test-only path. `p8-add-server` can reuse that helper for its key tests.
 
 ## Phase summary
