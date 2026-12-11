@@ -1,6 +1,9 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '../components/Button';
 import { createLatestGate } from '../projects/view';
+import { AddServerWizard } from './AddServerWizard';
+import { AddProviderDialog } from './AddProviderDialog';
+import { RemoveProviderDialog } from './RemoveProviderDialog';
 import {
   connectedCount,
   providerCards,
@@ -12,7 +15,6 @@ import {
   type WhoRow,
 } from '../../shared/models-overview';
 import {
-  ADD_REASON,
   applyFailure,
   applySnapshot,
   connectedText,
@@ -31,7 +33,14 @@ function StatusChip({ card }: { card: ProviderCardView }) {
   return <span className={`models-chip models-chip--${card.tone}`}>{card.status}</span>;
 }
 
-function ProviderCard({ card }: { card: ProviderCardView }) {
+/** A provider card, with its Remove button (p8-add-server, G4): the confirm modal opens from it. */
+function ProviderCard({
+  card,
+  onRemove,
+}: {
+  card: ProviderCardView;
+  onRemove: (provider: { id: string; name: string }) => void;
+}) {
   return (
     <article className="models-card" aria-label={card.name}>
       <div className="models-card__top">
@@ -40,22 +49,24 @@ function ProviderCard({ card }: { card: ProviderCardView }) {
       </div>
       {card.address !== null ? <span className="models-card__address">{card.address}</span> : null}
       <span className="models-card__facts">{card.facts}</span>
+      <div className="models-card__actions">
+        <Button
+          variant="ghost"
+          aria-label={`Remove ${card.name}`}
+          onClick={() => onRemove({ id: card.id, name: card.name })}
+        >
+          Remove
+        </Button>
+      </div>
     </article>
   );
 }
 
-/** The disabled "Add a self-hosted server" card: a real button, with its reason as its title and description. */
-function AddServerCard() {
-  const descriptionId = useId();
+/** The "Add a self-hosted server" card: a real button that opens the wizard (p8-add-server, G1). */
+function AddServerCard({ onOpen }: { onOpen: () => void }) {
   return (
     <div className="models-add">
-      <button
-        type="button"
-        className="models-add-card"
-        disabled
-        title={ADD_REASON}
-        aria-describedby={descriptionId}
-      >
+      <button type="button" className="models-add-card" onClick={onOpen}>
         <svg
           width="14"
           height="14"
@@ -69,25 +80,15 @@ function AddServerCard() {
         </svg>
         {MODELS_TEXTS.addServer}
       </button>
-      <span id={descriptionId} className="sr-only">
-        {ADD_REASON}
-      </span>
     </div>
   );
 }
 
-/** The disabled "Add provider" button in the header (the D46 pattern). */
-function AddProviderButton() {
-  const descriptionId = useId();
+/** The Add provider button in the header. It opens the Add provider dialog (p8-add-server, G3). */
+function AddProviderButton({ onOpen }: { onOpen: () => void }) {
   return (
     <div className="models__add">
-      <Button
-        variant="primary"
-        className="models__add-button"
-        disabled
-        title={ADD_REASON}
-        aria-describedby={descriptionId}
-      >
+      <Button variant="primary" className="models__add-button" onClick={onOpen}>
         <svg
           width="14"
           height="14"
@@ -101,9 +102,6 @@ function AddProviderButton() {
         </svg>
         {MODELS_TEXTS.addProvider}
       </Button>
-      <span id={descriptionId} className="sr-only">
-        {ADD_REASON}
-      </span>
     </div>
   );
 }
@@ -180,10 +178,16 @@ function ToolRowView({ row }: { row: ToolRow }) {
 
 export interface ModelsViewProps {
   state: ModelsState;
+  /** Opens the Add a self-hosted server wizard. */
+  onAddServer?: () => void;
+  /** Opens the Add provider dialog. */
+  onAddProvider?: () => void;
+  /** Opens the Remove confirmation of a provider. */
+  onRemove?: (provider: { id: string; name: string }) => void;
 }
 
-/** The page as it draws from a state. Pure apart from the disabled controls' ids. */
-export function ModelsView({ state }: ModelsViewProps) {
+/** The page as it draws from a state. Pure apart from the ids the controls use. */
+export function ModelsView({ state, onAddServer, onAddProvider, onRemove }: ModelsViewProps) {
   const { snapshot, failed } = state;
   const cards = snapshot === null ? [] : providerCards(snapshot.providers);
   const rows = snapshot === null ? [] : whoDoesWhat(snapshot);
@@ -198,7 +202,7 @@ export function ModelsView({ state }: ModelsViewProps) {
           </h1>
           <p className="models__subtitle">{MODELS_TEXTS.subtitle}</p>
         </div>
-        <AddProviderButton />
+        <AddProviderButton onOpen={onAddProvider ?? (() => undefined)} />
       </header>
 
       <nav aria-label="Settings sections" className="models__tabs">
@@ -226,9 +230,9 @@ export function ModelsView({ state }: ModelsViewProps) {
         </div>
         <div className="models__cards">
           {cards.map((card) => (
-            <ProviderCard key={card.id} card={card} />
+            <ProviderCard key={card.id} card={card} onRemove={onRemove ?? (() => undefined)} />
           ))}
-          <AddServerCard />
+          <AddServerCard onOpen={onAddServer ?? (() => undefined)} />
         </div>
       </section>
 
@@ -304,6 +308,9 @@ export function ModelsView({ state }: ModelsViewProps) {
  */
 export function ModelsPage() {
   const [state, setState] = useState<ModelsState>(EMPTY_MODELS_STATE);
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
   const gate = useRef(createLatestGate());
 
   useEffect(() => {
@@ -325,5 +332,25 @@ export function ModelsPage() {
     });
   }, []);
 
-  return <ModelsView state={state} />;
+  // The page shows the overview, or the Add a self-hosted server wizard in its place (p8-add-server, G1). The Add provider
+  // dialog and the Remove confirmation are modals over the overview (G3, G4).
+  if (wizardOpen) return <AddServerWizard onDone={() => setWizardOpen(false)} />;
+  return (
+    <>
+      <ModelsView
+        state={state}
+        onAddServer={() => setWizardOpen(true)}
+        onAddProvider={() => setAdding(true)}
+        onRemove={(provider) => setRemoving(provider)}
+      />
+      {adding ? <AddProviderDialog onDone={() => setAdding(false)} /> : null}
+      {removing === null ? null : (
+        <RemoveProviderDialog
+          key={removing.id}
+          provider={removing}
+          onDone={() => setRemoving(null)}
+        />
+      )}
+    </>
+  );
 }

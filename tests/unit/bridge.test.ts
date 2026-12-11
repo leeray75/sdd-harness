@@ -190,3 +190,36 @@ describe('the preload bridge', () => {
     });
   });
 });
+
+describe('the models member (p8-add-server, D65)', () => {
+  beforeEach(async () => {
+    electron.invoke.mockReset();
+    electron.invoke.mockResolvedValue({ ok: true });
+    await import('../../src/preload/index');
+  });
+
+  it('exposes the overview, the push and the four add-server calls, each on its own channel', async () => {
+    const harness = electron.exposed.get('harness') as HarnessBridge;
+    expect(Object.keys(harness.models).sort()).toEqual([
+      'addHosted',
+      'addServer',
+      'onChanged',
+      'overview',
+      'remove',
+      'testConnection',
+    ]);
+
+    await harness.models.testConnection(
+      { kind: 'server', preset: 'vllm', address: 'http://h:8000', format: 'openai', headers: {} },
+      'k',
+    );
+    expect(electron.invoke).toHaveBeenLastCalledWith(
+      'harness:models-test-connection',
+      { kind: 'server', preset: 'vllm', address: 'http://h:8000', format: 'openai', headers: {} },
+      'k',
+    );
+
+    await harness.models.remove('provider-1');
+    expect(electron.invoke).toHaveBeenLastCalledWith('harness:models-remove', 'provider-1');
+  });
+});

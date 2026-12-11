@@ -400,6 +400,47 @@ describe('add, update, remove, checks and assignments (G1)', () => {
   });
 });
 
+describe('a changed address, preset or format clears a stale check (D65, AC4)', () => {
+  const CHECK = {
+    at: '2026-12-01T10:00:00.000Z',
+    ok: true,
+    models: [{ id: 'm', contextWindow: null }],
+  };
+
+  it('clears lastCheck when the address, preset or format changes, and keeps it for a name or private change', async () => {
+    const store = makeStore();
+    await store.load();
+    const added = await store.add({
+      kind: 'server',
+      name: 'gpu-box',
+      preset: 'other',
+      address: 'http://a.lan:8000',
+      format: 'openai',
+      headers: {},
+      private: false,
+    });
+    if (!added.ok) throw new Error('setup failed');
+    const id = added.provider.id;
+
+    await store.recordCheck(id, CHECK);
+    const renamed = await store.update(id, { name: 'renamed' });
+    expect(renamed).toMatchObject({ ok: true, provider: { lastCheck: CHECK } });
+    const flagged = await store.update(id, { private: true });
+    expect(flagged).toMatchObject({ ok: true, provider: { lastCheck: CHECK } });
+
+    const moved = await store.update(id, { address: 'http://b.lan:8000' });
+    expect(moved).toMatchObject({ ok: true, provider: { lastCheck: null } });
+
+    await store.recordCheck(id, CHECK);
+    const reformatted = await store.update(id, { format: 'anthropic' });
+    expect(reformatted).toMatchObject({ ok: true, provider: { lastCheck: null } });
+
+    await store.recordCheck(id, CHECK);
+    const represet = await store.update(id, { preset: 'vllm', format: 'openai' });
+    expect(represet).toMatchObject({ ok: true, provider: { lastCheck: null } });
+  });
+});
+
 describe('writes run one at a time, a failed save changes nothing, and onChange (G1, AC1)', () => {
   it('calls onChange after each successful write only', async () => {
     const store = makeStore();

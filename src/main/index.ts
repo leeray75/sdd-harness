@@ -399,6 +399,47 @@ function registerIpcHandlers(): void {
     });
   });
 
+  // The Add a server wizard and the Add provider dialog (p8-add-server, D65). Each checks the sender itself. A key or a
+  // header value comes in here and is never sent back; the answers hold only the fixed texts and the saved overview.
+  ipcMain.handle(
+    IPC_CHANNELS.modelsTestConnection,
+    (event: IpcMainInvokeEvent, request: unknown, key: unknown) => {
+      return modelsCallsOrThrow().testConnection(
+        { senderId: event.sender.id, frameUrl: event.senderFrame?.url },
+        request,
+        key,
+      );
+    },
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.modelsAddServer,
+    (event: IpcMainInvokeEvent, request: unknown, key: unknown, check: unknown) => {
+      return modelsCallsOrThrow().addServer(
+        { senderId: event.sender.id, frameUrl: event.senderFrame?.url },
+        request,
+        key,
+        check,
+      );
+    },
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.modelsAddHosted,
+    (event: IpcMainInvokeEvent, request: unknown, key: unknown, check: unknown) => {
+      return modelsCallsOrThrow().addHosted(
+        { senderId: event.sender.id, frameUrl: event.senderFrame?.url },
+        request,
+        key,
+        check,
+      );
+    },
+  );
+  ipcMain.handle(IPC_CHANNELS.modelsRemove, (event: IpcMainInvokeEvent, id: unknown) => {
+    return modelsCallsOrThrow().remove(
+      { senderId: event.sender.id, frameUrl: event.senderFrame?.url },
+      id,
+    );
+  });
+
   // The Projects screen (D46): the read-only list, and the project action. Each checks the sender itself.
   ipcMain.handle(IPC_CHANNELS.projectsList, (event: IpcMainInvokeEvent) => {
     return projectActionsOrThrow().list({

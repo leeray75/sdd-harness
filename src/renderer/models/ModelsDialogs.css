@@ -1,0 +1,40 @@
+/* The Add provider and Remove dialogs of the Models page (p8-add-server, G3 and G4). Dark theme tokens only. */
+
+.models-dialog {
+  width: min(480px, 92vw);
+}
+
+.models-dialog__vendors {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.models-dialog__choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  font-size: var(--size-control);
+  color: var(--text-primary);
+}
+
+.models-dialog__hint {
+  margin: 0;
+  font-size: var(--size-meta);
+  color: var(--text-faint);
+}
+
+.models-dialog__text {
+  margin: 0;
+  font-size: var(--size-control);
+  color: var(--text-secondary);
+}
+
+.models-dialog__result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}

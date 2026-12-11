@@ -384,10 +384,10 @@ The Activity panel follows the aside of `design/screens/Build.dc.html` and the d
 
 ### Built and kept differences (p8-providers-overview, G5)
 
-The overview is built: the title and subtitle, the Add provider button and the Add a self-hosted server card (both disabled, with the reason "Adding providers comes in a later version."), the one tab, the provider cards with their chips, the Who does what table with its notes, and the tools table. It reads the store through `src/shared/models-overview.ts` (D64). At 1440 by 900 it lines up with `Providers.png`: the same columns, the same card grid, the same chip colours and the same table rules. The differences the build keeps:
+The overview is built: the title and subtitle, the Add provider button and the Add a self-hosted server card (drawn disabled by p8-providers-overview, enabled by p8-add-server), the one tab, the provider cards with their chips, the Who does what table with its notes, and the tools table. It reads the store through `src/shared/models-overview.ts` (D64). At 1440 by 900 it lines up with `Providers.png`: the same columns, the same card grid, the same chip colours and the same table rules. The differences the build keeps:
 
 - **One tab, "Models and providers".** The design's other five tabs (Agents and tools, Workflow rules, Project defaults, Usage and budgets, Appearance) come in later phases or with the project overrides.
-- **Disabled add controls with their reason.** Add provider and Add a self-hosted server are drawn and disabled; the reason shows as the title and as the description, as on the other pages (D46). They are enabled by `p8-add-server`.
+- **Add controls enabled.** Add provider and Add a self-hosted server were drawn disabled by `p8-providers-overview`; `p8-add-server` enables them (see the next part). The disabled reason of D46 is gone from this page.
 - **Model ids instead of display names.** "Claude Sonnet 5.5" in the design is "claude-sonnet-5-5", the id the provider lists. Display names come in phase 9.
 - **The facts line starts with the server type.** The design's Ollama card reads "6 models · this computer"; the spec's facts line puts the preset label first ("Ollama · 6 models · this computer"), so a server card names its type. A kept difference.
 - **The "If it fails" column is the backup.** The design's column name is kept; its values are the job's backup model, as the store holds them.
@@ -397,6 +397,23 @@ The overview is built: the title and subtitle, the Add provider button and the A
 - **A "not checked" state.** A provider with no check shows a muted "not checked" chip, and "not reachable" in red when its check failed. The design draws only connected and online.
 - **The no-model banner.** In a run with no chat model the app's No providers banner shows above the page, as on every page; the design's capture has no banner.
 - **The disabled Add provider button.** Its disabled colour is the button's own; the design's blue is for the enabled button.
+
+### Built and kept differences (p8-add-server, G9)
+
+The Add a self-hosted server wizard is built: steps 1 and 2 (`src/renderer/models/AddServerWizard.tsx`), with the design's title, subtitle, step pills, the eight server cards with their detail lines, the Connect fields, the private checkbox and the Next action region. The Add provider dialog and the Remove confirm are built too (`AddProviderDialog.tsx`, `RemoveProviderDialog.tsx`). The wizard was checked at 1440 by 900 against `Models2Add.png`. The differences the build keeps:
+
+- **Step 2 is its own step.** The design draws the server type cards above Connect on one screen. The spec makes step 1 and step 2 separate steps (Next goes to step 2), so step 2 shows the Connect fields and the Next action region only; the chosen type is named by the prefilled name and address.
+- **Extra headers are rows, with add and remove.** The design draws one text field ("X-Team: platform"). The spec asks for name and value rows, so the build shows a row per header with "Add header" and "Remove header" buttons, full width. A header value is a password field, since a value can be a token.
+- **The Test the connection sentence.** The design says it "tries a few small tasks with each one". Those tasks are step 3 (`p8-test-and-assign`), so the build says "Checks the address and lists the models."
+- **Next beside Test connection.** The design's region has Test connection and Cancel. The spec adds Next to the region (G1), as a secondary button after Test connection.
+- **The selected card's fill.** The design's `#16233A` has no token; the selected card and the current step pill use `--accent-soft`, and the border and text use the accent tokens, as the design's colours do.
+- **The title-bar breadcrumb.** The design's breadcrumb ends "Add server". The title bar is the app's shell and shows "Settings / Models and agents" while the page is the Models page.
+- **The Ollama detail line.** It reads "OpenAI-compatible · :11434/v1", the design's full line. The spec's list in G1 shows the address part alone; the design's line is used.
+- **The no-model banner.** The app's No providers banner shows above the wizard while no model is connected, as on every page; the design's capture has none.
+- **Step 3 is drawn and not reachable.** It is dashed and carries no click, as the spec says. Nothing else on the step 3 pill is active.
+- **No Back button.** The design has none on step 2; a user who wants another type cancels and starts again.
+- **Undrawn dialogs and Remove.** The Add provider dialog, the Remove button on each provider card and its confirm modal are not in any design. They follow the D48 dialog pattern and the spec's texts (G3, G4).
+- **Test connection results.** A list of the listed model ids, or the one fixed text for the failure. The design shows no result, since its step 3 comes later.
 
 ### Projects (page 4)
 

@@ -667,12 +667,20 @@ export function createModelStore(options: ModelStoreOptions): ModelStore {
               deleteSecret(name);
             }
           }
+          // A server's last check describes its address, preset and format (D65). When one of them changes, the check
+          // is stale and is cleared. A change of the name or the private flag keeps it.
+          const reached =
+            current.kind === 'server' &&
+            fields.value.kind === 'server' &&
+            fields.value.address === current.address &&
+            fields.value.preset === current.preset &&
+            fields.value.format === current.format;
           const base = {
             id,
             name: fields.value.name,
             format: fields.value.format,
             hasKey,
-            lastCheck: current.lastCheck,
+            lastCheck: current.kind === 'server' && !reached ? null : current.lastCheck,
           };
           const updated: ModelProvider =
             fields.value.kind === 'hosted'
