@@ -205,13 +205,15 @@ test.describe('planner chat with the fake model server', () => {
   });
 
   test('a server error ends the reply with the fixed server text, in the error style', async () => {
-    server.enqueue({ status: 500 });
+    // The model has no backup, so the reply fails after its one retry (D68): both attempts get the server error.
+    server.enqueue({ status: 500 }, { status: 500 });
     const app = await launchApp(fixture.userData, fakeModelEnv(server.url));
     try {
       const page = await openWorkspace(app);
       await sendInNewChat(page, 'Say hello.');
       const errored = page.locator('.chat-msg__card--error', { hasText: SERVER_ERROR });
-      await expect(errored).toBeVisible();
+      // The retry waits 2 seconds, so the error needs more than the default 5 seconds on a slow runner.
+      await expect(errored).toBeVisible({ timeout: 20_000 });
       await expect(page.locator('.chat-msg__meta', { hasText: 'tokens' })).toHaveCount(0);
       await expect(message(page)).toBeEnabled();
     } finally {
