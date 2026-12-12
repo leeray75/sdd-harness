@@ -43,6 +43,7 @@ import type {
   ProbeAnswer,
 } from '../../shared/test-assign';
 import { MAX_SECRET_VALUE_LENGTH } from '../secrets/store';
+import type { Health } from './health';
 import { MODEL_REASONS, type ModelStore } from './store';
 import { configOfStored } from './stored-config';
 
@@ -91,6 +92,11 @@ export interface ModelsCallsDeps {
   listModels?: typeof listServerModels;
   /** The probe runner (D66). Unset, the app's own is used; a test passes a fake. */
   runProbes?: typeof probeModel;
+  /**
+   * The offline record (p8-backup-switch-over, G4). A listing or a test on a saved provider that works clears it, and the
+   * snapshot carries the offline ids. Unset means none is kept.
+   */
+  health?: Pick<Health, 'clear' | 'offline'>;
   /** The fetch a provider reaches its server with. Unset, the global fetch is used; a test injects a fake. */
   fetch?: typeof globalThis.fetch;
 }
@@ -163,10 +169,14 @@ export function snapshotProviderOf(provider: ModelProvider): SnapshotProvider {
 }
 
 /** The snapshot the call and the push carry: the store's providers as the window may see them, and its assignments. */
-export function snapshotOf(store: Pick<ModelStore, 'list' | 'assignments'>): ModelsSnapshot {
+export function snapshotOf(
+  store: Pick<ModelStore, 'list' | 'assignments'>,
+  offline: readonly string[] = [],
+): ModelsSnapshot {
   return {
     providers: store.list().map(snapshotProviderOf),
     assignments: store.assignments(),
+    offline: [...offline],
   };
 }
 
@@ -323,7 +333,7 @@ export function createModelsCalls(deps: ModelsCallsDeps): ModelsCalls {
   return {
     async overview(sender) {
       untrusted(sender);
-      return snapshotOf(store);
+      return snapshotOf(store, deps.health?.offline() ?? []);
     },
 
     async testConnection(sender, request, key) {
@@ -385,6 +395,8 @@ export function createModelsCalls(deps: ModelsCallsDeps): ModelsCalls {
           timeoutMs: TEST_TIMEOUT_MS,
         });
         if (!listing.ok) return { ok: false, reason: TEST_TEXTS[testFailureOf(listing.failure)] };
+        // A listing that works shows the provider is reachable: the offline record clears it (G4).
+        deps.health?.clear(saved.id);
         return { ok: true, latencyMs: listing.latencyMs, models: listing.models };
       } catch {
         return { ok: false, reason: TEST_TEXTS.failed };
@@ -406,6 +418,7 @@ export function createModelsCalls(deps: ModelsCallsDeps): ModelsCalls {
           timeoutMs: TEST_TIMEOUT_MS,
         });
         if (!listing.ok) return { ok: false, reason: TEST_TEXTS[testFailureOf(listing.failure)] };
+        deps.health?.clear(saved.id);
         const probed = await (deps.runProbes ?? probeModel)(
           built,
           modelId,
@@ -462,7 +475,7 @@ export function createModelsCalls(deps: ModelsCallsDeps): ModelsCalls {
 
     changed() {
       try {
-        push(snapshotOf(store));
+        push(snapshotOf(store, deps.health?.offline() ?? []));
       } catch {
         // A window that cannot take the push does not undo the write.
       }

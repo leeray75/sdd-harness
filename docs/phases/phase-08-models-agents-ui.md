@@ -39,22 +39,25 @@ The settings pages for providers, self-hosted servers, model tests and "who does
 
 A starting point. Claude adjusts it in step 2 and you confirm.
 
-| #   | Feature                           | Delivers                                                              |
-| --- | --------------------------------- | --------------------------------------------------------------------- |
-| 1   | `p8-providers-overview`           | Overview page                                                         |
-| 2   | `p8-add-server`                   | Add a server wizard                                                   |
-| 3   | `p8-test-and-assign`              | Probes including edit-and-run, assignment rules                       |
-| 4   | `p8-routing-and-self-hosted-only` | Per-project routing, self-hosted-only enforcement, backup switch-over |
+| #   | Feature                           | Delivers                                                   |
+| --- | --------------------------------- | ---------------------------------------------------------- |
+| 1   | `p8-providers-overview`           | Overview page                                              |
+| 2   | `p8-add-server`                   | Add a server wizard                                        |
+| 3   | `p8-test-and-assign`              | Probes including edit-and-run, assignment rules            |
+| 4   | `p8-routing-and-self-hosted-only` | Per-project routing, self-hosted-only enforcement          |
+| 5   | `p8-backup-switch-over`           | Backup switch-over, the offline state and the screen check |
 
 Row 4 is `p8-routing-and-self-hosted-only` (D67): the planner and the build's writer and reviewer resolve their models at each start from the saved assignments; the dev spike model is the fallback for unpackaged runs with no assignment; Self-hosted only refuses a job on a model that is not on a private server, and the provider client's host guard refuses any other origin; the window reads the model state live. The backup switch-over and the provider offline state are row 5.
+
+Row 5 is `p8-backup-switch-over` (D68), the last row: routing carries each job's backup; a failing model is retried once after 2 seconds and then the job moves to its backup for the rest of the build or the chat reply; a reply that breaks off is started again with none of the broken part kept; a provider that stays unreachable is shown as offline (the agent card, the provider card and the new Models button in the Workspace header, each red with its word); the switch is told in the activity log, in a saved chat line and in the ledger; and the three Models screens were checked against their designs.
 
 Row 3 was built as `p8-test-and-assign` (D66): the three probes per model (the new edit-and-run probe among them), the step 3 Test and assign, the stored results and the tool-use rule in the store. The probes run in main through calls, as Test connection does (D65), so the D28 `run-probes` and `probe-result` messages stay unbuilt.
 
 ## Definition of done
 
 - [ ] All F6 acceptance criteria pass
-- [ ] The three screens match their designs
-- [ ] With self-hosted only, a test proves no request leaves the configured hosts
+- [x] The three screens match their designs (checked in `p8-backup-switch-over`, D68; the kept differences are in `docs/design-notes.md`)
+- [x] With self-hosted only, a test proves no request leaves the configured hosts (`tests/unit/self-hosted-only.test.ts`, D67; extended for a failing server and its backup in D68)
 
 ## Instructions for Claude (follow these in order)
 

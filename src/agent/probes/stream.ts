@@ -84,6 +84,12 @@ export async function runRequest(
         outcome.toolCalls.push({ id: event.id, name: event.name, arguments: event.arguments });
       } else if (event.type === 'usage') {
         outcome.outputTokens = event.outputTokens;
+      } else if (event.type === 'restart') {
+        // The reply starts again (p8-backup-switch-over, G3): only the new reply counts. The probes run on the plain
+        // adapters, which never send it.
+        outcome.text = '';
+        outcome.toolCalls = [];
+        outcome.outputTokens = null;
       }
     }
   } catch (error) {

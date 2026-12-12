@@ -16,6 +16,7 @@ Status: in progress · Started: 2026-12-10
 - **D65** (row 2): the Add a server wizard and Add provider; Test connection runs in main with the key in memory; the window gets header names only; each hosted vendor has one official address.
 - **D66** (row 3): the edit-and-run probe (in memory, no disk or process); two runs per probe in step 3; the stored summary per model and when it clears; the tool-use rule enforced in the store; the Good for and suggestion rules; the probes run in main through calls, so the D28 `run-probes` and `probe-result` messages stay unbuilt.
 - **D67** (row 4): routing resolves each job's model at its start from the saved assignments, with the dev model as an unpackaged-only fallback; Self-hosted only is checked at the start and again in the provider client's host guard (the private servers' origins, redirects refused); the model state call holds model names and fixed texts only.
+- **D68** (row 5): one retry after 2 seconds, then the switch to the job's backup for the rest of the build or the reply (a refused key switches at once; a request the model rejects as wrong ends the job); the `restart` stream event for a reply that breaks off; the in-memory offline record (`network` and `server` after the retry) and its push; the fixed switch texts in the log, the chat and the ledger; the agent card, the provider card and the Models button turning red with their word.
 
 ## Decide during planning
 
@@ -55,7 +56,12 @@ Found while orienting, for the row that needs it:
 - **Row 3:** a JSDoc comment in `src/renderer/models/ModelsPage.tsx` sits above the wrong function after the `onCrumb` change; cosmetic, fix in a cleanup.
 - **Row 4 (p8-routing-and-self-hosted-only), Custom left for later:** the Custom model policy (each project picking its own model per job) is not built. A project file that holds `custom` is treated as Use my defaults by routing, and Custom stays disabled with its reason in the wizard and the Rules dialog. It needs a store field, a per-job picker and tests (D67 options).
 - **Row 4:** routing takes the dev model from `resolveDevModel` once at start (D67). The Reads big files job has no routing, because no job runs it yet; its row shows "Not used yet".
-- **Row 4:** the Change button's model picker is not built; the card's reason points to Models and agents. Backups and the switch-over (row 5) are not used by routing.
+- **Row 4:** the Change button's model picker is not built; the card's reason points to Models and agents. Backups and the switch-over (row 5) are not used by routing. **Settled in row 5 (D68):** routing resolves the backup and the jobs switch to it.
+- **Row 5 (p8-backup-switch-over), a connection cut off mid-stream:** the SDKs pass undici's `terminated` through unwrapped, so it read as `unknown` and was never retried. `toProviderError` (`src/agent/provider/errors.ts`) now reads it, and a socket code on the error or its cause, as `network`. `tests/unit/provider-broken-stream.test.ts` proves it against a local server for both formats.
+- **Row 5:** a server that accepts a request and never answers switches only after the SDK's own long time-out; a shorter time-out is left as a follow-up (the spec's non-goal).
+- **Row 5:** the live suite (`pnpm test:live`) was not run: the switch is proved by unit tests, a build-level test and the e2e on two fake servers on 127.0.0.1, not against real servers.
+- **Row 5:** `tests/unit/model-view-card.test.tsx` is not run by Vitest, whose include is `tests/unit/**/*.test.ts` (it is only type-checked, by `tsconfig.web.json`). New render tests are named `.test.ts` and use `createElement`; the old file could be renamed and its tests run.
+- **Row 5:** a backup that is the same provider as a main model that is offline is still tried (the switch does not read the offline record), and a failed backup request marks its own provider offline after its retry.
 - **Row 3:** the pull request's CI ([run 48848636135](https://github.com/leeray75/sdd-harness/actions/runs/48848636135)) passed every job.
 
 ## Phase summary

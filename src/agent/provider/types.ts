@@ -37,7 +37,12 @@ export type StreamEvent =
   | { type: 'text'; text: string }
   | { type: 'tool-call'; id: string; name: string; arguments: string }
   | ({ type: 'usage' } & Usage)
-  | { type: 'done'; stopReason: StopReason };
+  | { type: 'done'; stopReason: StopReason }
+  /**
+   * The reply so far is dropped and is sent again from its start (p8-backup-switch-over, G3). Only the model switch sends
+   * it, before a retry or a switch when part of the reply has already arrived. The adapters never send it.
+   */
+  | { type: 'restart' };
 
 export interface ProviderRequest {
   model: string;

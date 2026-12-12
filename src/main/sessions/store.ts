@@ -30,6 +30,7 @@ import {
   parseMessageLine,
   parseReceiptLine,
   parseStepsValue,
+  parseSwitchValue,
   parseWorkspaceFile,
   parseWorkspaceView,
   titleOf,
@@ -49,6 +50,7 @@ import {
 } from '../../shared/chat-sessions';
 import { CHAT_RUN_REASONS } from '../../shared/chat-run';
 import { isProjectId } from '../../shared/human-actions';
+import type { ModelSwitch } from '../../shared/model-switch';
 import {
   START_REASONS,
   parseStartLine,
@@ -217,6 +219,7 @@ function messageLine(message: ChatMessage): string {
   if (message.status !== undefined) line['status'] = message.status;
   if (message.steps !== undefined) line['steps'] = message.steps;
   if (message.ask !== undefined) line['ask'] = message.ask;
+  if (message.switched !== undefined) line['switched'] = message.switched;
   return `${JSON.stringify(line)}\n`;
 }
 
@@ -271,6 +274,7 @@ interface CheckedReply {
   status?: ChatReplyStatus;
   steps?: ChatStep[];
   ask?: AskCard;
+  switched?: ModelSwitch;
 }
 
 /** The assistant reply the runs save (D52): its text, and its tokens or its stop or error status (D53: steps and card). */
@@ -284,6 +288,8 @@ export interface AssistantReply {
   steps?: ChatStep[];
   /** The question card of a reply that asked the user. It has no status (D53). */
   ask?: AskCard;
+  /** Set when the reply was written after a switch to the backup model (G5). Checked like a stored line. */
+  switched?: ModelSwitch;
 }
 
 /** Counts the lines of a text that are not blank. */
@@ -616,6 +622,11 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       if (!ask.ok) return null;
       checked.ask = ask.value;
     }
+    if (reply.switched !== undefined) {
+      const switched = parseSwitchValue(reply.switched);
+      if (!switched.ok) return null;
+      checked.switched = switched.value;
+    }
     return checked;
   }
 
@@ -901,6 +912,7 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
         if (checked.tokens !== undefined) message.tokens = checked.tokens;
         if (checked.status !== undefined) message.status = checked.status;
         if (checked.steps !== undefined) message.steps = checked.steps;
+        if (checked.switched !== undefined) message.switched = checked.switched;
         if (checked.ask !== undefined) {
           // A card id is unique in the session (D53); a repeated id is refused.
           const id = checked.ask.id;

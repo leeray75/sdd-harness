@@ -397,6 +397,52 @@
   gap: var(--space-10);
 }
 
+/* The Models button (p8-backup-switch-over, G7; design Main.dc.html): the end of the title row, no arrow. Offline is red. */
+.models-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  height: 32px;
+  margin-left: auto;
+  padding: 0 var(--space-10);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--size-meta);
+  cursor: pointer;
+}
+
+.models-button:hover {
+  background: var(--bg-chip);
+}
+
+.models-button__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--green-strong);
+}
+
+.models-button--unset .models-button__dot {
+  background: var(--text-muted);
+}
+
+.models-button--offline {
+  border-color: var(--red-panel-border);
+  background: var(--red-panel);
+  color: var(--red-text);
+}
+
+.models-button--offline:hover {
+  background: var(--red-chip);
+}
+
+.models-button--offline .models-button__dot {
+  background: var(--red-strong);
+}
+
 .workspace__title {
   margin: 0;
   font-family: var(--font-ui);

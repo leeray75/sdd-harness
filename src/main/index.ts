@@ -47,6 +47,7 @@ import type { Environment } from './env/types';
 import { parseStartRequest, type SpecFileList, type StartResult } from '../shared/start-flow';
 import { parseApprovePlanRequest } from '../shared/next-bar';
 import { resolveDevModel } from './chat/model';
+import { createHealth } from './models/health';
 import { createModelRouter } from './models/routing';
 import { createModelStateCall, type ModelStateCall } from './models/state-call';
 import { createAddProjectCalls, type AddProjectCalls } from './projects/add';
@@ -904,16 +905,21 @@ async function setUpProjects(): Promise<void> {
 
   // The models store (D64) lives in app data beside the saved servers; its keys are in the secret store. Each successful
   // write pushes the new overview to the main window (the calls module), so the Models page reads again.
+  // The offline record (p8-backup-switch-over, G4, D68): which providers are offline, in memory only. A change pushes the
+  // models snapshot, so the window reads the model state again. An edit or a removal of a provider clears it.
+  const health = createHealth({ onChange: () => modelsCalls?.changed() });
   const models = createModelStore({
     filePath: join(app.getPath('userData'), MODELS_FILE_NAME),
     secrets,
     logger: log,
     onChange: () => modelsCalls?.changed(),
+    onProviderEdited: (providerId) => health.clear(providerId),
   });
   await models.load();
   modelsCalls = createModelsCalls({
     isTrustedSender: senderOf,
     store: models,
+    health,
     // A saved provider's key is read here for one call and handed to the provider in memory (D66); it never leaves main.
     storedKey: (providerId) => secrets.read(providerSecretName(providerId)),
     push: (snapshot) => {
@@ -1093,6 +1099,7 @@ async function setUpProjects(): Promise<void> {
   modelStateCall = createModelStateCall({
     isTrustedSender: senderOf,
     store: models,
+    health,
     devModel: devModel.ok ? devModel.model : null,
     policyOf,
   });
@@ -1211,6 +1218,7 @@ async function setUpProjects(): Promise<void> {
     environmentOf: (projectId) => createdRegistry.environmentOf(projectId),
     rootOf: (projectId) => createdRegistry.buildOptionsFor(projectId)?.root ?? null,
     ticketSourceOf: (projectId) => trackerService.ticketSource(projectId),
+    health,
     logRule: log,
     push: notifyChatRun,
     ids: () => randomUUID(),
@@ -1306,6 +1314,7 @@ async function setUpProjects(): Promise<void> {
     ticketSourceOf: (projectId) => trackerService.ticketSource(projectId),
     sessions: runStore,
     activity: activityStore,
+    health,
     log,
     changed: (projectId, feature) => {
       overview.invalidate(projectId);

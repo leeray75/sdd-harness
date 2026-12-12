@@ -433,6 +433,18 @@ Step 3, Test and assign, is built (`src/renderer/models/TestAssign.tsx` with its
 - **The page width.** The step fills the content width of the page, as the design does, with no narrower cap. (User change.)
 - **The step from a card.** A provider card's Test models opens the step with no pills and the provider's name as the title, since the wizard's title and steps do not apply.
 
+### Built and kept differences (p8-backup-switch-over, G6, G7, G8)
+
+**The Models button (G7).** The Workspace header's title row ends with the button, drawn from `Main.dc.html`: a 32 px button with a dot and the text "Models: `<planner's model>`", plus " + N more" for the other different models of the writer and the reviewer. It has no list and no picker, so it has no arrow and no popup; a click opens Models and agents. It shows whenever a project is selected and follows the model state live. With no model it reads "Models: not set" with a muted dot. When any of the three jobs' main models is offline, the dot and the button turn red (the red panel tokens) and the text ends with " · offline"; the accessible name says which jobs are offline. The design's arrow is not drawn: the picker it opens comes with Change models from the Workspace.
+
+**Provider offline (G6).** The red state is built: the Builds page's agent card turns red (the red panel tokens, an "offline" chip beside its status chip) while the build is not done and its job's main model is offline, and it shows the model in use from the ledger ("`<backup>` (backup for `<main>`)" after a switch). The provider card's chip reads "not reachable" in red while the provider is offline, whatever its last check says, and the connected count leaves it out. The red always shows with its word. The switch to the backup is told by one line in the activity log and one in the chat ("Switched to the backup model `<backup>`: `<main>` `<cause>`"), as the Provider offline row says.
+
+**The three Models screens against their designs (G8).** Providers, Add a server (steps 1 to 3) and Test and assign were captured at 1440 by 900 (the models e2e writes `test-results/models/*-1440x900.png`) and compared with `Providers.png`, `Models2Add.png` and `Models3Test.png`. Two drifts were fixed, both small style changes: the three pages' lines now use the design's own line height (1.2, not the app's 1.55), so a table row is 37 px as drawn, not 41, and the title, subtitle, pills and cards sit within a few pixels of the design's positions; and the tools table names its tools in the regular weight, as the design does (only Who does what bolds its jobs). The results:
+
+- **Providers (`Providers.png`).** Matches. Title and subtitle at the same height, the tab row, the card grid with the same chips, both tables with 37 px rows and the same column positions. The differences it keeps are the ones listed under p8-providers-overview (one tab, model ids for display names, the facts line's server type, the "not checked" state, the reader's note wording, no key-expiry chip), and the Test models and Remove buttons on each card, which no design draws (p8-test-and-assign, p8-add-server). The cards are taller for those buttons.
+- **Add a server (`Models2Add.png`).** Matches, with the differences listed under p8-add-server: step 1 and step 2 are separate steps, extra headers are rows with Add header, the Test the connection sentence, and Next beside Test connection. The step pills, the eight server cards (65 px against 66), the Connect fields, the private checkbox and the Next action region sit within a few pixels of the design.
+- **Test and assign (`Models3Test.png`).** Matches, with the differences listed under p8-test-and-assign: the model picker with its Test button ("Models to test"), "testing…" and "waiting" rows, the job cards' lines (longer than the design's samples, so some cards wrap to two lines), and the subtitle while the list loads. The results table has the design's seven columns and 37 px rows, and the Next region is the green "is ready" panel with Save and use and Back.
+
 ### Projects (page 4)
 
 - **Projects.** Cards with environment, path, a six-segment stage bar, the state in words and its one action (amber for decisions). A right panel collects Needs you items from all projects, then Running and Shipped this week.
@@ -482,7 +494,7 @@ The capture at 1440 by 900 was compared with `docs/design/png/Projects.png`, `Pr
 The sidebar was compared with `docs/design/screens/Flow0Empty.dc.html` and `docs/design/png/Flow0Empty.png` at 1440 by 900. The differences that are kept, and why:
 
 - **The switcher's initial tile** uses `accent/selected` (`#22324D`) with `accent/soft-text`, not the design's `#1F3150`. The design's value is not a token, and a new token is not allowed in this subtask.
-- **The header had the feature's name only at p5.** Its chips and stage stepper came in p6-stepper-and-header (D56); the documents pane came in p6-documents-pane (D57); the Next bar came in p6-next-bar (D58), and the Models button comes in phase 8.
+- **The header had the feature's name only at p5.** Its chips and stage stepper came in p6-stepper-and-header (D56); the documents pane came in p6-documents-pane (D57); the Next bar came in p6-next-bar (D58), and the Models button came in p8-backup-switch-over (D68).
 - **The main column's chat region is filled by `p5-chat-sessions`** (see below). The documents pane above it came in p6-documents-pane (D57).
 - **No Chat-only History items and no Ctrl/Cmd+K action menu.** Both are later work (D50).
 - **The Workspace is not the page the app opens on.** Projects stays first, as the phase plan has it (D50).
@@ -523,7 +535,7 @@ The chat was compared with `docs/design/screens/Main.dc.html` and `docs/design/p
 
 The header was compared with `docs/design/screens/Main.dc.html` and `docs/design/png/Main.png` at 1440 by 900 (the saved capture of its waiting state is `test-results/stage-stepper/spec-waiting-1440x900.png`, from the e2e run). The differences that are kept, and why:
 
-- **No Models button, no More button, and no "Workflow rules on" or "N models ready" chip.** They come in phase 8. The title row leaves the end of its line free for them.
+- **No More button, and no "Workflow rules on" or "N models ready" chip.** They come later. The title row ends with the Models button (p8-backup-switch-over, D68, see "The Models button" below).
 - **The header sits inside the main column's padding,** so its border and content are inset from the rail's edge. The design's header runs the full width of its column. The column's own padding is unchanged, so the chat and the banners keep their positions.
 - **Two values use the nearest token,** because no token has the design's value. The future dot's outline is `border/strong` (`#2F3540`) for `#3A404A`, and the allowed lock chip's background is `green/chip` (`#16291F`) for `#14261D`. Every other value is a token of §2.
 - **The current label is `text/primary` (`#E8EAED`),** not the design's `#FFFFFF`, because §2 has no `text/strong`.
@@ -572,7 +584,7 @@ The build's cards and bar were compared with Flow3Approved (the "Who does what" 
 
 The walk (`tests/e2e/full-walk.spec.ts`) captures the five moments of the design at 1440 by 900 (`test-results/full-walk/`) and each is compared with its design PNG and HTML. Copy and token gaps were fixed in place: the bar's button reads "Approve & push", as the design does. Nothing else was found to differ in copy or in tokens by eye. These structural differences are kept:
 
-- **Main (`main.png`, Main.dc.html).** The design's header chips (the branch chip, the ticket chip PROJ-482) and the Models button with its ⋯ menu are not drawn: the ticket is empty in the walk, and the Models button is phase 8. The Spec tab's facts column (Status, Checks, Version, Compare with plan, Comment on a line) is later work. The walk captures the Plan tab, which the planner's plan opens in.
+- **Main (`main.png`, Main.dc.html).** The design's header chips (the branch chip, the ticket chip PROJ-482) and the ⋯ menu are not drawn: the ticket is empty in the walk. The Models button is drawn since p8-backup-switch-over (D68). The Spec tab's facts column (Status, Checks, Version, Compare with plan, Comment on a line) is later work. The walk captures the Plan tab, which the planner's plan opens in.
 - **Flow3 Approved (`flow3-approved.png`).** The same header omissions. The blue bar's tile shows a dot where the design draws an arrow: an icon, not a token, and not drawn yet.
 - **Flow4 Building (`flow4-building.png`).** The capture is taken when the build has just started (round 1 now, 0 of 2 done); the design shows round 2 with 5 of 7 done. The data differs and the layout matches: the stepper, the round tiles, the Building bar with See every step and Pause. The header omissions as above.
 - **Flow5 Done (`flow5-done.png`).** The review card's line reads "Build finished" where the design reads "Build finished · all checks passed": the line text is a fixed event text (D60), and the outcome suffix needs a fact the spec does not define. The commit row has no ticket prefix in the walk (no ticket). The documents pane starts collapsed at 1440 by 900 (D57, phase 6 check 2); the design shows it open. The header omissions as above.
@@ -601,6 +613,8 @@ The walk (`tests/e2e/full-walk.spec.ts`) captures the five moments of the design
 | Agent blocked by a rule  | Red Rule line in the activity log; nothing shown in the chat unless the agent can't continue                    |
 | Environment unreachable  | Project card turns red with Reconnect; sessions open read-only                                                  |
 | Documents pane collapsed | Tab row only, statuses still visible; an amber tab still pulses once when it needs the user                     |
+
+**Built so far (p8-backup-switch-over, D68).** The Provider offline row is built: the job moves to its backup after one retry and says so in the activity log (and in a saved chat line), and the agent card, the Models button in the header and the provider card turn red with their word. See "Built and kept differences (p8-backup-switch-over)" above.
 
 **Built so far (p5-planner-chat, D52).** The No providers row is built as a banner (`src/renderer/shell/NoProvidersBanner.tsx`): a `role="status"` line in the amber tokens, with the sentence "No model is connected. The chat can't reply until one is." and an "Open models and agents" button that goes to the Models page. It shows above the pages while no model is connected, and it is read once at start. A packaged app shows it, because it has no model until phase 8.
 

@@ -210,7 +210,7 @@ export function ModelsView({
   onTest,
 }: ModelsViewProps) {
   const { snapshot, failed } = state;
-  const cards = snapshot === null ? [] : providerCards(snapshot.providers);
+  const cards = snapshot === null ? [] : providerCards(snapshot.providers, snapshot.offline);
   const rows = snapshot === null ? [] : whoDoesWhat(snapshot);
   const tools = toolRows();
 
@@ -245,7 +245,7 @@ export function ModelsView({
           </h2>
           {snapshot === null ? null : (
             <span className="models__count">
-              {connectedText(connectedCount(snapshot.providers))}
+              {connectedText(connectedCount(snapshot.providers, snapshot.offline))}
             </span>
           )}
         </div>

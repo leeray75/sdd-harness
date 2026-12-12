@@ -32,6 +32,7 @@ import { ChatView, type ChatBuildView, type ChatReview, type LiveReply } from '.
 import { parseSummary, type SummaryFile } from '../../shared/spec-docs';
 import { reviewHeadlines } from '../../shared/documents-pane';
 import { LockChip, TicketChip } from './HeaderChips';
+import { ModelsButton } from './ModelsButton';
 import { MessageBox, type MessageBoxHandle, type SendOutcome } from './MessageBox';
 import { NextBarView, type NextBarOutcome } from './NextBar';
 import {
@@ -152,6 +153,13 @@ function applyRunEvent(prev: LiveRuns, event: ChatRunEvent): LiveRuns {
   if (event.kind === 'step') {
     return { ...prev, [event.session]: { ...current, steps: [...current.steps, event.step] } };
   }
+  if (event.kind === 'restart') {
+    // The reply started again (D68): the text becomes the text to keep, with none of the dropped part.
+    return { ...prev, [event.session]: { ...current, text: event.text } };
+  }
+  if (event.kind === 'switched') {
+    return { ...prev, [event.session]: { ...current, switched: event.switched } };
+  }
   if (event.kind !== 'text') return prev;
   return { ...prev, [event.session]: { ...current, text: current.text + event.text } };
 }
@@ -168,13 +176,24 @@ function syncRunState(prev: LiveRuns, session: string, state: RunState): LiveRun
     return next;
   }
   const held = prev[session];
-  if (held !== undefined && held.run === state.run && held.text.length >= state.text.length) {
+  if (
+    held !== undefined &&
+    held.run === state.run &&
+    held.text.length >= state.text.length &&
+    (held.switched !== undefined || state.switched === undefined)
+  ) {
     return prev;
   }
   const startedAt = held !== undefined && held.run === state.run ? held.startedAt : Date.now();
   return {
     ...prev,
-    [session]: { run: state.run, text: state.text, startedAt, steps: state.steps },
+    [session]: {
+      run: state.run,
+      text: state.text,
+      startedAt,
+      steps: state.steps,
+      ...(state.switched === undefined ? {} : { switched: state.switched }),
+    },
   };
 }
 
@@ -1129,6 +1148,7 @@ export function WorkspaceScreen({
                   />
                 ) : null}
                 {stepperInput === null ? null : <LockChip state={lockState} />}
+                <ModelsButton modelState={modelState} onOpen={() => onNavigate('models')} />
               </div>
               {refusalText === null ? null : (
                 <p role="status" className="workspace__ticket-status">

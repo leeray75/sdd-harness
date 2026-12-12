@@ -7,6 +7,8 @@
   gap: var(--space-12);
   font-family: var(--font-ui);
   color: var(--text-primary);
+  /* The design's lines are the font's own height, not the app's 1.55 (p8-backup-switch-over, G8). */
+  line-height: 1.2;
 }
 
 .test-assign__intro {

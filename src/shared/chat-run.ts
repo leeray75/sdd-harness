@@ -6,6 +6,7 @@
 // No text here echoes a value from an input, a key, an address, a header or a raw body.
 
 import { parseReadRequest, type ChatParse, type ChatStep } from './chat-sessions';
+import type { ModelSwitch } from './model-switch';
 
 /** The refusals of a chat run request. Each is shown in the UI and returned to the caller. */
 export const CHAT_RUN_REASONS = {
@@ -96,15 +97,23 @@ export function errorTextOf(kind: string): string {
 export type ChatRunEvent =
   | { session: string; run: string; kind: 'start' }
   | { session: string; run: string; kind: 'text'; text: string }
+  /**
+   * A reply started again after a retry or a switch to the backup (p8-backup-switch-over, G3). `text` is the text to keep:
+   * the run's earlier replies, with none of the dropped part. The window shows it in place of the live text.
+   */
+  | { session: string; run: string; kind: 'restart'; text: string }
+  /** The reply switched to the backup model (G5): the fixed line's fields, shown above the reply as it is written. */
+  | { session: string; run: string; kind: 'switched'; switched: ModelSwitch }
   | { session: string; run: string; kind: 'step'; step: ChatStep }
   | { session: string; run: string; kind: 'end' };
 
 /**
  * The live state of a session's run: none, or the run id, the text streamed so far and the progress steps so far
- * (D53), so a reloaded window shows them.
+ * (D53), so a reloaded window shows them. `switched` is set once the reply moved to the backup model (D68).
  */
 export type RunState =
-  { running: false } | { running: true; run: string; text: string; steps: ChatStep[] };
+  | { running: false }
+  | { running: true; run: string; text: string; steps: ChatStep[]; switched?: ModelSwitch };
 
 /** Where a job's model comes from (G6): the project's policy, or the app's dev model. */
 export type ModelSource = 'defaults' | 'self-hosted-only' | 'dev';
@@ -114,6 +123,11 @@ export interface JobModelRow {
   job: 'planner' | 'writer' | 'reviewer';
   model: string | null;
   refusal: string | null;
+  /**
+   * True while the job's main model's provider is offline (p8-backup-switch-over, G6). The state call always sets it; an
+   * unset flag reads as not offline.
+   */
+  offline?: boolean;
 }
 
 /** A project's model state (G6): the source, and a row per job. */

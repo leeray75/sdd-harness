@@ -8,6 +8,7 @@ import type { HumanActionSender } from '../human/channel';
 import type { ModelState } from '../../shared/chat-run';
 import type { ModelPolicy } from '../../shared/project-rules';
 import { plannerConnected, projectModelState } from './routing';
+import type { Health } from './health';
 import type { ModelStore } from './store';
 
 /** The error an untrusted sender gets (the same rule as the other calls, D3). */
@@ -18,6 +19,8 @@ export interface ModelStateCallDeps {
   isTrustedSender: (sender: HumanActionSender) => boolean;
   /** The models store: its providers and assignments, read live. */
   store: Pick<ModelStore, 'list' | 'assignments'>;
+  /** The offline record (G6): the rows carry a flag for their main model's provider. Unset means none is offline. */
+  health?: Pick<Health, 'offline'>;
   /** The dev model's name when it resolved in this run, or null. */
   devModel: string | null;
   /** The project's model policy from the registry, or null for an unknown project. */
@@ -53,6 +56,7 @@ export function createModelStateCall(deps: ModelStateCallDeps): ModelStateCall {
                 providers,
                 devModel: deps.devModel,
                 policy: deps.policyOf(project),
+                offline: deps.health?.offline() ?? [],
               }),
       };
     },

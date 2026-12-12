@@ -15,6 +15,7 @@ import {
   type ActivityTool,
   type AppEvent,
 } from '../../shared/build-activity';
+import { cleanSwitch } from '../../shared/model-switch';
 import type { RuleEvent } from '../policy/rule-event';
 
 /** One tool call as the runner reports it, after its gate decision (and after the run, when it ran). */
@@ -112,7 +113,11 @@ export function createActivityRecorder(options: ActivityRecorderOptions): Activi
       });
     },
     app(event) {
-      emit((at) => ({ kind: 'app', at, job: null, event }));
+      // A model name comes from a server or a user: it is cleaned and bounded again here, so no stored line holds more
+      // than plain text (p8-backup-switch-over, G5).
+      const safe: AppEvent =
+        event.kind === 'model-switched' ? { ...event, ...cleanSwitch(event) } : event;
+      emit((at) => ({ kind: 'app', at, job: null, event: safe }));
     },
   };
 }

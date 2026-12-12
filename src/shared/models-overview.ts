@@ -114,6 +114,11 @@ export type ProviderSummary = HostedProvider | Omit<ServerProvider, 'headers'>;
 export interface ModelsSnapshot {
   providers: SnapshotProvider[];
   assignments: Assignments;
+  /**
+   * The ids of the providers that are offline now (p8-backup-switch-over, G4, G6): kept in memory by main, set by a job's
+   * requests and cleared by a request that works. Unset reads as none. It is not part of the stored file.
+   */
+  offline?: string[];
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -152,8 +157,16 @@ export type ProviderStatus = 'connected' | 'online' | 'not reachable' | 'not che
 /** The chip's tone: green when reachable, red when the check failed, muted with no check. */
 export type StatusTone = 'ok' | 'bad' | 'muted';
 
-/** A provider's status: the chip words and their tone. Never colour alone: the words always show. */
-export function statusOf(provider: ProviderSummary): { status: ProviderStatus; tone: StatusTone } {
+/**
+ * A provider's status: the chip words and their tone. Never colour alone: the words always show. A provider that is offline
+ * (p8-backup-switch-over, G6) shows the red "not reachable" chip, whatever its last check says; the stored check is not
+ * changed.
+ */
+export function statusOf(
+  provider: ProviderSummary,
+  offline: boolean = false,
+): { status: ProviderStatus; tone: StatusTone } {
+  if (offline) return { status: 'not reachable', tone: 'bad' };
   const check = provider.lastCheck;
   if (check === null) return { status: 'not checked', tone: 'muted' };
   if (!check.ok) return { status: 'not reachable', tone: 'bad' };
@@ -162,9 +175,14 @@ export function statusOf(provider: ProviderSummary): { status: ProviderStatus; t
     : { status: 'online', tone: 'ok' };
 }
 
-/** The number of providers whose last check is ok: the heading's count. */
-export function connectedCount(providers: readonly ProviderSummary[]): number {
-  return providers.filter((provider) => provider.lastCheck?.ok === true).length;
+/** The number of providers whose last check is ok and that are not offline: the heading's count (G6). */
+export function connectedCount(
+  providers: readonly ProviderSummary[],
+  offline: readonly string[] = [],
+): number {
+  return providers.filter(
+    (provider) => provider.lastCheck?.ok === true && !offline.includes(provider.id),
+  ).length;
 }
 
 /** "1 model" or "N models". */
@@ -205,9 +223,12 @@ export interface ProviderCardView {
 }
 
 /** The cards, in the store's order. */
-export function providerCards(providers: readonly ProviderSummary[]): ProviderCardView[] {
+export function providerCards(
+  providers: readonly ProviderSummary[],
+  offline: readonly string[] = [],
+): ProviderCardView[] {
   return providers.map((provider) => {
-    const { status, tone } = statusOf(provider);
+    const { status, tone } = statusOf(provider, offline.includes(provider.id));
     return {
       id: provider.id,
       name: provider.name,

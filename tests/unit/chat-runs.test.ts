@@ -89,6 +89,8 @@ async function harness(
     push: (event) => pushes.push(event),
     ids: () => randomUUID(),
     now: () => Date.now(),
+    // The one retry after a failure waits 2 seconds (p8-backup-switch-over, G2); the tests do not sleep.
+    wait: async () => undefined,
     ...options,
   });
   return { store, runs, pushes, rule, provider };
@@ -255,7 +257,10 @@ describe('errors end a run with a fixed text, and no key shows anywhere', () => 
   const kinds = ['auth', 'rate-limit', 'server', 'network', 'bad-request', 'unknown'] as const;
   for (const kind of kinds) {
     it(`a ${kind} error saves its fixed text as an error reply`, async () => {
-      const made = await harness({ planner: [{ error: kind, status: 500 }] });
+      // A network, server or rate-limit failure is tried once more before it ends the run (G2): the script fails twice.
+      const retried = kind === 'network' || kind === 'server' || kind === 'rate-limit';
+      const failure: ScriptedTurn = { error: kind, status: 500 };
+      const made = await harness({ planner: retried ? [failure, failure] : [failure] });
       const session = await newChat(made.store);
       await made.runs.start(PROJECT, session);
       await until(() => !made.runs.isRunning(PROJECT, session));
@@ -285,9 +290,8 @@ describe('errors end a run with a fixed text, and no key shows anywhere', () => 
   });
 
   it('a failed run drops the text it streamed', async () => {
-    const made = await harness({
-      planner: [{ text: 'half a reply ', error: 'server', status: 500 }],
-    });
+    const broken: ScriptedTurn = { text: 'half a reply ', error: 'server', status: 500 };
+    const made = await harness({ planner: [broken, broken] });
     const session = await newChat(made.store);
     await made.runs.start(PROJECT, session);
     await until(() => !made.runs.isRunning(PROJECT, session));
@@ -960,5 +964,139 @@ describe('Revise (D59)', () => {
     if (!('summary' in view)) throw new Error('expected a view');
     expect(view.items.map((item) => item.kind)).toEqual(['message', 'message']);
     expect(made.rule).toContain('spec revise: started');
+  });
+});
+
+describe('a reply that switches to the backup model (p8-backup-switch-over, G2, G5)', () => {
+  const failure: ScriptedTurn = { error: 'network' };
+
+  it('switches for one reply only, saves the switch with it, and the next reply tries the main first', async () => {
+    const main = createScriptedProvider({
+      planner: [failure, failure, { text: 'From the main again.' }],
+    });
+    const backup = createScriptedProvider({ planner: [{ text: 'From the backup.' }] });
+    const made = await harness(
+      {},
+      {
+        resolve: async () => ({
+          ok: true,
+          provider: main,
+          model: 'main-m',
+          providerId: 'prov-main',
+          source: 'defaults',
+          backup: {
+            provider: backup,
+            model: 'bak-m',
+            providerId: 'prov-bak',
+            blocked: () => 0,
+          },
+        }),
+      },
+    );
+    const session = await newChat(made.store);
+    await made.runs.start(PROJECT, session);
+    await until(() => !made.runs.isRunning(PROJECT, session));
+    const first = messagesOf(made.store, session)[1];
+    expect(first).toMatchObject({
+      text: 'From the backup.',
+      switched: { main: 'main-m', backup: 'bak-m', cause: 'network' },
+    });
+    expect(made.pushes.map((event) => event.kind)).toEqual(['start', 'switched', 'text', 'end']);
+    expect(made.pushes[1]).toMatchObject({
+      kind: 'switched',
+      switched: { main: 'main-m', backup: 'bak-m', cause: 'network' },
+    });
+
+    // The next reply starts on the main model again and has no switch.
+    await made.store.send(
+      { project: PROJECT, target: { kind: 'session', session }, text: 'And again.' },
+      true,
+    );
+    await made.runs.start(PROJECT, session);
+    await until(() => !made.runs.isRunning(PROJECT, session));
+    const second = messagesOf(made.store, session)[3];
+    expect(second).toMatchObject({ text: 'From the main again.' });
+    expect(second).not.toHaveProperty('switched');
+  });
+
+  it('shows the switch in the live state, and a failed backup ends the reply with its error text', async () => {
+    const main = createScriptedProvider({ planner: [{ error: 'auth' }] });
+    const backup = createScriptedProvider({ planner: [{ text: 'Half ', hold: true }] });
+    const made = await harness(
+      {},
+      {
+        resolve: async () => ({
+          ok: true,
+          provider: main,
+          model: 'main-m',
+          providerId: 'prov-main',
+          source: 'defaults',
+          backup: {
+            provider: backup,
+            model: 'bak-m',
+            providerId: 'prov-bak',
+            blocked: () => 0,
+          },
+        }),
+      },
+    );
+    const session = await newChat(made.store);
+    await made.runs.start(PROJECT, session);
+    await until(() => textOf(made, session) === 'Half ');
+    const state = made.runs.state(PROJECT, session);
+    expect(state).toMatchObject({
+      running: true,
+      switched: { main: 'main-m', backup: 'bak-m', cause: 'auth' },
+    });
+    made.runs.stop(PROJECT, session);
+    await until(() => !made.runs.isRunning(PROJECT, session));
+    expect(messagesOf(made.store, session)[1]).toMatchObject({
+      status: 'stopped',
+      switched: { cause: 'auth' },
+    });
+  });
+
+  it('records the offline provider after the retry fails, and clears it when a request works', async () => {
+    const changes: string[] = [];
+    const offline = new Set<string>();
+    const health = {
+      markOffline: (id: string) => {
+        offline.add(id);
+        changes.push(`offline:${id}`);
+      },
+      clear: (id: string) => {
+        if (offline.delete(id)) changes.push(`clear:${id}`);
+      },
+    };
+    const main = createScriptedProvider({ planner: [failure, failure, { text: 'Back.' }] });
+    const made = await harness(
+      {},
+      {
+        health,
+        resolve: async () => ({
+          ok: true,
+          provider: main,
+          model: 'main-m',
+          providerId: 'prov-main',
+          source: 'defaults',
+        }),
+      },
+    );
+    const session = await newChat(made.store);
+    await made.runs.start(PROJECT, session);
+    await until(() => !made.runs.isRunning(PROJECT, session));
+    expect(messagesOf(made.store, session)[1]).toMatchObject({
+      status: 'error',
+      text: CHAT_RUN_TEXTS.errors.network,
+    });
+    expect(offline.has('prov-main')).toBe(true);
+    await made.store.send(
+      { project: PROJECT, target: { kind: 'session', session }, text: 'Try again.' },
+      true,
+    );
+    await made.runs.start(PROJECT, session);
+    await until(() => !made.runs.isRunning(PROJECT, session));
+    expect(offline.has('prov-main')).toBe(false);
+    expect(changes).toEqual(['offline:prov-main', 'clear:prov-main']);
   });
 });

@@ -1,0 +1,7 @@
+data: {"id":"chat-partial","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{"role":"assistant","content":"BROKEN-PART "},"finish_reason":null}]}
+
+data: {"id":"chat-partial","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{"content":"never finished."},"finish_reason":null}]}
+
+data: {"id":"chat-partial","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: [DONE]

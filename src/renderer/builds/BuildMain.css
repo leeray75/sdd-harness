@@ -119,11 +119,23 @@
   background: var(--bg-surface);
 }
 
+/* A card whose main model is offline (p8-backup-switch-over, G6): the red panel tokens; its "offline" chip always shows. */
+.build-main__agent--offline {
+  background: var(--red-panel);
+  border-color: var(--red-panel-border);
+}
+
 .build-main__agent-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: var(--space-8);
+}
+
+.build-main__agent-chips {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
 }
 
 .build-main__agent-title {

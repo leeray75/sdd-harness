@@ -31,6 +31,9 @@ import {
 } from '../../shared/build-run';
 import type { BuildResult, BuildStateResult } from '../../shared/bridge';
 import type { RoundLimit } from '../../shared/project-rules';
+import type { Provider } from '../../agent/provider/types';
+import { createFailover, type FailoverOptions } from '../models/failover';
+import { cleanModelName, type ModelSwitch } from '../../shared/model-switch';
 import type { RouteResult, RoutedJob } from '../models/routing';
 import { createBuildController, type BuildController, type BuildOutcome } from './build-loop';
 import { createAppJobRunner, type AppJobRunnerOptions } from './app-runner';
@@ -80,6 +83,10 @@ export interface BuildCallsDeps {
   changed: (projectId: string, feature: string) => void;
   /** The clock of the build's documents. */
   now: () => Date;
+  /** The offline record (p8-backup-switch-over, G4). The jobs' requests mark a provider offline or clear it. Unset means none. */
+  health?: FailoverOptions['health'];
+  /** The wait before a job's one retry (G2). Unset means a real 2-second timer. For tests only. */
+  wait?: FailoverOptions['wait'];
   /** The runner factory (the default is the app's createAppJobRunner, D39). For tests only. */
   createRunner?: (options: AppJobRunnerOptions) => Promise<JobRunner>;
 }
@@ -163,21 +170,45 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
     feature: string,
     routes: { writer: RouteOk; reviewer: RouteOk },
     recorder: ActivityRecorder,
+    onSwitch: (job: 'writer' | 'reviewer', info: ModelSwitch) => void,
   ): Promise<JobRunner> {
     const live: { spec: SpecState } = { spec: 'none' };
-    const runnerOf = (route: RouteOk) =>
+    // One switch per job for the whole build (p8-backup-switch-over, G2): the writer and the reviewer each stay on their
+    // backup once they have moved, change rounds included, and neither one's switch changes the other's model.
+    const failoverOf = (job: 'writer' | 'reviewer', route: RouteOk): Provider =>
+      createFailover({
+        main: {
+          provider: route.provider,
+          model: route.model,
+          providerId: route.providerId,
+          blocked: route.blocked,
+        },
+        backup:
+          route.backup == null
+            ? null
+            : {
+                provider: route.backup.provider,
+                model: route.backup.model,
+                providerId: route.backup.providerId,
+                blocked: route.backup.blocked,
+              },
+        health: deps.health,
+        wait: deps.wait,
+        onSwitch: (info) => onSwitch(job, info),
+      });
+    const runnerOf = (job: 'writer' | 'reviewer', route: RouteOk) =>
       createRunner({
         env,
         root,
-        provider: route.provider,
+        provider: failoverOf(job, route),
         model: route.model,
         live: () => ({ feature, spec: live.spec }),
         log: deps.log,
         ticketSource: deps.ticketSourceOf(projectId),
         activity: recorder,
       });
-    const writer = await runnerOf(routes.writer);
-    const reviewer = await runnerOf(routes.reviewer);
+    const writer = await runnerOf('writer', routes.writer);
+    const reviewer = await runnerOf('reviewer', routes.reviewer);
     return async (request) => {
       try {
         live.spec = specStateOf(await deps.approvalOf(env, root, feature));
@@ -305,14 +336,27 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
       try {
         const interrupted = await deps.interruptedOf(place.env, place.root, feature);
         const recorder = recorderFor(project, feature);
-        const runner = await runnerFor(place.env, place.root, project, feature, routes, recorder);
+        // The controller does not exist until the runners do: a switch is passed to it once it is made (G5).
+        const holder: { controller: BuildController | null } = { controller: null };
+        const runner = await runnerFor(
+          place.env,
+          place.root,
+          project,
+          feature,
+          routes,
+          recorder,
+          (job, info) => holder.controller?.modelSwitched(job, info),
+        );
         const created = await createBuildController({
           env: place.env,
           root: place.root,
           feature,
           runner,
           roundLimit: deps.roundLimitOf(project),
-          models: { writer: routes.writer.model, reviewer: routes.reviewer.model },
+          models: {
+            writer: cleanModelName(routes.writer.model),
+            reviewer: cleanModelName(routes.reviewer.model),
+          },
           now: deps.now,
           onChange: () => {
             deps.changed(project, feature);
@@ -321,6 +365,7 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
           onActivity: (event) => recorder.app(event),
         });
         if (!created.ok) return refused(created.reason);
+        holder.controller = created.controller;
         // Start build clears the latest build's activity log (D62). A failed clear is logged; the build still starts.
         await deps.activity
           .clear(project, feature)

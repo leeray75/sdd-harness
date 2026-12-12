@@ -104,6 +104,11 @@ export interface ModelStoreOptions {
   logger: Logger;
   /** Called after each successful write, never after a refused or failed one. A throw from it is caught. */
   onChange?: () => void;
+  /**
+   * Called with the provider's id after an edit or a removal of it was written, before onChange (p8-backup-switch-over, G4):
+   * the offline record clears the provider. A throw from it is caught.
+   */
+  onProviderEdited?: (id: string) => void;
 }
 
 export interface ModelStore {
@@ -547,6 +552,15 @@ export function createModelStore(options: ModelStoreOptions): ModelStore {
     }
   }
 
+  /** Tells the owner that a provider was edited or removed. A throw from the listener is not the write's failure. */
+  function edited(id: string): void {
+    try {
+      options.onProviderEdited?.(id);
+    } catch {
+      // The listener failing does not undo the write.
+    }
+  }
+
   /** Renames a bad file aside and starts empty. The log line gives a reason code only. */
   async function setAside(reason: string): Promise<void> {
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
@@ -798,6 +812,7 @@ export function createModelStore(options: ModelStoreOptions): ModelStore {
             return refuse(MODEL_REASONS.save);
           }
           providers = next;
+          edited(id);
           changed();
           return { ok: true, provider: copyOfProvider(updated) };
         } catch {
@@ -822,6 +837,7 @@ export function createModelStore(options: ModelStoreOptions): ModelStore {
           providers = next;
           slots = cleared;
           deleteSecret(providerSecretName(id));
+          edited(id);
           changed();
           return { ok: true, provider: copyOfProvider(removed) };
         } catch {

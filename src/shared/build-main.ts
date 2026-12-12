@@ -79,6 +79,11 @@ export interface AgentCard {
   /** The ledger's model for the job, "not recorded" when the ledger gives none, "not used" for the reader. */
   model: string;
   status: AgentStatus;
+  /**
+   * True while the build is not done and the job's main model's provider is offline (p8-backup-switch-over, G6). The card
+   * turns red and its chip reads "offline"; the model shown is still the ledger's model in use.
+   */
+  offline: boolean;
   /** The job's allowed tools, as chip labels, from effectiveTools over BASE_TOOLS. */
   allowed: string[];
   /** The grey chips for what the job may not do. */
@@ -133,6 +138,8 @@ export interface BuildMainInput {
   lineCounts: readonly LineCount[] | null;
   /** A project's tightening of the job tools. Omitted, no tool is removed (no project stores one today). */
   tightening?: Tightening;
+  /** Whether each build job's main model is offline now (the model state's rows, G6). Omitted, none is. */
+  offline?: Partial<Record<'writer' | 'reviewer', boolean>>;
 }
 
 /** The whole derivation: the page's main column. */
@@ -240,7 +247,11 @@ function statusOf(job: BuildAgentJob, ledger: LedgerFile): AgentStatus {
  * removed tool leaves the allowed chips. The denied chips are the three every job has, plus "no edits" for the reviewer and
  * the reader.
  */
-function agentsOf(ledger: LedgerFile, tightening: Tightening): AgentCard[] {
+function agentsOf(
+  ledger: LedgerFile,
+  tightening: Tightening,
+  offline: BuildMainInput['offline'],
+): AgentCard[] {
   const jobs: readonly BuildAgentJob[] = ['writer', 'reviewer', 'reader'];
   return jobs.map((job: BuildAgentJob) => {
     const jobId: JobId = job;
@@ -253,6 +264,8 @@ function agentsOf(ledger: LedgerFile, tightening: Tightening): AgentCard[] {
       title: capitalised(JOBS[jobId].name),
       model,
       status: statusOf(job, ledger),
+      // Red only while the build is not done (G6), and never for the reader, which no job runs yet.
+      offline: job !== 'reader' && offline?.[job] === true && ledger.state !== 'done',
       allowed: effectiveTools(jobId, tightening).map((tool) => TOOL_LABELS[tool]),
       denied: [
         ...BUILD_MAIN_TEXTS.deniedForEveryJob,
@@ -428,7 +441,7 @@ export function buildMainOf(input: BuildMainInput): BuildMain {
   const tightening = input.tightening ?? NO_TIGHTENING;
   return {
     rounds: roundsOf(ledger),
-    agents: agentsOf(ledger, tightening),
+    agents: agentsOf(ledger, tightening, input.offline),
     issues: issuesOf(ledger),
     files: filesOf(input.changesText, input.feature, input.lineCounts),
   };

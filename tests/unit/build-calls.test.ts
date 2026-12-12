@@ -585,13 +585,23 @@ describe('the build uses routing (G5, AC5)', () => {
 
   it('the writer and the reviewer run on their own models, and the ledger names both', async () => {
     await lockFeature();
-    const writerProvider = { name: 'writer' } as unknown as Provider;
-    const reviewerProvider = { name: 'reviewer' } as unknown as Provider;
-    const seen: Array<{ provider: unknown; model: string }> = [];
+    // The runner gets the job's switch wrapper (failover.ts), which sends each request to its own model's adapter.
+    const reached: string[] = [];
+    const adapterOf = (name: string): Provider =>
+      ({
+        listModels: async () => [],
+        stream: (request: { model: string }) => {
+          reached.push(`${name}:${request.model}`);
+          return (async function* () {
+            yield { type: 'done', stopReason: 'end' } as const;
+          })();
+        },
+      }) as unknown as Provider;
+    const seen: Array<{ provider: Provider; model: string }> = [];
     const harness = harnessWith({
       resolve: resolverOf({
-        writer: { provider: writerProvider, model: 'write-m' },
-        reviewer: { provider: reviewerProvider, model: 'review-m' },
+        writer: { provider: adapterOf('writer'), model: 'write-m' },
+        reviewer: { provider: adapterOf('reviewer'), model: 'review-m' },
       }),
       createRunner: async (options) => {
         seen.push({ provider: options.provider, model: options.model });
@@ -600,10 +610,17 @@ describe('the build uses routing (G5, AC5)', () => {
     });
     expect(await harness.calls.start(TRUSTED, START)).toEqual({ ok: true });
     await outcomesLogged(harness.log.info);
-    expect(seen).toEqual([
-      { provider: writerProvider, model: 'write-m' },
-      { provider: reviewerProvider, model: 'review-m' },
-    ]);
+    expect(seen.map((one) => one.model)).toEqual(['write-m', 'review-m']);
+    for (const one of seen) {
+      for await (const _event of one.provider.stream({
+        model: 'ignored',
+        messages: [],
+        tools: [],
+      })) {
+        void _event;
+      }
+    }
+    expect(reached).toEqual(['writer:write-m', 'reviewer:review-m']);
     const folder = join(root, 'docs', 'specs', FEATURE);
     const names = await readdir(folder);
     const texts = await Promise.all(names.map((name) => readFile(join(folder, name), 'utf8')));

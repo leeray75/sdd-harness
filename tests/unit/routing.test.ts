@@ -148,12 +148,13 @@ describe('routing: each job from its own assignment (G1, AC1)', () => {
   it('uses the dev fallback for a null slot in an unpackaged run', async () => {
     const h = harness({});
     const result = await createModelRouter(h.deps).resolve('p1', 'writer');
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       ok: true,
       provider: DEV_PROVIDER,
       model: 'dev-model',
       providerId: null,
       source: 'dev',
+      backup: null,
     });
   });
 
@@ -306,6 +307,164 @@ describe('routing: Self-hosted only (G3, G4, AC2)', () => {
     expect(await router.resolve('p1', 'writer')).toEqual({
       ok: false,
       reason: SELF_HOSTED_REFUSAL,
+    });
+  });
+});
+
+describe('routing: the backup (p8-backup-switch-over, G1, AC1)', () => {
+  const secondPrivate: ModelProvider = {
+    ...privateServer,
+    id: 'priv2',
+    name: 'Lab two',
+    address: 'http://127.0.0.1:8014/v1',
+  } as ModelProvider;
+  const main = { provider: 'priv1', model: 'main-m' };
+
+  it('returns a usable backup for each of the three jobs', async () => {
+    const slot = { model: main, backup: { provider: 'hosted1', model: 'bak-m' } };
+    const h = harness({ assignments: { planner: slot, writer: slot, reviewer: slot } });
+    const router = createModelRouter(h.deps);
+    for (const job of ['planner', 'writer', 'reviewer'] as const) {
+      const result = await router.resolve('p1', job);
+      expect(result).toMatchObject({
+        ok: true,
+        model: 'main-m',
+        providerId: 'priv1',
+        backup: { model: 'bak-m', providerId: 'hosted1' },
+      });
+    }
+  });
+
+  it('is null when it is not set', async () => {
+    const h = harness({ assignments: { writer: { model: main, backup: null } } });
+    expect(await createModelRouter(h.deps).resolve('p1', 'writer')).toMatchObject({
+      ok: true,
+      backup: null,
+    });
+  });
+
+  it('is null when it names the same provider and model as the main one', async () => {
+    const h = harness({ assignments: { writer: { model: main, backup: { ...main } } } });
+    expect(await createModelRouter(h.deps).resolve('p1', 'writer')).toMatchObject({
+      ok: true,
+      backup: null,
+    });
+  });
+
+  it('is usable when it is the same provider with another model', async () => {
+    const h = harness({
+      assignments: { writer: { model: main, backup: { provider: 'priv1', model: 'other-m' } } },
+    });
+    expect(await createModelRouter(h.deps).resolve('p1', 'writer')).toMatchObject({
+      ok: true,
+      backup: { model: 'other-m', providerId: 'priv1' },
+    });
+  });
+
+  it('is null when its provider was removed, and the job still starts', async () => {
+    const h = harness({
+      assignments: { writer: { model: main, backup: { provider: 'gone', model: 'b' } } },
+    });
+    expect(await createModelRouter(h.deps).resolve('p1', 'writer')).toMatchObject({
+      ok: true,
+      model: 'main-m',
+      backup: null,
+    });
+  });
+
+  it('is null when its key cannot be read, and the main model is still built', async () => {
+    const h = harness({
+      assignments: { writer: { model: main, backup: { provider: 'hosted1', model: 'b' } } },
+      storedKey: (id) => {
+        if (id === 'hosted1') throw new Error(`cannot read ${KEY}`);
+        return KEY;
+      },
+    });
+    const result = await createModelRouter(h.deps).resolve('p1', 'writer');
+    expect(result).toMatchObject({ ok: true, model: 'main-m', backup: null });
+    expect(h.logs.join('\n')).not.toContain(KEY);
+  });
+
+  it('is null when the factory refuses its config', async () => {
+    const broken = {
+      ...privateServer,
+      id: 'bad1',
+      preset: 'no-such-preset',
+    } as unknown as ModelProvider;
+    const h = harness({
+      providers: [privateServer, broken],
+      assignments: { writer: { model: main, backup: { provider: 'bad1', model: 'b' } } },
+    });
+    expect(await createModelRouter(h.deps).resolve('p1', 'writer')).toMatchObject({
+      ok: true,
+      backup: null,
+    });
+  });
+
+  it('under Self-hosted only, is null for a backup that is not on a private server, and its adapter is never built', async () => {
+    const h = harness({
+      policy: 'self-hosted-only',
+      assignments: {
+        writer: { model: main, backup: { provider: 'hosted1', model: 'b' } },
+        reviewer: { model: main, backup: { provider: 'plain1', model: 'b' } },
+      },
+    });
+    const router = createModelRouter(h.deps);
+    expect(await router.resolve('p1', 'writer')).toMatchObject({ ok: true, backup: null });
+    expect(await router.resolve('p1', 'reviewer')).toMatchObject({ ok: true, backup: null });
+    // Only the two main adapters were built.
+    expect(h.createSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('under Self-hosted only, a private backup is built with its own guard', async () => {
+    const fake = vi.fn(async () => new Response('ok'));
+    const h = harness({
+      policy: 'self-hosted-only',
+      providers: [privateServer, secondPrivate],
+      fetch: fake as unknown as typeof globalThis.fetch,
+      assignments: {
+        writer: { model: main, backup: { provider: 'priv2', model: 'b' } },
+      },
+    });
+    const result = await createModelRouter(h.deps).resolve('p1', 'writer');
+    expect(result).toMatchObject({ ok: true, backup: { providerId: 'priv2' } });
+    expect(h.createSpy).toHaveBeenCalledTimes(2);
+    expect(typeof h.createSpy.mock.calls[1]?.[2]?.fetch).toBe('function');
+    // A blocked request is counted on the adapter that sent it.
+    if (!result.ok || result.backup == null || result.blocked === undefined) {
+      throw new Error('expected a backup');
+    }
+    const guard = h.createSpy.mock.calls[1]?.[2]?.fetch as typeof globalThis.fetch;
+    await expect(guard('https://api.example.com/v1/models')).rejects.toThrow();
+    expect(result.backup.blocked()).toBe(1);
+    expect(result.blocked()).toBe(0);
+  });
+
+  it('a refused main model is still refused, and the backup does not replace it', async () => {
+    const h = harness({
+      policy: 'self-hosted-only',
+      assignments: {
+        writer: {
+          model: { provider: 'hosted1', model: 'm' },
+          backup: { provider: 'priv1', model: 'b' },
+        },
+      },
+    });
+    expect(await createModelRouter(h.deps).resolve('p1', 'writer')).toEqual({
+      ok: false,
+      reason: SELF_HOSTED_REFUSAL,
+    });
+    expect(h.createSpy).not.toHaveBeenCalled();
+  });
+
+  it('the dev fallback has no backup, even when a backup is saved', async () => {
+    const h = harness({
+      assignments: { writer: { model: null, backup: { provider: 'hosted1', model: 'b' } } },
+    });
+    expect(await createModelRouter(h.deps).resolve('p1', 'writer')).toMatchObject({
+      ok: true,
+      source: 'dev',
+      backup: null,
     });
   });
 });
