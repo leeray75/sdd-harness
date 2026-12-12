@@ -44,6 +44,7 @@ import type {
 } from '../../shared/test-assign';
 import { MAX_SECRET_VALUE_LENGTH } from '../secrets/store';
 import { MODEL_REASONS, type ModelStore } from './store';
+import { configOfStored } from './stored-config';
 
 /** The reason an untrusted sender is refused. Fixed text. */
 export const MODELS_UNTRUSTED_REASON = 'the call did not come from the app window';
@@ -290,23 +291,6 @@ async function listingOf(
   const listing = await list(built.provider, { timeoutMs: TEST_TIMEOUT_MS });
   if (!listing.ok) return fail(TEST_TEXTS[testFailureOf(listing.failure)]);
   return { ok: true, models: listing.models };
-}
-
-/**
- * The config a saved provider is built with (D65, D66): its stored address and headers, or a vendor's official address
- * for a hosted provider. The key is not part of the config; it is passed on its own.
- */
-function configOfStored(provider: ModelProvider): ServerConfig {
-  if (provider.kind === 'hosted') {
-    const official = HOSTED_VENDORS[provider.vendor];
-    return { preset: 'other', format: official.format, baseURL: official.address };
-  }
-  return {
-    preset: provider.preset,
-    format: provider.format,
-    baseURL: provider.address,
-    headers: { ...provider.headers },
-  };
 }
 
 /** The context window a listing gives a model, or null when the listing does not give one (D66). */

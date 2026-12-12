@@ -308,15 +308,17 @@ export interface StartReadiness {
  * with the `connect` action. A connected tracker shows its repository in the chip.
  */
 export function readinessOf(input: {
-  noModel: boolean;
+  /** The project's planner refusal (G7), or null when the planner has a model. */
+  modelReason: string | null;
   reachable: boolean;
   tracker: Pick<TrackerStatus, 'connected' | 'repo'>;
 }): StartReadiness {
-  const blocked: StartCardState | null = input.noModel
-    ? { enabled: false, reason: NO_MODEL_TEXT }
-    : input.reachable
-      ? null
-      : { enabled: false, reason: READ_ONLY_TEXT };
+  const blocked: StartCardState | null =
+    input.modelReason !== null
+      ? { enabled: false, reason: input.modelReason }
+      : input.reachable
+        ? null
+        : { enabled: false, reason: READ_ONLY_TEXT };
   const card: StartCardState = blocked ?? { enabled: true, reason: null };
   const tracker = input.tracker;
   let trackerChip = 'GitHub not connected';
@@ -331,7 +333,7 @@ export function readinessOf(input: {
     spec: { ...card },
     idea: { ...card },
     chips: {
-      model: input.noModel ? NO_MODEL_TEXT : 'Model ready',
+      model: input.modelReason ?? 'Model ready',
       tracker: trackerChip,
       project: input.reachable ? 'Project reachable' : READ_ONLY_TEXT,
     },

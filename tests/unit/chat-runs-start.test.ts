@@ -3,7 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createChatRuns, type ChatRuns } from '../../src/main/chat/runs';
+import { createChatRuns, type ChatModelResolver, type ChatRuns } from '../../src/main/chat/runs';
+import type { Provider } from '../../src/agent/provider/types';
+import { CHAT_RUN_REASONS } from '../../src/shared/chat-run';
 import { localEnvironment } from '../../src/main/env';
 import type { RuleLogger } from '../../src/main/policy/rule-event';
 import { createSessionStore, type SessionStore } from '../../src/main/sessions/store';
@@ -15,6 +17,14 @@ import { createScriptedProvider, type ScriptedTurn } from '../support/scripted-p
 // file check, the run with the start prompt, the history of a later send, and the one log line per call.
 
 const PROJECT = '11111111-2222-4333-8444-555555555555';
+
+/** A resolver that gives the planner the model, or the no-model refusal (routing's shape, G5). */
+function resolverOf(model: { provider: Provider; model: string } | null): ChatModelResolver {
+  return async () =>
+    model === null
+      ? { ok: false, reason: CHAT_RUN_REASONS.noModel }
+      : { ok: true, provider: model.provider, model: model.model, providerId: null, source: 'dev' };
+}
 
 let appData: string;
 let projectRoot: string;
@@ -53,7 +63,7 @@ function harness(script: Partial<Record<'planner', ScriptedTurn[]>>, withModel =
     warn: (message) => rule.push(message),
   };
   const runs = createChatRuns({
-    model: withModel ? { provider, model: 'fake' } : null,
+    resolve: resolverOf(withModel ? { provider, model: 'fake' } : null),
     store,
     environmentOf: () => localEnvironment(),
     rootOf: () => projectRoot,
@@ -176,7 +186,7 @@ describe('startFrom accepted', () => {
       { project: PROJECT, target: { kind: 'session', session: result.session.id }, text: 'Next.' },
       true,
     );
-    expect(made.runs.start(PROJECT, result.session.id)).toEqual({ ok: true });
+    expect(await made.runs.start(PROJECT, result.session.id)).toEqual({ ok: true });
     await until(() => !made.runs.isRunning(PROJECT, result.session.id));
     const later = made.provider.requests[1]?.messages ?? [];
     expect(later).toEqual([

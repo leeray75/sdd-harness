@@ -15,6 +15,7 @@ Status: in progress · Started: 2026-12-10
 - **D64** (row 1): the models store, `models.json` in app data with keys in the secret store as `provider-<id>`, and the overview read and push.
 - **D65** (row 2): the Add a server wizard and Add provider; Test connection runs in main with the key in memory; the window gets header names only; each hosted vendor has one official address.
 - **D66** (row 3): the edit-and-run probe (in memory, no disk or process); two runs per probe in step 3; the stored summary per model and when it clears; the tool-use rule enforced in the store; the Good for and suggestion rules; the probes run in main through calls, so the D28 `run-probes` and `probe-result` messages stay unbuilt.
+- **D67** (row 4): routing resolves each job's model at its start from the saved assignments, with the dev model as an unpackaged-only fallback; Self-hosted only is checked at the start and again in the provider client's host guard (the private servers' origins, redirects refused); the model state call holds model names and fixed texts only.
 
 ## Decide during planning
 
@@ -52,6 +53,9 @@ Found while orienting, for the row that needs it:
 - **Row 3:** each probe lists the server's models first (one extra `/v1/models` request per probe), to read the context window. It is cheap, but a later row could reuse the listing step 3 already made.
 - **Row 3:** two unit tests flaked once each in a full local run on Windows (`build-calls.test.ts`, and `tool-command.test.ts` with EPERM) and passed on rerun; CI passed them on all three OSes. Watch for a repeat.
 - **Row 3:** a JSDoc comment in `src/renderer/models/ModelsPage.tsx` sits above the wrong function after the `onCrumb` change; cosmetic, fix in a cleanup.
+- **Row 4 (p8-routing-and-self-hosted-only), Custom left for later:** the Custom model policy (each project picking its own model per job) is not built. A project file that holds `custom` is treated as Use my defaults by routing, and Custom stays disabled with its reason in the wizard and the Rules dialog. It needs a store field, a per-job picker and tests (D67 options).
+- **Row 4:** routing takes the dev model from `resolveDevModel` once at start (D67). The Reads big files job has no routing, because no job runs it yet; its row shows "Not used yet".
+- **Row 4:** the Change button's model picker is not built; the card's reason points to Models and agents. Backups and the switch-over (row 5) are not used by routing.
 - **Row 3:** the pull request's CI ([run 48848636135](https://github.com/leeray75/sdd-harness/actions/runs/48848636135)) passed every job.
 
 ## Phase summary

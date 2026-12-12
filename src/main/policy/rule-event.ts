@@ -11,8 +11,8 @@ import type { Logger } from '../log';
 /** What a restore did to one path: put back, re-created, or deleted. */
 export type RevertAction = 'restored' | 're-created' | 'deleted';
 
-/** The network level a writer's command ran with (D31). */
-export type NetworkLevel = 'os' | 'proxy-only';
+/** The network level a writer's command ran with (D31). `blocked` is a model request the host guard refused (D67). */
+export type NetworkLevel = 'os' | 'proxy-only' | 'blocked';
 
 /** The reason every revert event carries. */
 export const REVERT_REASON = 'a command changed a protected file';
@@ -40,8 +40,8 @@ export interface RevertEvent {
 /** The network level one writer command ran with. */
 export interface NetworkEvent {
   kind: 'network';
-  job: 'writer';
-  tool: 'run_command';
+  job: JobId;
+  tool: 'run_command' | 'model_request';
   target: string;
   level: NetworkLevel;
 }
@@ -155,6 +155,20 @@ export function makeNetworkEvent(program: string, level: NetworkLevel): NetworkE
     tool: 'run_command',
     target: sanitizeTarget(program),
     level,
+  };
+}
+
+/**
+ * The network event of a model request the host guard refused (D67). It names no address: the target is a fixed word
+ * and the job says which model was refused.
+ */
+export function makeBlockedRequestEvent(job: JobId): NetworkEvent {
+  return {
+    kind: 'network',
+    job,
+    tool: 'model_request',
+    target: 'outside-private-servers',
+    level: 'blocked',
   };
 }
 

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../components/Button';
 import { createLatestGate } from '../projects/view';
 import type { Page } from '../shell/NavRail';
+import type { ModelState } from '../../shared/chat-run';
+import { modelReasonOf, projectOf, rowOf, startReasonOf } from '../../shared/model-view';
 import type { ProjectOverview, ProjectsOverview } from '../../shared/project-overview';
 import {
   CHAT_REASONS,
@@ -196,10 +198,10 @@ export type WorkspaceCommand =
 export interface WorkspaceScreenProps {
   /** Switches the page: All projects opens Projects, Models & settings opens Models. */
   onNavigate: (page: Page) => void;
-  /** True when no chat model is connected (D52): the message box is disabled with its reason. */
-  noModel: boolean;
-  /** The chat model's name, or null when none is connected (the Who does what card shows it, D59). */
-  modelName: string | null;
+  /** The model state the window reads (G6): the rows of the project the Workspace shows, read again on each change. */
+  modelState: ModelState | null;
+  /** Reports the project the Workspace shows (its id), or null when none is shown: App reads that project's models. */
+  onProjectChange: (projectId: string | null) => void;
   /** Opens the Add project wizard on the Projects page. */
   onAddProject: () => void;
   /** Reports the title bar's breadcrumb: the project's name and location, or `Workspace` with no project. */
@@ -217,11 +219,15 @@ export function WorkspaceScreen({
   onAddProject,
   onLocation,
   command,
-  noModel,
-  modelName,
+  modelState,
+  onProjectChange,
   onFeatureChange,
   onOpenBuilds,
 }: WorkspaceScreenProps) {
+  // The planner's row decides the chat, the New feature screen and the message box (G7); the card reads the project's rows.
+  const modelProject = projectOf(modelState);
+  const modelReason = modelReasonOf(rowOf(modelState, 'planner'));
+  const noModel = modelReason !== null;
   const [overview, setOverview] = useState<ProjectsOverview | null>(null);
   const [view, setView] = useState<ViewState>({ projectId: null, selection: null, newItem: false });
   const [query, setQuery] = useState('');
@@ -317,6 +323,10 @@ export function WorkspaceScreen({
   const sameProject = project !== null && view.projectId === activeId;
   const listReady = sessionList !== null && sessionList.project === activeId;
   const projectSessions = listReady ? sessionList.items : [];
+  // The project in view is reported to App, which reads its model rows (G7).
+  useEffect(() => {
+    onProjectChange(activeId);
+  }, [activeId, onProjectChange]);
   const chatItems: SidebarItem[] = projectSessions
     .filter((session) => session.feature === null)
     .map(sessionItem);
@@ -1014,8 +1024,7 @@ export function WorkspaceScreen({
           docs: buildDocs,
           pausedBy: nextBuild?.pausedBy ?? null,
           revisionsLeft: nextBuild?.revisionsLeft ?? 2,
-          modelName,
-          noModel,
+          models: modelProject,
           onSeeEverySteps: openBuildsPage,
           onChoice: (choice) => (choice === 'revise' ? reviseNow() : resumeNow(choice)),
           ship: buildShip,
@@ -1149,7 +1158,7 @@ export function WorkspaceScreen({
                     projectId={project.id}
                     carry={carriedHere?.feature ?? null}
                     projectName={project.name}
-                    noModel={noModel}
+                    modelReason={startReasonOf(rowOf(modelState, 'planner'))}
                     reachable={!unreachable}
                     continueItems={openItems.slice(0, 3)}
                     onSelectFeature={(feature) => select({ kind: 'feature', feature })}
@@ -1160,7 +1169,7 @@ export function WorkspaceScreen({
                   <MessageBox
                     ref={messageBox}
                     readOnly={unreachable}
-                    noModel={noModel}
+                    noModelReason={modelReason}
                     running={false}
                     onSend={sendMessage}
                     focusKey={ideaFocus}
@@ -1183,7 +1192,7 @@ export function WorkspaceScreen({
                   <MessageBox
                     ref={messageBox}
                     readOnly={unreachable}
-                    noModel={noModel}
+                    noModelReason={modelReason}
                     running={liveReply !== null}
                     placeholder={
                       shownView?.openCard ? 'Answer the question, or type your own' : undefined

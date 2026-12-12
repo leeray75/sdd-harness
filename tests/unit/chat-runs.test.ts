@@ -3,7 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createChatRuns, type ChatRuns, type ChatRunsOptions } from '../../src/main/chat/runs';
+import {
+  createChatRuns,
+  type ChatModelResolver,
+  type ChatRuns,
+  type ChatRunsOptions,
+} from '../../src/main/chat/runs';
+import type { Provider } from '../../src/agent/provider/types';
 import { localEnvironment } from '../../src/main/env';
 import type { RuleLogger } from '../../src/main/policy/rule-event';
 import { createSessionStore, type SessionStore } from '../../src/main/sessions/store';
@@ -22,6 +28,14 @@ import { createScriptedProvider, type ScriptedTurn } from '../support/scripted-p
 // real session store, and a temp project folder read by the real environment. No network model is used.
 
 const PROJECT = '11111111-2222-4333-8444-555555555555';
+
+/** A resolver that gives the planner the model, or the no-model refusal (routing's shape, G5). */
+function resolverOf(model: { provider: Provider; model: string } | null): ChatModelResolver {
+  return async () =>
+    model === null
+      ? { ok: false, reason: CHAT_RUN_REASONS.noModel }
+      : { ok: true, provider: model.provider, model: model.model, providerId: null, source: 'dev' };
+}
 const KEY = 'SENTINEL-KEY-do-not-leak-7731';
 
 let appData: string;
@@ -67,7 +81,7 @@ async function harness(
     warn: (message) => rule.push(message),
   };
   const runs = createChatRuns({
-    model: withModel ? { provider, model: 'fake' } : null,
+    resolve: resolverOf(withModel ? { provider, model: 'fake' } : null),
     store,
     environmentOf: () => localEnvironment(),
     rootOf: () => projectRoot,
@@ -115,7 +129,7 @@ describe('a planner run: answered, streamed and saved once', () => {
       planner: [{ text: 'Hello there.', usage: { inputTokens: 10, outputTokens: 5 } }],
     });
     const session = await newChat(made.store);
-    expect(made.runs.start(PROJECT, session)).toEqual({ ok: true });
+    expect(await made.runs.start(PROJECT, session)).toEqual({ ok: true });
     await until(() => !made.runs.isRunning(PROJECT, session));
     const reply = messagesOf(made.store, session)[1];
     expect(reply).toMatchObject({ role: 'assistant', text: 'Hello there.', tokens: 15 });
@@ -132,7 +146,7 @@ describe('a planner run: answered, streamed and saved once', () => {
       { project: PROJECT, target: { kind: 'session', session }, text: 'Third.' },
       true,
     );
-    made.runs.start(PROJECT, session);
+    await made.runs.start(PROJECT, session);
     await until(() => !made.runs.isRunning(PROJECT, session));
     const first = made.provider.requests[0]?.messages ?? [];
     expect(first).toEqual([
@@ -145,8 +159,8 @@ describe('a planner run: answered, streamed and saved once', () => {
   it('refuses a second start while the session has a run', async () => {
     const made = await harness({ planner: [{ text: 'Wait.', hold: true }] });
     const session = await newChat(made.store);
-    expect(made.runs.start(PROJECT, session)).toEqual({ ok: true });
-    expect(made.runs.start(PROJECT, session)).toEqual({
+    expect(await made.runs.start(PROJECT, session)).toEqual({ ok: true });
+    expect(await made.runs.start(PROJECT, session)).toEqual({
       ok: false,
       reason: CHAT_RUN_REASONS.running,
     });
@@ -158,7 +172,7 @@ describe('a planner run: answered, streamed and saved once', () => {
     const made = await harness({ planner: [{ text: 'Part', hold: true }] });
     const session = await newChat(made.store);
     expect(made.runs.state(PROJECT, session)).toEqual({ running: false });
-    made.runs.start(PROJECT, session);
+    await made.runs.start(PROJECT, session);
     await until(() => textOf(made, session) === 'Part');
     expect(made.runs.state(PROJECT, session)).toEqual({
       running: true,
@@ -173,7 +187,7 @@ describe('a planner run: answered, streamed and saved once', () => {
   it('refuses a start with noModel when there is no model, and writes no reply', async () => {
     const made = await harness({}, {}, false);
     const session = await newChat(made.store);
-    expect(made.runs.start(PROJECT, session)).toEqual({
+    expect(await made.runs.start(PROJECT, session)).toEqual({
       ok: false,
       reason: CHAT_RUN_REASONS.noModel,
     });
@@ -186,7 +200,7 @@ describe('Stop and abort', () => {
   it('ends within 2 seconds with the text so far, saved as stopped', async () => {
     const made = await harness({ planner: [{ text: 'partial ', hold: true }] });
     const session = await newChat(made.store);
-    made.runs.start(PROJECT, session);
+    await made.runs.start(PROJECT, session);
     await until(() => textOf(made, session) === 'partial ');
     const began = Date.now();
     expect(made.runs.stop(PROJECT, session)).toEqual({ ok: true });
@@ -205,7 +219,7 @@ describe('Stop and abort', () => {
   it('saves the stopped text when Stop comes before any text', async () => {
     const made = await harness({ planner: [{ hold: true }] });
     const session = await newChat(made.store);
-    made.runs.start(PROJECT, session);
+    await made.runs.start(PROJECT, session);
     expect(made.runs.stop(PROJECT, session)).toEqual({ ok: true });
     await until(() => !made.runs.isRunning(PROJECT, session));
     expect(messagesOf(made.store, session)[1]).toMatchObject({
@@ -226,7 +240,7 @@ describe('Stop and abort', () => {
   it('saves the unreachable text when the project is aborted', async () => {
     const made = await harness({ planner: [{ text: 'x', hold: true }] });
     const session = await newChat(made.store);
-    made.runs.start(PROJECT, session);
+    await made.runs.start(PROJECT, session);
     await until(() => textOf(made, session) === 'x');
     made.runs.abortProject(PROJECT);
     await until(() => !made.runs.isRunning(PROJECT, session));
@@ -243,7 +257,7 @@ describe('errors end a run with a fixed text, and no key shows anywhere', () => 
     it(`a ${kind} error saves its fixed text as an error reply`, async () => {
       const made = await harness({ planner: [{ error: kind, status: 500 }] });
       const session = await newChat(made.store);
-      made.runs.start(PROJECT, session);
+      await made.runs.start(PROJECT, session);
       await until(() => !made.runs.isRunning(PROJECT, session));
       expect(messagesOf(made.store, session)[1]).toMatchObject({
         text: CHAT_RUN_TEXTS.errors[kind],
@@ -262,7 +276,7 @@ describe('errors end a run with a fixed text, and no key shows anywhere', () => 
     }));
     const made = await harness({ planner: reads });
     const session = await newChat(made.store);
-    made.runs.start(PROJECT, session);
+    await made.runs.start(PROJECT, session);
     await until(() => !made.runs.isRunning(PROJECT, session));
     expect(messagesOf(made.store, session)[1]).toMatchObject({
       text: CHAT_RUN_TEXTS.errors['turn-limit'],
@@ -275,7 +289,7 @@ describe('errors end a run with a fixed text, and no key shows anywhere', () => 
       planner: [{ text: 'half a reply ', error: 'server', status: 500 }],
     });
     const session = await newChat(made.store);
-    made.runs.start(PROJECT, session);
+    await made.runs.start(PROJECT, session);
     await until(() => !made.runs.isRunning(PROJECT, session));
     expect(messagesOf(made.store, session)[1]).toMatchObject({
       text: CHAT_RUN_TEXTS.errors.server,
@@ -314,7 +328,7 @@ describe('read_ticket in the planner chat uses the project source (D54)', () => 
       },
     );
     const session = await newChat(made.store);
-    made.runs.start(PROJECT, session);
+    await made.runs.start(PROJECT, session);
     await until(() => !made.runs.isRunning(PROJECT, session));
     expect(asked).toEqual(['#7']);
     const sent = JSON.stringify(made.provider.requests);
@@ -329,7 +343,7 @@ describe('read_ticket in the planner chat uses the project source (D54)', () => 
       planner: [{ toolCalls: [{ name: 'read_ticket', args: { id: '#7' } }] }, { text: 'Noted.' }],
     });
     const session = await newChat(made.store);
-    made.runs.start(PROJECT, session);
+    await made.runs.start(PROJECT, session);
     await until(() => !made.runs.isRunning(PROJECT, session));
     expect(JSON.stringify(made.provider.requests)).toContain('no tracker is configured');
   });
@@ -344,7 +358,7 @@ describe('the gate on every planner call (AC3)', () => {
       ],
     });
     const session = await newChat(made.store);
-    made.runs.start(PROJECT, session);
+    await made.runs.start(PROJECT, session);
     await until(() => !made.runs.isRunning(PROJECT, session));
     expect(made.rule.some((line) => line.includes('no feature is open'))).toBe(true);
     await expect(fs.access(join(projectRoot, 'src', 'x.ts'))).rejects.toThrow();
@@ -371,7 +385,7 @@ describe('the gate on every planner call (AC3)', () => {
       true,
     );
     if (!sent.ok) throw new Error('send refused');
-    made.runs.start(PROJECT, sent.session.id);
+    await made.runs.start(PROJECT, sent.session.id);
     await until(() => !made.runs.isRunning(PROJECT, sent.session.id));
     await expect(fs.access(join(projectRoot, 'docs', 'specs', 'beta'))).rejects.toThrow();
     expect(made.rule.some((line) => line.includes('not allowed'))).toBe(true);
@@ -396,7 +410,7 @@ describe('the claim of a new feature folder (AC7)', () => {
       ],
     });
     const session = await newChat(made.store);
-    made.runs.start(PROJECT, session);
+    await made.runs.start(PROJECT, session);
     await until(() => !made.runs.isRunning(PROJECT, session));
     expect(
       await fs.readFile(join(projectRoot, 'docs', 'specs', 'demo-feature', 'PLAN.md'), 'utf8'),
@@ -420,7 +434,7 @@ describe('the claim of a new feature folder (AC7)', () => {
       ],
     });
     const session = await newChat(made.store);
-    made.runs.start(PROJECT, session);
+    await made.runs.start(PROJECT, session);
     await until(() => !made.runs.isRunning(PROJECT, session));
     const toolMessage = made.provider.requests[1]?.messages.at(-1) as { content: string };
     expect(toolMessage.content).toBe(`tool error: ${CLAIM_REASON}`);
@@ -437,8 +451,8 @@ describe('the claim of a new feature folder (AC7)', () => {
     const made = await harness({ planner: [write, write, { text: 'a' }, { text: 'b' }] });
     const first = await newChat(made.store, 'First chat.');
     const second = await newChat(made.store, 'Second chat.');
-    made.runs.start(PROJECT, first);
-    made.runs.start(PROJECT, second);
+    await made.runs.start(PROJECT, first);
+    await made.runs.start(PROJECT, second);
     await until(
       () => !made.runs.isRunning(PROJECT, first) && !made.runs.isRunning(PROJECT, second),
     );
@@ -461,7 +475,7 @@ describe('the claim of a new feature folder (AC7)', () => {
     });
     const session = await newChat(made.store);
     made.store.link = async () => ({ ok: false, reason: CHAT_REASONS.save });
-    made.runs.start(PROJECT, session);
+    await made.runs.start(PROJECT, session);
     await until(() => !made.runs.isRunning(PROJECT, session));
     const toolMessage = made.provider.requests[1]?.messages.at(-1) as { content: string };
     expect(toolMessage.content).toBe(`tool error: ${CHAT_REASONS.save}`);
@@ -500,7 +514,7 @@ describe('the planner chat blocks: steps, questions and answers (p5-chat-blocks,
       ],
     });
     const session = await newChat(made.store);
-    made.runs.start(PROJECT, session);
+    await made.runs.start(PROJECT, session);
     await until(() => !made.runs.isRunning(PROJECT, session));
     expect(made.pushes.filter((event) => event.kind === 'step')).toHaveLength(2);
     expect(lastReplyOf(made.store, session)).toMatchObject({
@@ -521,7 +535,7 @@ describe('the planner chat blocks: steps, questions and answers (p5-chat-blocks,
     }));
     const made = await harness({ planner: [{ toolCalls: reads }, { text: 'Done.' }] });
     const session = await newChat(made.store);
-    made.runs.start(PROJECT, session);
+    await made.runs.start(PROJECT, session);
     await until(() => !made.runs.isRunning(PROJECT, session));
     const steps = lastReplyOf(made.store, session)?.steps ?? [];
     expect(steps).toHaveLength(31);
@@ -533,7 +547,7 @@ describe('the planner chat blocks: steps, questions and answers (p5-chat-blocks,
       planner: [{ text: 'Let me ask.', toolCalls: [{ name: 'ask_user', args: ASK_ARGS }] }],
     });
     const session = await newChat(made.store);
-    made.runs.start(PROJECT, session);
+    await made.runs.start(PROJECT, session);
     await until(() => !made.runs.isRunning(PROJECT, session));
     const reply = lastReplyOf(made.store, session);
     expect(reply).toMatchObject({ role: 'assistant', text: 'Let me ask.' });
@@ -558,7 +572,7 @@ describe('the planner chat blocks: steps, questions and answers (p5-chat-blocks,
       ],
     });
     const session = await newChat(made.store, 'Plan it.');
-    made.runs.start(PROJECT, session);
+    await made.runs.start(PROJECT, session);
     await until(() => !made.runs.isRunning(PROJECT, session));
     const card = lastReplyOf(made.store, session)?.ask?.id ?? '';
     expect(await made.runs.answer(PROJECT, session, card, 0)).toEqual({ ok: true });
@@ -581,7 +595,7 @@ describe('the planner chat blocks: steps, questions and answers (p5-chat-blocks,
       planner: [{ text: 'Which?', toolCalls: [{ name: 'ask_user', args: ASK_ARGS }] }],
     });
     const session = await newChat(made.store);
-    made.runs.start(PROJECT, session);
+    await made.runs.start(PROJECT, session);
     await until(() => !made.runs.isRunning(PROJECT, session));
     const card = lastReplyOf(made.store, session)?.ask?.id ?? '';
     const before = messagesOf(made.store, session).length;
@@ -613,7 +627,7 @@ describe('the planner chat blocks: steps, questions and answers (p5-chat-blocks,
       ],
     });
     const session = await newChat(made.store, 'Plan it.');
-    made.runs.start(PROJECT, session);
+    await made.runs.start(PROJECT, session);
     await until(() => !made.runs.isRunning(PROJECT, session));
     const view = made.store.read(PROJECT, session);
     if (!('summary' in view) || view.openCard === null) throw new Error('expected an open card');
@@ -622,7 +636,7 @@ describe('the planner chat blocks: steps, questions and answers (p5-chat-blocks,
       true,
       view.openCard,
     );
-    made.runs.start(PROJECT, session);
+    await made.runs.start(PROJECT, session);
     await until(() => !made.runs.isRunning(PROJECT, session));
     const second = made.provider.requests[1]?.messages ?? [];
     expect(second[second.length - 1]).toEqual({ role: 'user', text: 'My own way.' });
@@ -641,7 +655,7 @@ describe('the planner chat blocks: steps, questions and answers (p5-chat-blocks,
       ],
     });
     const session = await newChat(made.store);
-    made.runs.start(PROJECT, session);
+    await made.runs.start(PROJECT, session);
     await until(() => !made.runs.isRunning(PROJECT, session));
     const view = made.store.read(PROJECT, session);
     if (!('summary' in view)) throw new Error(view.reason);
@@ -665,7 +679,7 @@ describe('an unknown or unreachable project', () => {
   it('saves the unreachable text when the project has no environment', async () => {
     const made = await harness({ planner: [{ text: 'never' }] }, { environmentOf: () => null });
     const session = await newChat(made.store);
-    made.runs.start(PROJECT, session);
+    await made.runs.start(PROJECT, session);
     await until(() => !made.runs.isRunning(PROJECT, session));
     expect(messagesOf(made.store, session)[1]).toMatchObject({
       text: CHAT_RUN_TEXTS.errors.unreachable,
@@ -694,7 +708,7 @@ describe('receipts in the planner history (p6-next-bar, D58)', () => {
       { project: PROJECT, target: { kind: 'session', session }, text: 'Third.' },
       true,
     );
-    made.runs.start(PROJECT, session);
+    await made.runs.start(PROJECT, session);
     await until(() => !made.runs.isRunning(PROJECT, session));
     const first = made.provider.requests[0]?.messages ?? [];
     expect(first).toEqual([
@@ -763,7 +777,7 @@ describe('Approve plan (D58)', () => {
     const made = await harness({ planner: [{ text: 'partial ', hold: true }] });
     await writeFeaturePlan();
     const session = await linkedChat(made);
-    made.runs.start(PROJECT, session);
+    await made.runs.start(PROJECT, session);
     await until(() => textOf(made, session) === 'partial ');
     expect(await made.runs.approvePlan(PROJECT, session, FEATURE)).toEqual({
       ok: false,
@@ -858,7 +872,10 @@ describe('Approve plan (D58)', () => {
       receipt: async () => ({ ok: false, reason: CHAT_REASONS.save }),
     };
     const runs = createChatRuns({
-      model: { provider: createScriptedProvider({ planner: [{ text: 'never' }] }), model: 'fake' },
+      resolve: resolverOf({
+        provider: createScriptedProvider({ planner: [{ text: 'never' }] }),
+        model: 'fake',
+      }),
       store: failing,
       environmentOf: () => localEnvironment(),
       rootOf: () => projectRoot,
@@ -906,7 +923,7 @@ describe('Revise (D59)', () => {
 
     const made = await harness({ planner: [{ text: 'partial ', hold: true }] });
     const session = await linkedChat(made, 'p6-build-run');
-    made.runs.start(PROJECT, session);
+    await made.runs.start(PROJECT, session);
     await until(() => textOf(made, session) === 'partial ');
     expect(await made.runs.revise(PROJECT, session, 'p6-build-run', PROBLEM)).toEqual({
       ok: false,

@@ -413,7 +413,8 @@ export interface HarnessBridge {
     /** Calls `cb` (with no argument) when a session changed. Returns a function that removes this listener. */
     onChanged(cb: () => void): () => void;
     /** Whether a chat model is configured (D52). The banner and the send refusal read it. */
-    modelState(): Promise<ModelState>;
+    /** The model state (G6): app-wide, and the project's rows when a known project is named. */
+    modelState(project: string | null): Promise<ModelState>;
     /** Stops the session's reply. A refusal names its fixed reason (D52). Not gesture-checked: not a human action. */
     stop(request: {
       project: string;

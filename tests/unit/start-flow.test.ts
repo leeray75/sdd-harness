@@ -215,7 +215,7 @@ describe('readinessOf', () => {
   const notConnected = { connected: false, repo: null };
 
   it('enables every card with a model, a reachable project and a connected tracker', () => {
-    const state = readinessOf({ noModel: false, reachable: true, tracker: connected });
+    const state = readinessOf({ modelReason: null, reachable: true, tracker: connected });
     expect(state.ticket).toEqual({ enabled: true, reason: null, action: 'pick' });
     expect(state.spec).toEqual({ enabled: true, reason: null });
     expect(state.idea).toEqual({ enabled: true, reason: null });
@@ -227,7 +227,11 @@ describe('readinessOf', () => {
   });
 
   it('disables every card with No model connected', () => {
-    const state = readinessOf({ noModel: true, reachable: true, tracker: connected });
+    const state = readinessOf({
+      modelReason: 'No model connected',
+      reachable: true,
+      tracker: connected,
+    });
     expect(state.ticket.enabled).toBe(false);
     expect(state.ticket.reason).toBe('No model connected');
     expect(state.spec).toEqual({ enabled: false, reason: 'No model connected' });
@@ -236,7 +240,7 @@ describe('readinessOf', () => {
   });
 
   it('disables every card with the read-only text when the project is unreachable', () => {
-    const state = readinessOf({ noModel: false, reachable: false, tracker: connected });
+    const state = readinessOf({ modelReason: null, reachable: false, tracker: connected });
     expect(state.ticket).toEqual({ enabled: false, reason: READ_ONLY_TEXT, action: 'pick' });
     expect(state.spec).toEqual({ enabled: false, reason: READ_ONLY_TEXT });
     expect(state.idea).toEqual({ enabled: false, reason: READ_ONLY_TEXT });
@@ -244,13 +248,28 @@ describe('readinessOf', () => {
   });
 
   it('keeps the ticket card enabled with the connect action when GitHub is not connected', () => {
-    const state = readinessOf({ noModel: false, reachable: true, tracker: notConnected });
+    const state = readinessOf({ modelReason: null, reachable: true, tracker: notConnected });
     expect(state.ticket).toEqual({ enabled: true, reason: null, action: 'connect' });
     expect(state.chips.tracker).toBe('GitHub not connected');
   });
 
+  it('shows the planner refusal in the chip and on every card, instead of the generic text', () => {
+    const reason =
+      "This project is set to self-hosted only, and the model for this job isn't on a private server.";
+    const state = readinessOf({ modelReason: reason, reachable: true, tracker: connected });
+    expect(state.chips.model).toBe(reason);
+    expect(state.spec).toEqual({ enabled: false, reason });
+    expect(
+      readinessOf({ modelReason: null, reachable: true, tracker: connected }).chips.model,
+    ).toBe('Model ready');
+  });
+
   it('gives the model reason before the project reason', () => {
-    const state = readinessOf({ noModel: true, reachable: false, tracker: notConnected });
+    const state = readinessOf({
+      modelReason: 'No model connected',
+      reachable: false,
+      tracker: notConnected,
+    });
     expect(state.spec.reason).toBe('No model connected');
     expect(CHAT_RUN_REASONS.noModel).toContain('No model');
     expect(CHAT_REASONS.unreachable).toBe(READ_ONLY_TEXT);

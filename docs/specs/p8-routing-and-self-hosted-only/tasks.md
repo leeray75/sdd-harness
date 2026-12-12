@@ -1,0 +1,14 @@
+# Tasks: p8-routing-and-self-hosted-only
+
+Work in order. After each task, run its check, then tick the box.
+
+- [x] **T1 — The host guard and the allowed origins.** Add the pure allowed-origins helper in `src/shared/` and `createHostGuard` in `src/main/models/host-guard.ts`, with the fixed text and `redirect: 'error'` (G4). **Check:** the guard's unit tests cover AC3.
+- [x] **T2 — Routing.** Move `configOfStored` where routing and the calls can share it. Add `src/main/models/routing.ts` with the per-job resolve, the dev fallback (the renamed `resolveChatModel`, resolved once), the policy check and its fixed texts, and the guard for self-hosted-only (G1, G2, G3). **Check:** the routing unit tests cover AC1 and AC2.
+- [x] **T3 — The chat runs use routing.** `createChatRuns` takes the resolver, and each start path calls it and returns its refusal with nothing written (G5). **Check:** the chat-runs unit tests cover the chat part of AC5.
+- [x] **T4 — The build uses routing.** `createBuildCalls` resolves the writer and the reviewer separately. The runner factory takes a model per job. The ledger and the build card name both models (G5). **Check:** the build-calls and runner unit tests cover the build part of AC5.
+- [x] **T5 — The no-leak test.** Add `tests/unit/self-hosted-only.test.ts`, which drives a planner run and a build through routing and the guard with a fake fetch (AC4). **Check:** it passes, and it fails if the guard is removed (checked once by hand and noted in the report).
+- [x] **T6 — The model state call and the wiring.** Rework `sessionsModelState` to G6's shape, with the sender check. Wire the resolver and the state into `src/main/index.ts`, and update the bridge and preload types (and `tests/e2e/smoke.spec.ts` if a member changes). **Check:** the unit tests cover AC6, and `pnpm typecheck` passes.
+- [x] **T7 — The window.** Update `App.tsx` (re-read on `harness:models-changed` and on the projects push), `NoProvidersBanner.tsx`, the chip in `start-flow.ts`, `MessageBox.tsx`, the Builds page's flag, and `WhoDoesWhatCard.tsx` with its new texts (G7). **Check:** the renderer and derivation unit tests cover AC7.
+- [x] **T8 — The e2e.** Add the Self-hosted only walk with a fake server on 127.0.0.1, closed in `finally` (AC8). Run it, the smoke e2e if the bridge changed, and one existing spike-based spec (for example `chat-sessions.spec.ts`), and report the runs. **Check:** all of them pass locally.
+- [x] **T9 — Docs.** Add D67 to `docs/decisions.md` and an entry to `CHANGELOG.md` under `## [Unreleased]`. Update `CLAUDE.md`, `docs/PRD.md`, `docs/workflow-engine.md`, `docs/design-notes.md`, the phase doc, and the follow-ups in `docs/phases/phase-08-progress.md` (G8, AC9). **Check:** each named doc mentions this work, and `pnpm format:check` passes.
+- [x] **T10 — Final checks.** Run `pnpm typecheck`, `pnpm lint`, `pnpm format:check` and `pnpm test` (AC10). **Check:** all four pass.

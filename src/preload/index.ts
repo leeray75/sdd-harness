@@ -218,7 +218,8 @@ const harness: HarnessBridge = {
       };
     },
     // The planner chat run (D52). Each call passes only its own fields; main checks the sender and the request.
-    modelState: () => ipcRenderer.invoke(IPC_CHANNELS.sessionsModelState) as Promise<ModelState>,
+    modelState: (project: string | null) =>
+      ipcRenderer.invoke(IPC_CHANNELS.sessionsModelState, { project }) as Promise<ModelState>,
     stop: (request: { project: string; session: string }) =>
       ipcRenderer.invoke(IPC_CHANNELS.sessionsStop, {
         project: request.project,

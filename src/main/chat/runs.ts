@@ -50,9 +50,14 @@ import { specStateOf, type LiveSpec, type SpecState } from '../policy/context';
 import type { RuleLogger } from '../policy/rule-event';
 import type { SessionStore } from '../sessions/store';
 import type { Approval } from '../../shared/spec-detect';
+import { UNREACHABLE_MODEL_REFUSAL } from '../../shared/self-hosted-only';
+import type { RouteResult, RoutedJob } from '../models/routing';
 
-/** The chat model the runs use: the adapter and the model name (model.ts). */
-export interface ChatRunModel {
+/** The model of a job at its start: routing's resolution for the project (routing.ts, G1, G5). */
+export type ChatModelResolver = (projectId: string, job: RoutedJob) => Promise<RouteResult>;
+
+/** The adapter and the model name one run sends (routing.ts). */
+interface RunModel {
   provider: Provider;
   model: string;
 }
@@ -70,8 +75,11 @@ const CLAIM_NAME_EXCLUDED = 'changes.md';
 const WRITE_TOOLS: ReadonlySet<string> = new Set(['write_file', 'edit_file']);
 
 export interface ChatRunsOptions {
-  /** The resolved chat model, or null when there is none (every start is refused with noModel). */
-  model: ChatRunModel | null;
+  /**
+   * Resolves the planner's model at each start (G5): a refusal returns its fixed text and nothing is written. A resolver
+   * that throws is refused with the can't-be-reached text.
+   */
+  resolve: ChatModelResolver;
   /** The session store. A run saves its reply and links a claimed session through it. */
   store: SessionStore;
   /** The project's environment (D41), or null for an unknown or unreachable project. */
@@ -95,8 +103,16 @@ export interface ChatRunsOptions {
 export type ChatRunStart = { ok: true } | { ok: false; reason: string };
 
 export interface ChatRuns {
-  /** Starts the planner for the session's last message. Returns at once; the run goes on in the background. */
-  start(project: string, session: string): ChatRunStart;
+  /**
+   * Starts the planner for the session's last message. The planner's model is resolved first (G5): a refusal writes
+   * nothing. The run then goes on in the background.
+   */
+  start(project: string, session: string): Promise<ChatRunStart>;
+  /**
+   * The planner's model check before a message is saved (G3, G5): the same resolution as a start, with nothing written.
+   * A refusal's fixed text is returned, so a send that would be refused saves nothing.
+   */
+  preflight(project: string): Promise<ChatRunStart>;
   /**
    * The start call of the New feature screen (D55). Checks, in order: the project is reachable, a model is set, and for
    * a file, that it is a regular file of the project. Then it creates a chat-only session with the start line and runs
@@ -149,6 +165,8 @@ interface Run {
   text: string;
   /** The progress steps so far, one per tool call the gate decided on (D53). */
   steps: ChatStep[];
+  /** The model this run sends its turns to, resolved at its start (G5). */
+  model: RunModel;
   /** Stop was pressed. */
   stopped: boolean;
   /** The project went unreachable. */
@@ -260,9 +278,35 @@ function cardFrom(id: string, args: AskUserArgs): AskCard {
 }
 
 export function createChatRuns(options: ChatRunsOptions): ChatRuns {
-  const { model, store, logRule, push } = options;
+  const { store, logRule, push } = options;
   const approvalOfFeature = options.approvalOf ?? approvalOf;
   const runs = new Map<string, Run>();
+  // The sessions whose model is being resolved: a second start for one of them is refused as running (G5).
+  const resolving = new Set<string>();
+
+  /** True while the session has a run, or is starting one. */
+  const busy = (session: string): boolean => runs.has(session) || resolving.has(session);
+
+  /**
+   * The model of a start (G5): routing's resolution for the planner, or the refusal's fixed text. Nothing is written
+   * here. A resolver that throws is refused with the can't-be-reached text.
+   */
+  async function routeFor(
+    project: string,
+    job: RoutedJob,
+    session: string,
+  ): Promise<{ ok: true; model: RunModel } | { ok: false; reason: string }> {
+    resolving.add(session);
+    try {
+      const routed = await options.resolve(project, job);
+      if (!routed.ok) return { ok: false, reason: routed.reason };
+      return { ok: true, model: { provider: routed.provider, model: routed.model } };
+    } catch {
+      return { ok: false, reason: UNREACHABLE_MODEL_REFUSAL };
+    } finally {
+      resolving.delete(session);
+    }
+  }
   // Claims run one at a time, so two sessions cannot both claim one slug (D52).
   let claims: Promise<unknown> = Promise.resolve();
 
@@ -393,7 +437,7 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
   ): Promise<Reply> {
     const env = options.environmentOf(run.project);
     const root = options.rootOf(run.project);
-    if (env === null || root === null || model === null) {
+    if (env === null || root === null) {
       logRule.error('chat run: unreachable');
       return { text: CHAT_RUN_TEXTS.errors.unreachable, status: 'error' };
     }
@@ -402,8 +446,8 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
     const runnerOptions: AppJobRunnerOptions = {
       env,
       root,
-      provider: model.provider,
-      model: model.model,
+      provider: run.model.provider,
+      model: run.model.model,
       live: (): LiveSpec => ({ feature: live.feature, spec: live.spec }),
       log: logRule,
       beforeGate: beforeGateFor(run, env, root, live),
@@ -476,8 +520,8 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
     }
   }
 
-  /** A new run for a session: its id, its controller and its empty text and steps. */
-  function newRun(project: string, session: string): Run {
+  /** A new run for a session: its id, its controller, its empty text and steps, and its resolved model. */
+  function newRun(project: string, session: string, model: RunModel): Run {
     return {
       id: options.ids(),
       project,
@@ -487,12 +531,22 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
       steps: [],
       stopped: false,
       unreachable: false,
+      model,
     };
   }
 
   return {
-    start(project, session) {
-      if (model === null) return refuse(CHAT_RUN_REASONS.noModel);
+    async preflight(project) {
+      const routed = await options.resolve(project, 'planner').catch(() => null);
+      if (routed === null) return refuse(UNREACHABLE_MODEL_REFUSAL);
+      return routed.ok ? { ok: true } : refuse(routed.reason);
+    },
+
+    async start(project, session) {
+      if (busy(session)) return refuse(CHAT_RUN_REASONS.running);
+      const routed = await routeFor(project, 'planner', session);
+      if (!routed.ok) return refuse(routed.reason);
+      // A start that came in while this one resolved is refused as running.
       if (runs.has(session)) return refuse(CHAT_RUN_REASONS.running);
       const view = store.read(project, session);
       if (!('summary' in view)) return refuse(view.reason);
@@ -504,14 +558,16 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
         return refuse(CHAT_REASONS.request);
       }
       const history = historyFrom(items.slice(0, at)).slice(-HISTORY_LIMIT);
-      const run = newRun(project, session);
+      const run = newRun(project, session, routed.model);
       runs.set(session, run);
       void execute(run, last.message.text, history, view.summary.feature);
       return { ok: true };
     },
 
     async answer(project, session, card, choice) {
-      if (model === null) return refuse(CHAT_RUN_REASONS.noModel);
+      if (busy(session)) return refuse(CHAT_RUN_REASONS.running);
+      const routed = await routeFor(project, 'planner', session);
+      if (!routed.ok) return refuse(routed.reason);
       if (runs.has(session)) return refuse(CHAT_RUN_REASONS.running);
       if (options.environmentOf(project) === null || options.rootOf(project) === null) {
         return refuse(CHAT_REASONS.unreachable);
@@ -526,7 +582,7 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
       }
       // The history is built before the answer is saved, so the answer is the run's prompt and not a second copy.
       const history = historyFrom(view.items).slice(-HISTORY_LIMIT);
-      const run = newRun(project, session);
+      const run = newRun(project, session, routed.model);
       // The run is registered before the write, so a second answer cannot start while this one saves.
       runs.set(session, run);
       const saved = await store
@@ -542,7 +598,12 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
 
     async approvePlan(project, session, feature) {
       // The refusals come first, in the order of the contract; nothing is written before the last of them passes.
-      if (model === null) return logged('noModel', refuse(CHAT_RUN_REASONS.noModel));
+      if (busy(session)) return logged('running', refuse(CHAT_RUN_REASONS.running));
+      const routed = await routeFor(project, 'planner', session);
+      if (!routed.ok) {
+        const code = routed.reason === CHAT_RUN_REASONS.noModel ? 'noModel' : 'model';
+        return logged(code, refuse(routed.reason));
+      }
       if (runs.has(session)) return logged('running', refuse(CHAT_RUN_REASONS.running));
       const env = options.environmentOf(project);
       const root = options.rootOf(project);
@@ -554,7 +615,7 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
         return logged('noSession', refuse(CHAT_REASONS.noSession));
       }
       // The run is registered before the plan is written, so a second start cannot run while this one saves (as answer).
-      const run = newRun(project, session);
+      const run = newRun(project, session, routed.model);
       runs.set(session, run);
       const written = await approvePlanFile(env, root, feature);
       if (!written.ok) {
@@ -575,7 +636,12 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
     },
 
     async revise(project, session, feature, problem) {
-      if (model === null) return revised('noModel', refuse(CHAT_RUN_REASONS.noModel));
+      if (busy(session)) return revised('running', refuse(CHAT_RUN_REASONS.running));
+      const routed = await routeFor(project, 'planner', session);
+      if (!routed.ok) {
+        const code = routed.reason === CHAT_RUN_REASONS.noModel ? 'noModel' : 'model';
+        return revised(code, refuse(routed.reason));
+      }
       if (runs.has(session)) return revised('running', refuse(CHAT_RUN_REASONS.running));
       if (options.environmentOf(project) === null || options.rootOf(project) === null) {
         return revised('unreachable', refuse(CHAT_REASONS.unreachable));
@@ -584,7 +650,7 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
       if (!('summary' in view) || view.summary.feature !== feature) {
         return revised('noSession', refuse(CHAT_REASONS.noSession));
       }
-      const run = newRun(project, session);
+      const run = newRun(project, session, routed.model);
       runs.set(session, run);
       const history = historyFrom(view.items).slice(-HISTORY_LIMIT);
       void execute(run, specRevisePrompt(feature, problem), history, feature);
@@ -601,7 +667,16 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
       const env = options.environmentOf(request.project);
       const root = options.rootOf(request.project);
       if (env === null || root === null) return refused('unreachable', START_REASONS.unreachable);
-      if (model === null) return refused('noModel', START_REASONS.noModel);
+      // The session has no id yet, so the resolution is keyed by the project and the way of the start.
+      const starting = `start:${request.project}`;
+      const routed = await routeFor(request.project, 'planner', starting);
+      if (!routed.ok) {
+        const code = routed.reason === CHAT_RUN_REASONS.noModel ? 'noModel' : 'model';
+        return refused(
+          code,
+          routed.reason === CHAT_RUN_REASONS.noModel ? START_REASONS.noModel : routed.reason,
+        );
+      }
       const at = options.now();
       let line: StartLine;
       if (request.way === 'ticket') {
@@ -620,7 +695,7 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
       }
       const made = await store.createStartedSession(request.project, line, carry);
       if (!made.ok) return refused('create', made.reason);
-      const run = newRun(request.project, made.session.id);
+      const run = newRun(request.project, made.session.id, routed.model);
       runs.set(made.session.id, run);
       // The carry (D61) is the planner's first user turn; the start's prompt follows it.
       const background: Message[] =

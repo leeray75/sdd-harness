@@ -106,11 +106,29 @@ export type ChatRunEvent =
 export type RunState =
   { running: false } | { running: true; run: string; text: string; steps: ChatStep[] };
 
-/** Whether a chat model is configured (the banner and the send refusal read it). */
-export interface ModelState {
-  configured: boolean;
-  /** The model's name, or null when none is connected (the Who does what card shows it, D59). */
+/** Where a job's model comes from (G6): the project's policy, or the app's dev model. */
+export type ModelSource = 'defaults' | 'self-hosted-only' | 'dev';
+
+/** One job's model for the window (G6): the model name, or the fixed refusal text. Never an address, a header or a key. */
+export interface JobModelRow {
+  job: 'planner' | 'writer' | 'reviewer';
   model: string | null;
+  refusal: string | null;
+}
+
+/** A project's model state (G6): the source, and a row per job. */
+export interface ProjectModelState {
+  source: ModelSource;
+  rows: JobModelRow[];
+}
+
+/**
+ * The model state the window reads (G6). `connected` is true when a planner model is available app-wide (a planner
+ * assignment whose provider is saved, or the dev model). `project` is set when the call names a known project.
+ */
+export interface ModelState {
+  connected: boolean;
+  project: ProjectModelState | null;
 }
 
 /** `{ project, session }`: the stop request, with exactly the keys of the read request. */
