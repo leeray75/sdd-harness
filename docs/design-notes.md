@@ -286,7 +286,7 @@ Labels above fields (12px, `text/muted`). Inputs 38–40px, `bg/app` fill, `bord
 
 - **No cost figure.** The design's `$` figure under the card is not built: the chat shows the token count only, because no price table or price source is in the app (D52 leaves a price out, and the spec's alternatives record why).
 - **Stop is on the Next bar,** not in the message box. p6-next-bar (D58) moved it there, and Send is disabled while a reply is written.
-- **The No providers banner is above the pages,** in the app shell, not on each screen's own header, so one banner covers every page while no model is connected.
+- **The No providers banner is above the pages,** in the app shell, not on each screen's own header, so one banner covers every page while no model is connected. It follows the store live (p8-routing-and-self-hosted-only, D67): the window reads the model state again on each models change and on each projects change, so the banner appears when the last planner model is removed and goes when one is saved, with no restart. It shows only while no planner model exists app-wide; a project's refusal is shown where its job starts, not in the banner.
 - **The banner and the error card use the amber and red tokens of §2,** with no new hex value.
 
 ### Build run (page 2)
@@ -560,8 +560,9 @@ The bar was compared with Main (the amber gate on a spec) and Flow1Start (the wo
 
 The build's cards and bar were compared with Flow3Approved (the "Who does what" card at approval) and Flow4Building (the build card and the working bar), at 1440 by 900. The captures are `test-results/build-start/who-does-what.png` and `build-card.png`, from the e2e run. The differences that are kept, and why:
 
-- **The "Who does what" card's subtitle is "from the app's dev model",** not "from your project defaults". The project defaults and the model settings come with phase 8; until then every job uses the dev spike model.
-- **Change is disabled, with its reason shown in the card** ("Choosing models comes with Models and settings"). The design's Change opens the model picker, which is phase 8.
+- **The "Who does what" card's subtitle names the source of the job's model** (p8-routing-and-self-hosted-only, D67): "from your defaults" for Use my defaults, "self-hosted only" for a project set to Self-hosted only, and "from the app's dev model" for the dev fallback. The subtitle is not the design's longer line.
+- **Change is disabled, with its reason shown in the card** ("Change models in Models and agents"). The design's Change opens the model picker, which is not built (D67 leaves it out); the reason points to the Models and agents page, where the assignments are made.
+- **Each job's row shows its own model, or its refusal in place of the model name.** A job the project's policy refuses shows the fixed refusal text in its row. Reads big files shows "Not used yet", because no job runs it yet.
 - **The card has no estimate line,** and each row shows the model name only, not the model's detail line (its server and its cost). The cost and the estimate need the models and settings, and the app has no cost figure until then.
 - **The build card has no time and no cost line** ("6 min 40 s · $0.31" in Flow4Building). The app does not time or price a build yet; the round cards, the tasks' progress and the outcome are the part it shows.
 - **The round cards show "Writing code" or "Reviewing"** for the live round, as the ledger's phase says, and "Round n only if needed" for the later rounds while the build runs. No round card shows a per-step detail, such as "Fixed both issues", because the ledger does not record one.

@@ -157,10 +157,12 @@ Design: `Providers.dc.html`, `Models2Add.dc.html`, `Models3Test.dc.html`.
 
 Built so far (`p8-providers-overview`, D64): the models store in app data, `models.json`, with each provider's key in the secret store and no key in the file or the window; and the Models and agents overview: the provider cards with their status, the "Who does what" table with its warnings, and the tools table read from the app's tool table. Then `p8-add-server` (D65): the Add a self-hosted server wizard's first two steps, the Add provider dialog for Anthropic and OpenAI keys, Remove on each provider, and Test connection, which lists a server's or a vendor's models from main with the key held in memory only. Then `p8-test-and-assign` (D66): the three tests per model (chat, use tools, and the new edit a file and run tests probe), the step 3 Test and assign, the stored results per model, the "Good for" label, the job suggestions and Save and use. A model that did not pass Use tools is refused for Writes code and Reviews code by main. Rows 4 and 5 of Phase 8 (jobs using the assignments, self-hosted-only enforcement, the backup switch-over) come next.
 
+Built so far, continued (`p8-routing-and-self-hosted-only`, D67): the jobs use the saved assignments. The planner chat, the build's writer and its reviewer each resolve their model when the job starts. A project set to Self-hosted only refuses a job whose model is not on a private server, before anything is sent, and the provider client refuses any request to a host other than the private servers' origins. A test proves that no request leaves them. The dev spike model stays as a fallback for unpackaged runs with no assignment. Custom is not built: it is treated as Use my defaults, and it stays disabled in the wizard and the Rules dialog. Backups and the provider offline state are left to `p8-backup-switch-over`.
+
 Acceptance:
 
 - [ ] Keys never appear in logs, project files or exported sessions.
-- [ ] With "self-hosted only", no request leaves the configured hosts.
+- [x] With "self-hosted only", no request leaves the configured hosts.
 
 ### F7 · Usage and cost
 

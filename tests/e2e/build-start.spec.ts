@@ -186,7 +186,7 @@ test.describe('the Workspace build with the fake model server', () => {
       const change = page.getByRole('button', { name: 'Change', exact: true });
       await expect(change).toHaveCount(3);
       for (let index = 0; index < 3; index += 1) await expect(change.nth(index)).toBeDisabled();
-      await expect(page.getByText('Choosing models comes with Models and settings')).toBeVisible();
+      await expect(page.getByText('Change models in Models and agents').first()).toBeVisible();
       await expect(
         nextBar(page).getByRole('button', { name: 'Start build', exact: true }),
       ).toBeEnabled();

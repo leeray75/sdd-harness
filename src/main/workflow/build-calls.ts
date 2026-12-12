@@ -2,13 +2,13 @@
 // is a user event, not a human-only action (D3): it checks the sender and the exact request, then the project, then the
 // controller, and refuses with a fixed text of BUILD_REASONS. A refusal changes nothing. The controllers live in
 // memory in the map this module owns (a build is live only while its controller is). The controller runs in the main
-// process with the app's runner (D39), and both jobs use the chat model until phase 8.
+// process with the app's runner (D39). Start build resolves the writer's and the reviewer's models separately through
+// routing (p8-routing-and-self-hosted-only, G5): each job's turns go to its own model, and either refusal refuses the start.
 //
 // This file imports no node:fs, node:fs/promises or node:child_process (D41): the project is reached through its
 // environment only, and the runner comes from the app's factory (app-runner.ts). Logs name the outcome, never a path,
 // a title or a text.
 
-import type { Provider } from '../../agent/provider/types';
 import type { HumanActionSender } from '../human/channel';
 import type { Environment } from '../env/types';
 import type { Approval } from '../../shared/spec-detect';
@@ -31,17 +31,19 @@ import {
 } from '../../shared/build-run';
 import type { BuildResult, BuildStateResult } from '../../shared/bridge';
 import type { RoundLimit } from '../../shared/project-rules';
+import type { RouteResult, RoutedJob } from '../models/routing';
 import { createBuildController, type BuildController, type BuildOutcome } from './build-loop';
 import { createAppJobRunner, type AppJobRunnerOptions } from './app-runner';
 
 /** The project's connection state, as the registry reports it. */
 type Connection = 'connected' | 'unreachable';
 
-/** The chat model the build uses: the adapter and its model name (D52). */
-export interface BuildModel {
-  provider: Provider;
-  model: string;
-}
+/** The build's models of one start: the writer's and the reviewer's, each resolved by routing (G5). */
+export type BuildRoutes =
+  { ok: true; writer: RouteOk; reviewer: RouteOk } | { ok: false; reason: string };
+
+/** A resolved job's model, as routing gives it. */
+type RouteOk = Extract<RouteResult, { ok: true }>;
 
 export interface BuildCallsDeps {
   /** True only for the app's own window. */
@@ -54,8 +56,11 @@ export interface BuildCallsDeps {
   rootOf: (projectId: string) => string | null;
   /** The project's round limit (buildOptionsFor), or undefined for the default of 3. */
   roundLimitOf: (projectId: string) => RoundLimit | undefined;
-  /** The chat model, or null: a start is refused with noModel. */
-  model: BuildModel | null;
+  /**
+   * The writer's and the reviewer's models at this start (routing, G5). Each is resolved on its own; a refusal of either
+   * refuses the start with its fixed text. Nothing is written by the resolution.
+   */
+  resolve: (projectId: string, job: RoutedJob) => Promise<RouteResult>;
   /** The feature's approval from its lock (D36). It may throw: the read is then treated as locked. */
   approvalOf: (env: Environment, root: string, feature: string) => Promise<Approval>;
   /** True when the feature's ledger was running or paused, with the lock approved (D59): an interrupted build. */
@@ -147,34 +152,52 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
     });
   }
 
-  /** The runner of one build: the app's runner, with the live spec read before each job (D36). */
+  /**
+   * The runner of one build: the app's runner, with the live spec read before each job (D36). Each job has its own runner
+   * with its own model (G5): the writer's turns go to the writer's model and the reviewer's to the reviewer's.
+   */
   async function runnerFor(
     env: Environment,
     root: string,
     projectId: string,
     feature: string,
-    model: BuildModel,
+    routes: { writer: RouteOk; reviewer: RouteOk },
     recorder: ActivityRecorder,
   ): Promise<JobRunner> {
     const live: { spec: SpecState } = { spec: 'none' };
-    const base = await createRunner({
-      env,
-      root,
-      provider: model.provider,
-      model: model.model,
-      live: () => ({ feature, spec: live.spec }),
-      log: deps.log,
-      ticketSource: deps.ticketSourceOf(projectId),
-      activity: recorder,
-    });
+    const runnerOf = (route: RouteOk) =>
+      createRunner({
+        env,
+        root,
+        provider: route.provider,
+        model: route.model,
+        live: () => ({ feature, spec: live.spec }),
+        log: deps.log,
+        ticketSource: deps.ticketSourceOf(projectId),
+        activity: recorder,
+      });
+    const writer = await runnerOf(routes.writer);
+    const reviewer = await runnerOf(routes.reviewer);
     return async (request) => {
       try {
         live.spec = specStateOf(await deps.approvalOf(env, root, feature));
       } catch {
         live.spec = 'locked';
       }
-      return base(request);
+      return request.job === 'reviewer' ? reviewer(request) : writer(request);
     };
+  }
+
+  /**
+   * The writer's and the reviewer's models of a start (G5). The writer is resolved first; either refusal is returned with
+   * its fixed text. Nothing is written here.
+   */
+  async function routesFor(projectId: string): Promise<BuildRoutes> {
+    const writer = await deps.resolve(projectId, 'writer');
+    if (!writer.ok) return { ok: false, reason: writer.reason };
+    const reviewer = await deps.resolve(projectId, 'reviewer');
+    if (!reviewer.ok) return { ok: false, reason: reviewer.reason };
+    return { ok: true, writer, reviewer };
   }
 
   /** The keys whose controller has reached build-done and has its build-finished line saved (D60). */
@@ -273,20 +296,23 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
       const { project, feature } = request.value;
       const place = reachable(project);
       if (!('env' in place)) return refused(place.reason);
-      const model = deps.model;
-      if (model === null) return refused(BUILD_REASONS.noModel);
+      const routes = await routesFor(project).catch((): BuildRoutes => ({
+        ok: false,
+        reason: BUILD_REASONS.unexpected,
+      }));
+      if (!routes.ok) return refused(routes.reason);
       if (liveController(project, feature) !== undefined) return refused(BUILD_REASONS.running);
       try {
         const interrupted = await deps.interruptedOf(place.env, place.root, feature);
         const recorder = recorderFor(project, feature);
-        const runner = await runnerFor(place.env, place.root, project, feature, model, recorder);
+        const runner = await runnerFor(place.env, place.root, project, feature, routes, recorder);
         const created = await createBuildController({
           env: place.env,
           root: place.root,
           feature,
           runner,
           roundLimit: deps.roundLimitOf(project),
-          models: { writer: model.model, reviewer: model.model },
+          models: { writer: routes.writer.model, reviewer: routes.reviewer.model },
           now: deps.now,
           onChange: () => {
             deps.changed(project, feature);

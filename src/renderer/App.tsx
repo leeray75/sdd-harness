@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import type { ModelState } from '../shared/chat-run';
+import { bannerShown, jobRowOf, modelReasonOf, projectOf } from '../shared/model-view';
 import { Gallery } from './Gallery';
 import { AddProjectWizard } from './projects/add/AddProjectWizard';
 import { ProjectsScreen } from './projects/ProjectsScreen';
@@ -41,28 +43,39 @@ export function App() {
   const [buildTarget, setBuildTarget] = useState<BuildsTarget | null>(null);
   // The last command sent to the Workspace (the shortcuts, Design §7).
   const [command, setCommand] = useState<WorkspaceCommand | null>(null);
-  // Whether a chat model is connected (D52). Read once; null until the answer arrives. A failed read reads as none.
-  const [modelConfigured, setModelConfigured] = useState<boolean | null>(null);
-  // The model's name, for the Who does what card (D59). Null when none is connected or the read failed.
-  const [modelName, setModelName] = useState<string | null>(null);
+  // The model state (G6, G7): app-wide, and the rows of the project in view. Null until the first answer arrives.
+  const [modelState, setModelState] = useState<ModelState | null>(null);
+  // The project the Workspace shows (reported by the Workspace); its rows are read for it.
+  const [projectId, setProjectId] = useState<string | null>(null);
 
+  // Read again on mount, on each change of the project, on each models change and on each projects change, so the banner
+  // and the rows follow the store live (G7). A failed read reads as no connected model.
   useEffect(() => {
     let active = true;
-    window.harness.sessions.modelState().then(
-      (state) => {
-        if (active) {
-          setModelConfigured(state.configured);
-          setModelName(state.model);
-        }
-      },
-      () => {
-        if (active) setModelConfigured(false);
-      },
-    );
+    function read() {
+      window.harness.sessions.modelState(projectId).then(
+        (state) => {
+          if (active) setModelState(state);
+        },
+        () => {
+          if (active) setModelState({ connected: false, project: null });
+        },
+      );
+    }
+    read();
+    const offModels = window.harness.models.onChanged(() => read());
+    const offProjects = window.harness.projects.onChanged(() => read());
     return () => {
       active = false;
+      offModels();
+      offProjects();
     };
-  }, []);
+  }, [projectId]);
+
+  // The Builds page's start is refused while the writer or the reviewer has no model (G7).
+  const buildRefused =
+    modelReasonOf(jobRowOf(projectOf(modelState), 'writer')) !== null ||
+    modelReasonOf(jobRowOf(projectOf(modelState), 'reviewer')) !== null;
 
   useEffect(() => {
     let active = true;
@@ -139,7 +152,7 @@ export function App() {
       <div className="app-shell">
         <NavRail current={page} onNavigate={setPage} version={version} />
         <main className={page === 'workspace' ? 'app-main app-main--flush' : 'app-main'}>
-          {modelConfigured === false ? (
+          {bannerShown(modelState) ? (
             <NoProvidersBanner onOpenModels={() => setPage('models')} />
           ) : null}
           <div className={page === 'workspace' ? 'app-page' : 'app-page app-page--hidden'}>
@@ -148,8 +161,8 @@ export function App() {
               onAddProject={openWizard}
               onLocation={setWorkspaceLocation}
               command={command}
-              noModel={modelConfigured === false}
-              modelName={modelName}
+              modelState={modelState}
+              onProjectChange={setProjectId}
               onFeatureChange={setBuildTarget}
               onOpenBuilds={(target) => {
                 setBuildTarget(target);
@@ -160,7 +173,7 @@ export function App() {
           {page === 'builds' ? (
             <BuildsPage
               target={buildTarget}
-              noModel={modelConfigured === false}
+              noModel={buildRefused}
               onBackToChat={() => {
                 if (buildTarget === null) setPage('workspace');
                 else openWorkspace(buildTarget.projectId, buildTarget.feature);

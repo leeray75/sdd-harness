@@ -46,7 +46,9 @@ import { listSpecFiles } from './chat/spec-files';
 import type { Environment } from './env/types';
 import { parseStartRequest, type SpecFileList, type StartResult } from '../shared/start-flow';
 import { parseApprovePlanRequest } from '../shared/next-bar';
-import { resolveChatModel } from './chat/model';
+import { resolveDevModel } from './chat/model';
+import { createModelRouter } from './models/routing';
+import { createModelStateCall, type ModelStateCall } from './models/state-call';
 import { createAddProjectCalls, type AddProjectCalls } from './projects/add';
 import { createProjectActions, type ProjectActions } from './projects/actions';
 import { runProjectChecks } from './projects/checks';
@@ -215,16 +217,15 @@ interface ChatCalls {
   stateOf: (projectId: string) => 'connected' | 'unreachable' | null;
   /** The planner runs (D52): start, stop and the live state. */
   runs: ChatRuns;
-  /** True when a chat model was resolved at start (D52). */
-  modelConfigured: boolean;
-  /** The resolved model's name, or null when there is none (the Who does what card shows it, D59). */
-  modelName: string | null;
   /** The project's environment and root for the file list and the start (D55); null when unknown or unreachable. */
   environmentOf: (projectId: string) => Environment | null;
   rootOf: (projectId: string) => string | null;
 }
 
 let chatCalls: ChatCalls | null = null;
+
+/** The model state call (G6): set up with the models store and the registry's policies. */
+let modelStateCall: ModelStateCall | null = null;
 
 function chatCallsOrThrow(): ChatCalls {
   if (chatCalls === null) throw new Error('the projects are not set up yet');
@@ -689,8 +690,10 @@ function registerIpcHandlers(): void {
       const calls = chatCallsOrThrow();
       const state = calls.stateOf(request.value.project);
       if (state === null) return { ok: false, reason: CHAT_REASONS.noProject };
-      // With no model, nothing is written (D52). A target whose session has a run is refused the same way (D52).
-      if (!calls.modelConfigured) return { ok: false, reason: CHAT_RUN_REASONS.noModel };
+      // With no planner model for this project, nothing is written (D52, G3). A target whose session has a run is refused
+      // the same way (D52).
+      const preflight = await calls.runs.preflight(request.value.project);
+      if (!preflight.ok) return { ok: false, reason: preflight.reason };
       const busy = targetSessionOf(calls.store, request.value.project, request.value.target);
       if (busy !== null && calls.runs.isRunning(request.value.project, busy)) {
         return { ok: false, reason: CHAT_RUN_REASONS.running };
@@ -712,18 +715,25 @@ function registerIpcHandlers(): void {
       if (result.ok) {
         notifySessionsChanged();
         // The planner answers the saved message (D52). A start that is refused leaves the message as it is.
-        calls.runs.start(request.value.project, result.session.id);
+        void calls.runs.start(request.value.project, result.session.id);
       }
       return result;
     },
   );
 
   // The planner chat (D52). Stop is not gesture-checked: it is not a human-only action (D3).
-  ipcMain.handle(IPC_CHANNELS.sessionsModelState, (event: IpcMainInvokeEvent): ModelState => {
-    assertTrustedSender(event);
-    const calls = chatCallsOrThrow();
-    return { configured: calls.modelConfigured, model: calls.modelName };
-  });
+  // The model state (G6): no address, header or key; only model names and fixed refusal texts. The module checks the
+  // sender and refuses an untrusted one.
+  ipcMain.handle(
+    IPC_CHANNELS.sessionsModelState,
+    (event: IpcMainInvokeEvent, raw: unknown): ModelState => {
+      if (modelStateCall === null) throw new Error('the models are not set up yet');
+      return modelStateCall.read(
+        { senderId: event.sender.id, frameUrl: event.senderFrame?.url },
+        raw,
+      );
+    },
+  );
 
   ipcMain.handle(IPC_CHANNELS.sessionsStop, (event: IpcMainInvokeEvent, raw: unknown) => {
     assertTrustedSender(event);
@@ -1059,13 +1069,32 @@ async function setUpProjects(): Promise<void> {
     controllerNode: (projectId, feature) =>
       buildCalls?.controllerOf(projectId, feature)?.node() ?? null,
   });
-  // The planner chat (D52): the model is worked out once, here. The runs save through a store that tells the window
-  // after each saved reply or link, and an unreachable project's runs end with its fixed text.
-  const chatModel = resolveChatModel({
+  // The dev fallback model (D52, D67) is worked out once, here: it is used only by a job with no saved assignment, in an
+  // unpackaged run. Every job's model is resolved at its start by routing (routing.ts), from the models store, the
+  // project's policy (read live from the registry) and the stored key. The runs save through a store that tells the
+  // window after each saved reply or link, and an unreachable project's runs end with its fixed text.
+  const devModel = resolveDevModel({
     packaged: app.isPackaged,
     env: process.env,
     store: secrets,
     logger: log,
+  });
+  const policyOf = (projectId: string) =>
+    createdRegistry.projects().find((project) => project.id === projectId)?.rules.modelPolicy ??
+    null;
+  const modelRouter = createModelRouter({
+    store: models,
+    storedKey: (providerId) => secrets.read(providerSecretName(providerId)),
+    dev: devModel,
+    policyOf,
+    log,
+  });
+  // The model state the window reads (G6): the same rules as routing, no key is read, and the sender is checked (D3).
+  modelStateCall = createModelStateCall({
+    isTrustedSender: senderOf,
+    store: models,
+    devModel: devModel.ok ? devModel.model : null,
+    policyOf,
   });
   const runStore: SessionStore = {
     ...sessionStore,
@@ -1177,7 +1206,7 @@ async function setUpProjects(): Promise<void> {
   });
 
   const chatRuns = createChatRuns({
-    model: chatModel.ok ? { provider: chatModel.provider, model: chatModel.model } : null,
+    resolve: (projectId, job) => modelRouter.resolve(projectId, job),
     store: runStore,
     environmentOf: (projectId) => createdRegistry.environmentOf(projectId),
     rootOf: (projectId) => createdRegistry.buildOptionsFor(projectId)?.root ?? null,
@@ -1196,8 +1225,6 @@ async function setUpProjects(): Promise<void> {
     store: sessionStore,
     stateOf: (projectId) => createdRegistry.stateOf(projectId),
     runs: chatRuns,
-    modelConfigured: chatModel.ok,
-    modelName: chatModel.ok ? chatModel.model : null,
     environmentOf: (projectId) => createdRegistry.environmentOf(projectId),
     rootOf: (projectId) => createdRegistry.buildOptionsFor(projectId)?.root ?? null,
   };
@@ -1265,7 +1292,7 @@ async function setUpProjects(): Promise<void> {
     environmentOf: (projectId) => createdRegistry.environmentOf(projectId),
     rootOf: (projectId) => createdRegistry.buildOptionsFor(projectId)?.root ?? null,
     roundLimitOf: (projectId) => createdRegistry.buildOptionsFor(projectId)?.roundLimit,
-    model: chatModel.ok ? { provider: chatModel.provider, model: chatModel.model } : null,
+    resolve: (projectId, job) => modelRouter.resolve(projectId, job),
     approvalOf: (env, root, feature) => approvalOf(env, root, feature),
     interruptedOf: async (env, root, feature) => {
       try {

@@ -7,7 +7,6 @@ import {
   type KeyboardEvent,
   type Ref,
 } from 'react';
-import { CHAT_RUN_REASONS } from '../../shared/chat-run';
 import { READ_ONLY_TEXT } from '../../shared/workspace-sidebar';
 import './Chat.css';
 
@@ -28,8 +27,8 @@ export interface MessageBoxHandle {
 export interface MessageBoxProps {
   /** True when the project is unreachable: the textarea and Send are disabled, and the reason is shown. */
   readOnly: boolean;
-  /** True when no chat model is connected: the textarea and Send are disabled with the reason (D52). */
-  noModel: boolean;
+  /** The planner's refusal for this project (G5, G7), or null when it has a model: the textarea and Send are disabled with it. */
+  noModelReason: string | null;
   /** True while the open session's reply is being written: the textarea and Send are disabled (D52). */
   running: boolean;
   /** Sends the trimmed text. The box clears on success and keeps the text on a refusal. */
@@ -48,7 +47,7 @@ export interface MessageBoxProps {
 
 export function MessageBox({
   readOnly,
-  noModel,
+  noModelReason,
   running,
   onSend,
   placeholder,
@@ -76,6 +75,7 @@ export function MessageBox({
   const inputId = useId();
   const attachId = useId();
   const reasonId = useId();
+  const noModel = noModelReason !== null;
 
   const trimmed = text.trim();
   const sendDisabled = readOnly || noModel || running || sending || trimmed === '';
@@ -109,7 +109,7 @@ export function MessageBox({
   }
 
   // The read-only reason takes precedence over the no-model reason (D51, D52).
-  const reason = readOnly ? READ_ONLY_TEXT : noModel ? CHAT_RUN_REASONS.noModel : undefined;
+  const reason = readOnly ? READ_ONLY_TEXT : (noModelReason ?? undefined);
   const describedBy = reason === undefined ? undefined : reasonId;
   const inputDisabled = readOnly || noModel || running;
 

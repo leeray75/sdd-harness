@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveChatModel, type ChatModelInput } from '../../src/main/chat/model';
+import { resolveDevModel, type DevModelInput } from '../../src/main/chat/model';
 import type { SecretStore } from '../../src/main/secrets/store';
 
 // The chat model before phase 8 (p5-planner-chat, D52, Design §1): packaged, the unpackaged spike config, and each
@@ -21,20 +21,20 @@ function input(
   env: Record<string, string | undefined>,
   store: Pick<SecretStore, 'read'>,
   packaged = false,
-): { logs: string[]; input: ChatModelInput } {
+): { logs: string[]; input: DevModelInput } {
   const logs: string[] = [];
   const logger = { info: (m: string) => logs.push(m), error: (m: string) => logs.push(m) };
   return { logs, input: { packaged, env, store, logger } };
 }
 
-describe('resolveChatModel (D52)', () => {
+describe('resolveDevModel (D52, renamed in D67)', () => {
   it('has no model in a packaged app, whatever the environment and the key', () => {
     const made = input(
       { HARNESS_SPIKE_PRESET: 'vllm', HARNESS_SPIKE_BASE_URL: ADDRESS },
       storeWith(KEY),
       true,
     );
-    expect(resolveChatModel(made.input)).toEqual({ ok: false });
+    expect(resolveDevModel(made.input)).toEqual({ ok: false });
     expect(made.logs).toEqual(['chat model: none (packaged)']);
   });
 
@@ -48,14 +48,14 @@ describe('resolveChatModel (D52)', () => {
       },
       storeWith(KEY),
     );
-    const model = resolveChatModel(made.input);
+    const model = resolveDevModel(made.input);
     expect(model).toMatchObject({ ok: true, model: 'fake' });
     expect(made.logs).toEqual([]);
   });
 
   it('has no model for the default preset with no address, and logs the spike config refusal', () => {
     const made = input({}, storeWith(KEY));
-    expect(resolveChatModel(made.input)).toEqual({ ok: false });
+    expect(resolveDevModel(made.input)).toEqual({ ok: false });
     expect(made.logs).toEqual(['chat model: none (spike config refused)']);
   });
 
@@ -64,7 +64,7 @@ describe('resolveChatModel (D52)', () => {
       { HARNESS_SPIKE_PRESET: 'agentgateway', HARNESS_SPIKE_BASE_URL: ADDRESS },
       storeWith(null),
     );
-    expect(resolveChatModel(made.input)).toEqual({ ok: false });
+    expect(resolveDevModel(made.input)).toEqual({ ok: false });
     expect(made.logs).toEqual(['chat model: none (no agentgateway key)']);
   });
 
@@ -73,7 +73,7 @@ describe('resolveChatModel (D52)', () => {
       { HARNESS_SPIKE_PRESET: 'agentgateway', HARNESS_SPIKE_BASE_URL: ADDRESS },
       storeWith('throw'),
     );
-    expect(resolveChatModel(made.input)).toEqual({ ok: false });
+    expect(resolveDevModel(made.input)).toEqual({ ok: false });
     expect(made.logs).toEqual(['chat model: none (secret store unreadable)']);
   });
 
@@ -82,7 +82,7 @@ describe('resolveChatModel (D52)', () => {
       { HARNESS_SPIKE_PRESET: 'vllm', HARNESS_SPIKE_BASE_URL: ADDRESS },
       storeWith(null),
     );
-    expect(resolveChatModel(made.input)).toMatchObject({
+    expect(resolveDevModel(made.input)).toMatchObject({
       ok: true,
       model: 'qwen3.8-flash-next-nothink',
     });
@@ -98,7 +98,7 @@ describe('resolveChatModel (D52)', () => {
       },
       storeWith(null),
     );
-    expect(resolveChatModel(made.input)).toEqual({ ok: false });
+    expect(resolveDevModel(made.input)).toEqual({ ok: false });
     expect(made.logs).toEqual(['chat model: none (spike config refused)']);
   });
 
@@ -122,7 +122,7 @@ describe('resolveChatModel (D52)', () => {
       ),
     ];
     for (const made of cases) {
-      resolveChatModel(made.input);
+      resolveDevModel(made.input);
       for (const line of made.logs) {
         expect(line).not.toContain(KEY);
         expect(line).not.toContain(ADDRESS);

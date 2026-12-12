@@ -6,6 +6,10 @@ All notable changes to SDD Harness are recorded here. The format follows [Keep a
 
 ### Added
 
+- **Jobs use the saved models, and Self-hosted only is enforced** (`p8-routing-and-self-hosted-only`, F6, D67): the planner chat, the build's writer and its reviewer each use the model assigned to them in Models and agents, resolved when the job starts.
+  - A project set to Self-hosted only refuses a job whose model is not on a private server, before anything is sent or written, with one fixed text. The provider client also checks every request against the private servers' addresses and refuses any other host, so no request leaves them.
+  - The dev spike model is a fallback for jobs with no assignment in an unpackaged run only. A packaged app with no assignment shows the No providers banner.
+  - The No providers banner, the New feature chip, the message box and the Who does what card read the project's model state live. Custom stays disabled until it is built.
 - **Test models and assign them to jobs** (`p8-test-and-assign`, F6, D66): a saved provider's models can be tested, and the tested ones assigned to the jobs from the app.
   - Test and assign is step 3 of the wizard: Next on step 2 saves the server and opens it. Each provider card also has a Test models button that opens it for a saved provider. The step lists the models with checkboxes (at most five at a time), tests the ticked ones one after another, and shows a results table: Chat, Use tools, Edit a file and run tests, Context, Speed and a Good for label. "Use these models for" offers the four jobs, each with its suggested model and the line it would change. Save and use assigns the ticked jobs; Back assigns nothing.
   - The edit-and-run probe is new: the model is offered `edit_file` and `run_command`, and must fix a small in-memory file and run its test. Nothing touches a real file or process. Each model is tested with two runs per probe, and the results are kept per model in the provider's entry in `models.json`.

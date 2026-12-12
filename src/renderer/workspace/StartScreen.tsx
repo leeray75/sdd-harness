@@ -423,8 +423,8 @@ function SpecView({ projectId, onBack, onStarted, carry }: SpecViewProps) {
 export interface StartScreenProps {
   projectId: string;
   projectName: string;
-  /** True when no chat model is connected (D52): every card is disabled with its reason. */
-  noModel: boolean;
+  /** The project's planner refusal (G7), or null when the planner has a model: every card is disabled with it. */
+  modelReason: string | null;
   /** True when the project is reachable; an unreachable one disables every card with the read-only text. */
   reachable: boolean;
   /** The project's In progress features, up to three shown under Or continue. */
@@ -442,7 +442,7 @@ export interface StartScreenProps {
 export function StartScreen({
   projectId,
   projectName,
-  noModel,
+  modelReason,
   reachable,
   continueItems,
   onSelectFeature,
@@ -481,7 +481,7 @@ export function StartScreen({
   }, [view]);
 
   const readiness: StartReadiness = readinessOf({
-    noModel,
+    modelReason,
     reachable,
     tracker: tracker ?? NO_TRACKER,
   });

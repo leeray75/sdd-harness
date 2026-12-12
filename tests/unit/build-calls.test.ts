@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,6 +13,8 @@ import type { Provider } from '../../src/agent/provider/types';
 import { BUILD_REASONS } from '../../src/shared/build-run';
 import type { SessionStore } from '../../src/main/sessions/store';
 import type { ActivityRecord } from '../../src/shared/build-activity';
+import type { RouteResult } from '../../src/main/models/routing';
+import { CHAT_RUN_REASONS } from '../../src/shared/chat-run';
 
 // The Workspace build's calls (p6-build-start, D59): the sender and the exact request, each refusal in its order, the
 // start in the background with its receipt and its event lines, the pause and the paused choices, and the build state.
@@ -25,6 +27,26 @@ const SESSION = '5a6b7c8d-1234-4abc-8def-0123456789ab';
 const SPEC =
   '---\nstatus: draft\nticket: T-1\n---\n\n# Spec\n\n## Goals\n\n- **G1:** x\n\n## Acceptance criteria\n\n- **AC1:** y\n';
 const TRUSTED: HumanActionSender = { senderId: 1, frameUrl: 'app://main' };
+
+/** A resolver that gives each job the model its name maps to, or the no-model refusal for a null model (G5). */
+function resolverOf(
+  models: {
+    writer?: { provider: Provider; model: string };
+    reviewer?: { provider: Provider; model: string };
+  } | null,
+): BuildCallsDeps['resolve'] {
+  return async (_project, job): Promise<RouteResult> => {
+    const chosen = models === null ? undefined : models[job === 'reviewer' ? 'reviewer' : 'writer'];
+    if (chosen === undefined) return { ok: false, reason: CHAT_RUN_REASONS.noModel };
+    return {
+      ok: true,
+      provider: chosen.provider,
+      model: chosen.model,
+      providerId: null,
+      source: 'dev',
+    };
+  };
+}
 
 let root: string;
 
@@ -112,7 +134,10 @@ function harnessWith(
     environmentOf: () => localEnvironment(),
     rootOf: () => root,
     roundLimitOf: () => undefined,
-    model: { provider: {} as Provider, model: 'dev-model' },
+    resolve: resolverOf({
+      writer: { provider: {} as Provider, model: 'dev-model' },
+      reviewer: { provider: {} as Provider, model: 'dev-model' },
+    }),
     approvalOf: (env, folder, feature) => approvalOf(env, folder, feature),
     interruptedOf: async () => false,
     ticketSourceOf: () => ({ read: async () => ({ ok: false, reason: 'none' }) }) as never,
@@ -183,7 +208,7 @@ describe('the build start call (D59)', () => {
       ok: false,
       reason: BUILD_REASONS.unreachable,
     });
-    const noModel = harnessWith({ model: null });
+    const noModel = harnessWith({ resolve: resolverOf(null) });
     expect(await noModel.calls.start(TRUSTED, START)).toEqual({
       ok: false,
       reason: BUILD_REASONS.noModel,
@@ -251,7 +276,10 @@ describe('the build start call (D59)', () => {
       environmentOf: () => localEnvironment(),
       rootOf: () => root,
       roundLimitOf: () => undefined,
-      model: { provider: {} as Provider, model: 'dev-model' },
+      resolve: resolverOf({
+        writer: { provider: {} as Provider, model: 'dev-model' },
+        reviewer: { provider: {} as Provider, model: 'dev-model' },
+      }),
       approvalOf: async () => 'approved',
       interruptedOf: async () => true,
       ticketSourceOf: () => ({ read: async () => ({ ok: false, reason: 'none' }) }) as never,
@@ -513,5 +541,72 @@ describe('the build activity call and the start clear (p7-activity-log, D62)', (
       .map((record) => (record.kind === 'app' ? record.event.kind : ''));
     expect(appEvents[0]).toBe('build-started');
     expect(appEvents.at(-1)).toBe('build-failed');
+  });
+});
+
+describe('the build uses routing (G5, AC5)', () => {
+  /** A resolver that refuses one job with the reason and gives the other the dev model. */
+  function refusing(job: 'writer' | 'reviewer', reason: string): BuildCallsDeps['resolve'] {
+    return async (_project, asked): Promise<RouteResult> =>
+      asked === job
+        ? { ok: false, reason }
+        : {
+            ok: true,
+            provider: {} as Provider,
+            model: 'dev-model',
+            providerId: null,
+            source: 'dev',
+          };
+  }
+
+  it('either refusal refuses the start with its reason, and nothing starts', async () => {
+    await lockFeature();
+    const createRunner = vi.fn(async () => failingRunner());
+    const writerOff = harnessWith({
+      createRunner,
+      resolve: refusing('writer', 'the writer refusal'),
+    });
+    expect(await writerOff.calls.start(TRUSTED, START)).toEqual({
+      ok: false,
+      reason: 'the writer refusal',
+    });
+    const reviewerOff = harnessWith({
+      createRunner,
+      resolve: refusing('reviewer', 'the reviewer refusal'),
+    });
+    expect(await reviewerOff.calls.start(TRUSTED, START)).toEqual({
+      ok: false,
+      reason: 'the reviewer refusal',
+    });
+    expect(createRunner).not.toHaveBeenCalled();
+    expect(writerOff.changed).not.toHaveBeenCalled();
+    expect(reviewerOff.changed).not.toHaveBeenCalled();
+  });
+
+  it('the writer and the reviewer run on their own models, and the ledger names both', async () => {
+    await lockFeature();
+    const writerProvider = { name: 'writer' } as unknown as Provider;
+    const reviewerProvider = { name: 'reviewer' } as unknown as Provider;
+    const seen: Array<{ provider: unknown; model: string }> = [];
+    const harness = harnessWith({
+      resolve: resolverOf({
+        writer: { provider: writerProvider, model: 'write-m' },
+        reviewer: { provider: reviewerProvider, model: 'review-m' },
+      }),
+      createRunner: async (options) => {
+        seen.push({ provider: options.provider, model: options.model });
+        return failingRunner();
+      },
+    });
+    expect(await harness.calls.start(TRUSTED, START)).toEqual({ ok: true });
+    await outcomesLogged(harness.log.info);
+    expect(seen).toEqual([
+      { provider: writerProvider, model: 'write-m' },
+      { provider: reviewerProvider, model: 'review-m' },
+    ]);
+    const folder = join(root, 'docs', 'specs', FEATURE);
+    const names = await readdir(folder);
+    const texts = await Promise.all(names.map((name) => readFile(join(folder, name), 'utf8')));
+    expect(texts.join('\n')).toContain('Models: writer write-m, reviewer review-m');
   });
 });

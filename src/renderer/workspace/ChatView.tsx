@@ -29,6 +29,7 @@ import { ShipReply } from './ShipReply';
 import { CarriedCard } from './CarriedCard';
 import { ShippedCard } from './ShippedCard';
 import { WhoDoesWhatCard } from './WhoDoesWhatCard';
+import type { ProjectModelState } from '../../shared/chat-run';
 import './Chat.css';
 
 // The chat list of the Workspace (p5-chat-sessions, D51, Design §6; the live card, the token line and the stopped and
@@ -58,8 +59,8 @@ export interface ChatBuildView {
   docs: FeatureBuild | null;
   pausedBy: 'you' | 'spec problem' | null;
   revisionsLeft: number;
-  modelName: string | null;
-  noModel: boolean;
+  /** The project's model rows and source (G6), or null when there is none: the Who does what card reads them. */
+  models: ProjectModelState | null;
   onSeeEverySteps: () => void;
   /** The paused choice, through the same call as the bar's button for it. */
   onChoice: (choice: BuildChoice) => Promise<NextBarOutcome>;
@@ -503,7 +504,7 @@ export function ChatView({
     if (build.node === 'spec-approved') {
       rows.push(
         <li key="who-does-what" className="chat__card">
-          <WhoDoesWhatCard modelName={build.modelName} noModel={build.noModel} />
+          <WhoDoesWhatCard models={build.models} />
         </li>,
       );
     } else if (build.node === 'paused') {
