@@ -11,6 +11,17 @@
   max-width: 560px;
 }
 
+.build-card__head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-10);
+}
+
+.build-card__usage {
+  font-size: var(--size-meta);
+  color: var(--text-muted);
+}
+
 .build-card__title {
   margin: 0;
   font-size: var(--size-body);

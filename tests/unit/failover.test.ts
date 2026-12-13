@@ -374,6 +374,31 @@ describe('a reply that breaks off (G3)', () => {
     expect(result.events.map((event) => event.type)).toEqual(['text']);
     expect(result.error?.kind).toBe('bad-request');
   });
+
+  it('does not count a token report alone as the start of a reply, so it sends no restart (p9 G4)', async () => {
+    const usage: StreamEvent = { type: 'usage', inputTokens: 5, outputTokens: 0 };
+    const s = setup({
+      main: [{ events: [usage], fail: 'network' }, { fail: 'network' }],
+      backup: [ok('b')],
+    });
+    const result = await run(s.provider);
+    expect(result.events.map((event) => event.type)).toEqual(['usage', 'text', 'done']);
+  });
+
+  it('still sends the restart when text came before the token report', async () => {
+    const usage: StreamEvent = { type: 'usage', inputTokens: 5, outputTokens: 1 };
+    const s = setup({
+      main: [{ events: [{ type: 'text', text: 'half' }, usage], fail: 'network' }, ok('whole')],
+    });
+    const result = await run(s.provider);
+    expect(result.events.map((event) => event.type)).toEqual([
+      'text',
+      'usage',
+      'restart',
+      'text',
+      'done',
+    ]);
+  });
 });
 
 describe('the offline record (G4, AC4)', () => {

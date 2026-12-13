@@ -40,6 +40,8 @@ import { SHIP_REASONS } from './workflow/ship';
 import { log } from './log';
 import { createSessionStore, type SessionStore } from './sessions/store';
 import { createActivityStore } from './activity/store';
+import { createUsageStore } from './usage/store';
+import { changedFeatures, createUsageCalls, type UsageCalls } from './usage/calls';
 import { specLockedTrigger } from './sessions/spec-locked';
 import { createChatRuns, type ChatRuns } from './chat/runs';
 import { listSpecFiles } from './chat/spec-files';
@@ -640,6 +642,11 @@ function registerIpcHandlers(): void {
     buildCallsOrThrow().activity(buildSender(event), raw),
   );
 
+  // The usage figures of a feature (p9-usage-tracking, G7): the same sender and request checks as the build calls.
+  ipcMain.handle(IPC_CHANNELS.usage, (event: IpcMainInvokeEvent, raw: unknown) =>
+    usageCallsOrThrow().get(buildSender(event), raw),
+  );
+
   // The documents pane (p6-documents-pane, D57). Each handler checks the sender and the exact request shape itself.
   ipcMain.handle(IPC_CHANNELS.featureDocs, (event: IpcMainInvokeEvent, raw: unknown) => {
     return featureDocsCallsOrThrow().read(
@@ -875,6 +882,14 @@ function buildCallsOrThrow(): BuildCalls {
   return buildCalls;
 }
 
+/** The usage call (p9-usage-tracking, G7), set up with the build calls. */
+let usageCalls: UsageCalls | null = null;
+
+function usageCallsOrThrow(): UsageCalls {
+  if (usageCalls === null) throw new Error('the projects are not set up yet');
+  return usageCalls;
+}
+
 /** The spike agent's live context reads the dev project's watcher (D36), set up with the registry. */
 let devWatcher: SpecLockWatcher | null = null;
 
@@ -952,6 +967,22 @@ async function setUpProjects(): Promise<void> {
       }
     },
   });
+
+  // The usage store (p9-usage-tracking, D69) lives in app data beside the activity log: one file per month, kept for 13 months
+  // (pruned once here at start), and flushed before the app quits. Records survive Start build, a close and a removal.
+  const usageStore = createUsageStore({
+    rootDir: app.getPath('userData'),
+    logger: log,
+    now: () => Date.now(),
+    // A written batch tells the window which features' figures changed, so the cards read again.
+    onChanged: (records) => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      for (const changed of changedFeatures(records)) {
+        mainWindow.webContents.send(EVENT_CHANNELS.usageChanged, changed);
+      }
+    },
+  });
+  await usageStore.prune().catch(() => log.error('usage: old files could not be pruned'));
 
   const devProject: Project | undefined =
     devProjectRoot === undefined
@@ -1219,6 +1250,7 @@ async function setUpProjects(): Promise<void> {
     rootOf: (projectId) => createdRegistry.buildOptionsFor(projectId)?.root ?? null,
     ticketSourceOf: (projectId) => trackerService.ticketSource(projectId),
     health,
+    usage: usageStore,
     logRule: log,
     push: notifyChatRun,
     ids: () => randomUUID(),
@@ -1314,6 +1346,7 @@ async function setUpProjects(): Promise<void> {
     ticketSourceOf: (projectId) => trackerService.ticketSource(projectId),
     sessions: runStore,
     activity: activityStore,
+    usage: usageStore,
     health,
     log,
     changed: (projectId, feature) => {
@@ -1324,6 +1357,14 @@ async function setUpProjects(): Promise<void> {
       featureDocsCalls?.buildChanged(projectId, feature);
     },
     now: () => new Date(),
+  });
+  usageCalls = createUsageCalls({
+    isTrustedSender: senderOf,
+    stateOf: (projectId) => createdRegistry.stateOf(projectId),
+    store: usageStore,
+    sessionOf: (projectId, feature) => sessionStore.findByFeature(projectId, feature)?.id ?? null,
+    runningSince: (projectId, feature) => buildCallsOrThrow().runningSince(projectId, feature),
+    log,
   });
   // approve-spec: the amber receipt as before (D58), then a build waiting for its revision resumes with Mode 3 (D59).
   const approveSpec = createdRegistry.handlerFor('approve-spec');
@@ -1410,6 +1451,20 @@ async function setUpProjects(): Promise<void> {
   app.once('before-quit', () => {
     overview.close();
     createdRegistry.close();
+  });
+  // The usage records are flushed before the app quits (p9-usage-tracking, G3): the first quit waits for the write, then
+  // asks to quit again. A failed write is logged by the store and never blocks the quit.
+  let usageFlushed = false;
+  app.on('before-quit', (event) => {
+    if (usageFlushed) return;
+    event.preventDefault();
+    void usageStore
+      .flush()
+      .catch(() => undefined)
+      .finally(() => {
+        usageFlushed = true;
+        app.quit();
+      });
   });
 }
 

@@ -1,6 +1,16 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '../components/Button';
-import { SPEC_LOCKED_TEXT, featureStartedText, tokensText } from '../../shared/chat-run';
+import { SPEC_LOCKED_TEXT, featureStartedText } from '../../shared/chat-run';
+import {
+  buildTotalText,
+  liveTotal,
+  replyUsageText,
+  isEmptyTotal,
+  sessionSpanOf,
+  shippedLineText,
+  type UsageTotal,
+  type UsageView,
+} from '../../shared/usage';
 import { startReceiptText } from '../../shared/start-flow';
 import { chatSwitchText, type ModelSwitch } from '../../shared/model-switch';
 import {
@@ -71,6 +81,10 @@ export interface ChatBuildView {
   ship: ShipState | null;
   /** The review result (D60) while SUMMARY.md exists, or null: the review card draws under "Build finished". */
   review: ChatReview | null;
+  /** The latest build's time and cost (p9-usage-tracking, G7), or null when there is no record: the cards draw no line. */
+  usage?: UsageView | null;
+  /** The feature's total cost, for the shipped card, or null when it has no record. */
+  featureTotal?: UsageTotal | null;
 }
 
 /** The review result's card and the shipped card (D60): their figures, their actions and their texts. */
@@ -189,9 +203,24 @@ function ReplyNote({ message }: { message: ChatMessage }): ReactNode {
   }
   if (message.status === 'error') return null;
   if (message.tokens !== undefined) {
-    return <span className="chat-msg__meta">{tokensText(message.tokens)}</span>;
+    // The tokens and the cost (p9-usage-tracking, G7); an older message has the tokens only.
+    return (
+      <span className="chat-msg__meta">
+        {replyUsageText(message.tokens, message.cost, message.unpriced)}
+      </span>
+    );
   }
   return null;
+}
+
+/**
+ * The shipped card's line (p9-usage-tracking, G7): the session's clock time and the feature's cost. Null when the feature has
+ * no record, as for a build from before this work.
+ */
+function shippedUsageText(items: readonly ChatItem[], total: UsageTotal | null): string | null {
+  if (total === null || isEmptyTotal(total)) return null;
+  const span = sessionSpanOf(items);
+  return shippedLineText(span?.ms ?? null, span?.fromTicket ?? false, total);
 }
 
 /** What a message row needs of the session's cards: their answers, the open card, and the inputs' state (D53). */
@@ -441,7 +470,11 @@ export function ChatView({
         if (build.docs !== null && build.feature === item.feature) {
           rows.push(
             <li key={`build-${at}`} className="chat__card">
-              <BuildCard build={build.docs} onSeeEverySteps={build.onSeeEverySteps} />
+              <BuildCard
+                build={build.docs}
+                onSeeEverySteps={build.onSeeEverySteps}
+                usage={build.usage ?? null}
+              />
             </li>,
           );
         }
@@ -465,6 +498,7 @@ export function ChatView({
                 onCopyTicket={build.review.onCopyTicket}
                 onStartNextFeature={build.review.onStartNextFeature}
                 onOpenPullRequest={build.review.onOpenPullRequest}
+                usageText={shippedUsageText(items, build.featureTotal ?? null)}
               />
             </li>,
           );
@@ -499,6 +533,11 @@ export function ChatView({
             onReport={review.onReport}
             onSaveMessage={review.onSaveMessage}
             onSendChanges={review.onSendChanges}
+            usageText={
+              build.usage === null || build.usage === undefined
+                ? null
+                : buildTotalText(liveTotal(build.usage))
+            }
           />
         </li>,
       );

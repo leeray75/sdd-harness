@@ -343,10 +343,132 @@ describe('openai adapter stream handling', () => {
     const events = await drain(provider.stream(REQUEST));
     expect(events).toContainEqual({
       type: 'usage',
-      inputTokens: 10,
+      inputTokens: 6,
       outputTokens: 2,
       cacheReadTokens: 4,
     });
+  });
+});
+
+/** An SSE response that sends `body`, then fails the connection. */
+function brokenSseResponse(body: string): Response {
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(encoder.encode(body));
+    },
+    pull(controller) {
+      controller.error(new TypeError('connection reset'));
+    },
+  });
+  return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+}
+
+describe('openai adapter token counts (p9 G1)', () => {
+  function usageProvider(body: string) {
+    const fake = recordingFetch(() => sseResponse(body));
+    return createOpenAIProvider({
+      baseURL: BASE_URL,
+      key: SENTINEL,
+      maxRetries: 0,
+      fetch: fake.fetch,
+    });
+  }
+
+  function usageBody(details: unknown, prompt = 100): string {
+    return sse([
+      chunk({ content: 'ok' }, 'stop'),
+      {
+        id: 'c1',
+        choices: [],
+        usage: {
+          prompt_tokens: prompt,
+          completion_tokens: 7,
+          total_tokens: prompt + 7,
+          ...(details === undefined ? {} : { prompt_tokens_details: details }),
+        },
+      },
+    ]);
+  }
+
+  async function runBroken(body: string): Promise<{ events: StreamEvent[]; error: unknown }> {
+    const fake = recordingFetch(() => brokenSseResponse(body));
+    const provider = createOpenAIProvider({
+      baseURL: BASE_URL,
+      key: null,
+      maxRetries: 0,
+      fetch: fake.fetch,
+    });
+    const events: StreamEvent[] = [];
+    let error: unknown;
+    try {
+      for await (const event of provider.stream(REQUEST)) {
+        events.push(event);
+      }
+    } catch (thrown) {
+      error = thrown;
+    }
+    return { events, error };
+  }
+
+  it('counts cached and cache-write tokens once, out of the input count', async () => {
+    const events = await drain(
+      usageProvider(usageBody({ cached_tokens: 30, cache_write_tokens: 20 })).stream(REQUEST),
+    );
+    expect(events).toContainEqual({
+      type: 'usage',
+      inputTokens: 50,
+      outputTokens: 7,
+      cacheReadTokens: 30,
+      cacheWriteTokens: 20,
+    });
+  });
+
+  it('keeps absent counts absent', async () => {
+    const none = await drain(usageProvider(usageBody(undefined)).stream(REQUEST));
+    expect(none).toContainEqual({ type: 'usage', inputTokens: 100, outputTokens: 7 });
+    const onlyRead = await drain(usageProvider(usageBody({ cached_tokens: 10 })).stream(REQUEST));
+    expect(onlyRead).toContainEqual({
+      type: 'usage',
+      inputTokens: 90,
+      outputTokens: 7,
+      cacheReadTokens: 10,
+    });
+  });
+
+  it('never takes the input count below 0', async () => {
+    const events = await drain(
+      usageProvider(usageBody({ cached_tokens: 80, cache_write_tokens: 40 }, 100)).stream(REQUEST),
+    );
+    expect(events).toContainEqual({
+      type: 'usage',
+      inputTokens: 0,
+      outputTokens: 7,
+      cacheReadTokens: 80,
+      cacheWriteTokens: 40,
+    });
+  });
+
+  it('reports the counts that arrived once, before the error, when the stream fails', async () => {
+    const usageChunk = {
+      id: 'c1',
+      choices: [],
+      usage: { prompt_tokens: 12, completion_tokens: 3, total_tokens: 15 },
+    };
+    const body = `data: ${JSON.stringify(chunk({ content: 'ok' }))}\n\ndata: ${JSON.stringify(usageChunk)}\n\n`;
+    const { events, error } = await runBroken(body);
+    expect(error).toBeInstanceOf(ProviderError);
+    expect(events.filter((event) => event.type === 'usage')).toEqual([
+      { type: 'usage', inputTokens: 12, outputTokens: 3 },
+    ]);
+  });
+
+  it('reports nothing when no counts had arrived before the failure', async () => {
+    const { events, error } = await runBroken(
+      `data: ${JSON.stringify(chunk({ content: 'x' }))}\n\n`,
+    );
+    expect(error).toBeInstanceOf(ProviderError);
+    expect(events.some((event) => event.type === 'usage')).toBe(false);
   });
 });
 

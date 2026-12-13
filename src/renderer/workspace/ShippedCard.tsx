@@ -18,6 +18,8 @@ export interface ShippedCardProps {
   onStartNextFeature: () => Promise<NextBarOutcome>;
   /** Open pull request (D61): the same handler as the bar's. */
   onOpenPullRequest: () => Promise<NextBarOutcome>;
+  /** The time and cost, "32 minutes from ticket to push · $0.58" (p9-usage-tracking, G7); null or absent shows no line. */
+  usageText?: string | null;
 }
 
 export function ShippedCard({
@@ -27,6 +29,7 @@ export function ShippedCard({
   onCopyTicket,
   onStartNextFeature,
   onOpenPullRequest,
+  usageText = null,
 }: ShippedCardProps): ReactNode {
   const headingId = useId();
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -60,6 +63,7 @@ export function ShippedCard({
       <h3 id={headingId} className="shipped-card__title">
         {feature} shipped
       </h3>
+      {usageText === null ? null : <p className="shipped-card__sub">{usageText}</p>}
       <p className="shipped-card__label">Follow-ups</p>
       {followUps.length === 0 ? (
         <p className="shipped-card__none">No follow-ups</p>

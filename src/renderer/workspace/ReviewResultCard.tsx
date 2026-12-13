@@ -30,6 +30,8 @@ export interface ReviewResultCardProps {
   onSaveMessage: (text: string) => void;
   /** Sends the change notes: one item per line, already trimmed and non-blank. */
   onSendChanges: (items: string[]) => Promise<NextBarOutcome>;
+  /** The build's time and cost, "Build total 11 min 52 s · $0.46" (p9-usage-tracking, G7); null or absent shows no line. */
+  usageText?: string | null;
 }
 
 /** The non-blank lines of the notes field, trimmed: one change each. */
@@ -55,6 +57,7 @@ export function ReviewResultCard({
   onReport,
   onSaveMessage,
   onSendChanges,
+  usageText = null,
 }: ReviewResultCardProps): ReactNode {
   const labelId = useId();
   const messageId = useId();
@@ -208,6 +211,8 @@ export function ReviewResultCard({
           </>
         )}
       </div>
+
+      {usageText === null ? null : <p className="review-card__total">{usageText}</p>}
 
       {notesOpen && !committed && !readOnly ? (
         <form className="review-card__notes" onSubmit={sendNotes}>

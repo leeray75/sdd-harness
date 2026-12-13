@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 // The environment boundary (D41, p4-env-local, AC2). The scans read the source text, so they hold for
-// any later edit: only the environment's backends and the four app-data stores touch the file system
+// any later edit: only the environment's backends and the five app-data stores touch the file system
 // and child processes; only the environment reaches the network module; and no tool, command, agent
 // or agent-side file names the git module or a git member of an environment.
 
@@ -46,11 +46,12 @@ function mayTouchSystem(file: string): boolean {
     file === 'src/main/projects/store.ts' ||
     file === 'src/main/secrets/store.ts' ||
     file === 'src/main/sessions/store.ts' ||
-    file === 'src/main/activity/store.ts'
+    file === 'src/main/activity/store.ts' ||
+    file === 'src/main/usage/store.ts'
   );
 }
 
-describe('only the environment and the four app-data stores touch the file system (AC2)', () => {
+describe('only the environment and the five app-data stores touch the file system (AC2, D69)', () => {
   it('no file under src/main outside the allowed set imports node:fs, node:fs/promises or node:child_process', () => {
     const files = tsFiles('src/main');
     expect(files.length).toBeGreaterThan(40);
@@ -75,6 +76,7 @@ describe('only the environment and the four app-data stores touch the file syste
     expect(textOf('src/main/secrets/store.ts')).toMatch(/from 'node:fs'/);
     expect(textOf('src/main/sessions/store.ts')).toMatch(/from 'node:fs'/);
     expect(textOf('src/main/activity/store.ts')).toMatch(/from 'node:fs'/);
+    expect(textOf('src/main/usage/store.ts')).toMatch(/from 'node:fs'/);
   });
 });
 

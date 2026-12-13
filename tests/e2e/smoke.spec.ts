@@ -75,6 +75,7 @@ test('shell boots with the bridge and no Node access in the renderer', async () 
       'servers',
       'sessions',
       'tracker',
+      'usage',
       'window',
     ]);
 

@@ -21,7 +21,7 @@ Usage and cost tracking, budgets, the states not drawn, an accessibility pass, a
 
 ## In scope
 
-- Tokens and cost per feature, job and model; pricing configuration; self-hosted shows tokens only
+- Tokens and cost per feature, job and model; pricing configuration; self-hosted shows tokens only. Row 1 (`p9-usage-tracking`, D69) is built: every model request's tokens are recorded in a usage store in app data (13 months, one file per month), a cost is worked out from a shipped price table (the vendor's list price) where the model's name is known, and time and cost show under a chat reply, on the build, review result and shipped cards, and on the Builds page. The totals per feature, build, session, job and model are pure functions in `src/shared/usage.ts` for the next row to read.
 - Optional monthly budget per provider with an 80% warning
 - Every state in design-notes section 9
 - Accessibility pass against section 10
@@ -40,12 +40,12 @@ Usage and cost tracking, budgets, the states not drawn, an accessibility pass, a
 
 A starting point. Claude adjusts it in step 2 and you confirm.
 
-| #   | Feature              | Delivers                                    |
-| --- | -------------------- | ------------------------------------------- |
-| 1   | `p9-usage-tracking`  | Usage and cost model and display            |
-| 2   | `p9-budgets`         | Budgets and warnings                        |
-| 3   | `p9-states-and-a11y` | States not drawn and the accessibility pass |
-| 4   | `p9-pilot-builds`    | Signed builds, auto-update, pilot checklist |
+| #   | Feature              | Delivers                                      |
+| --- | -------------------- | --------------------------------------------- |
+| 1   | `p9-usage-tracking`  | Usage and cost model and display (built, D69) |
+| 2   | `p9-budgets`         | Budgets and warnings                          |
+| 3   | `p9-states-and-a11y` | States not drawn and the accessibility pass   |
+| 4   | `p9-pilot-builds`    | Signed builds, auto-update, pilot checklist   |
 
 ## Definition of done
 

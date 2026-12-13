@@ -102,12 +102,11 @@ describe('the Builds page body (G3, G6)', () => {
     expect(markup).toContain('task-row--now');
   });
 
-  it('draws the facts: Rounds "n of limit" and Spec "locked · v<n>"', () => {
+  it('draws the facts: Elapsed and Cost (a dash with no usage), Rounds "n of limit" and Spec "locked · v<n>"', () => {
     const markup = render(viewOf());
+    expect(markup).toContain('<dt>Elapsed</dt><dd>—</dd><dt>Cost</dt><dd>—</dd><dt>Rounds</dt>');
     expect(markup).toContain('<dt>Rounds</dt><dd>2 of 3</dd>');
     expect(markup).toContain('<dt>Spec</dt><dd>locked · v2</dd>');
-    expect(markup).not.toContain('Elapsed');
-    expect(markup).not.toContain('Cost');
   });
 
   it('draws the main column (rounds, agents, issues, files) and no placeholder (p7-rounds-agents-issues)', () => {

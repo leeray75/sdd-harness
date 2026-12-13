@@ -38,6 +38,8 @@
     "tests/unit/add-server-wizard.test.ts",
     "tests/unit/test-assign-step.test.ts",
     "tests/unit/model-view-card.test.tsx",
-    "tests/unit/offline-ui.test.ts"
+    "tests/unit/offline-ui.test.ts",
+    "tests/unit/usage-chat-reply-render.test.ts",
+    "tests/unit/usage-cards-render.test.ts"
   ]
 }

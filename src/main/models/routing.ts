@@ -44,6 +44,7 @@ import {
   SELF_HOSTED_REFUSAL,
   UNREACHABLE_MODEL_REFUSAL,
 } from '../../shared/self-hosted-only';
+import { providerKindOf, type UsageProviderKind } from '../../shared/usage';
 import { logRuleEvent, makeBlockedRequestEvent, type RuleLogger } from '../policy/rule-event';
 import type { DevModel } from '../chat/model';
 import { createHostGuard, type FetchLike } from './host-guard';
@@ -67,6 +68,8 @@ export interface BackupRoute {
   provider: Provider;
   model: string;
   providerId: string;
+  /** The provider's kind for the usage record and its price (p9-usage-tracking, G4). Unset reads as a private server: never priced. */
+  providerKind?: UsageProviderKind;
   blocked: () => number;
 }
 
@@ -81,6 +84,8 @@ export type RouteResult =
       provider: Provider;
       model: string;
       providerId: string | null;
+      /** The main provider's kind for the usage record and its price (p9-usage-tracking, G4). Unset reads as a private server: never priced. */
+      providerKind?: UsageProviderKind;
       source: RouteSource;
       blocked?: () => number;
       backup?: BackupRoute | null;
@@ -252,6 +257,7 @@ export function createModelRouter(deps: RoutingDeps): ModelRouter {
           provider: deps.dev.provider,
           model: deps.dev.model,
           providerId: null,
+          providerKind: 'dev',
           source: 'dev',
           blocked: () => 0,
           backup: null,
@@ -270,6 +276,7 @@ export function createModelRouter(deps: RoutingDeps): ModelRouter {
         provider: main.provider,
         model: plan.model,
         providerId: plan.providerId,
+        providerKind: providerKindOf(plan.provider),
         source: plan.source,
         blocked: main.blocked,
         backup:
@@ -279,6 +286,7 @@ export function createModelRouter(deps: RoutingDeps): ModelRouter {
                 provider: backup.provider,
                 model: plan.backup.model,
                 providerId: plan.backup.providerId,
+                providerKind: providerKindOf(plan.backup.provider),
                 blocked: backup.blocked,
               },
       };

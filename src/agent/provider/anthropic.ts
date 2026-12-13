@@ -310,6 +310,10 @@ async function* streamMessages(
       }
     }
   } catch (error) {
+    // The counts that had already arrived are reported once, before the error (G1).
+    if (sawUsage) {
+      yield { type: 'usage', ...usage };
+    }
     throw toProviderError(error);
   }
   if (sawUsage) {

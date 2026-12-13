@@ -54,6 +54,9 @@ import { UNREACHABLE_MODEL_REFUSAL } from '../../shared/self-hosted-only';
 import type { BackupRoute, RouteResult, RoutedJob } from '../models/routing';
 import { createFailover, type FailoverOptions } from '../models/failover';
 import type { ModelSwitch } from '../../shared/model-switch';
+import type { UsageProviderKind } from '../../shared/usage';
+import { createKeptUsage, meterRoute } from '../usage/meter';
+import type { UsageStore } from '../usage/store';
 
 /** The model of a job at its start: routing's resolution for the project (routing.ts, G1, G5). */
 export type ChatModelResolver = (projectId: string, job: RoutedJob) => Promise<RouteResult>;
@@ -66,6 +69,8 @@ interface RunModel {
   provider: Provider;
   model: string;
   providerId: string | null;
+  /** The provider's kind for the usage record (p9-usage-tracking, G4). */
+  providerKind?: UsageProviderKind;
   blocked: () => number;
   backup: BackupRoute | null;
 }
@@ -109,6 +114,11 @@ export interface ChatRunsOptions {
   health?: FailoverOptions['health'];
   /** The wait before the one retry (G2). Unset means a real 2-second timer. For tests only. */
   wait?: FailoverOptions['wait'];
+  /**
+   * The usage store (p9-usage-tracking, G4): every request of a reply that reports token counts makes one record. Unset
+   * means nothing is recorded.
+   */
+  usage?: Pick<UsageStore, 'record'>;
   /** Makes a run id, and a card id (D53). */
   ids: () => string;
   /** The clock. */
@@ -200,6 +210,9 @@ interface Live {
 interface Reply {
   text: string;
   tokens?: number;
+  /** The cost of the reply's priced requests in billionths of a dollar, and its tokens with no price (p9 G7). */
+  cost?: number;
+  unpriced?: number;
   status?: ChatReplyStatus;
   steps?: ChatStep[];
   ask?: AskCard;
@@ -323,6 +336,7 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
           provider: routed.provider,
           model: routed.model,
           providerId: routed.providerId,
+          ...(routed.providerKind === undefined ? {} : { providerKind: routed.providerKind }),
           blocked: routed.blocked ?? (() => 0),
           backup: routed.backup ?? null,
         },
@@ -470,29 +484,47 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
     const live: Live = { feature, spec: 'none' };
     await refreshLive(env, root, live);
     // One switch per reply (G2): the reply stays on the backup once it has moved, and the next reply tries the main first.
-    const failover = createFailover({
-      main: {
-        provider: run.model.provider,
-        model: run.model.model,
-        providerId: run.model.providerId,
-        blocked: run.model.blocked,
-      },
-      backup:
-        run.model.backup === null
-          ? null
-          : {
-              provider: run.model.backup.provider,
-              model: run.model.backup.model,
-              providerId: run.model.backup.providerId,
-              blocked: run.model.backup.blocked,
+    // Each model is metered on its own, below the switch (p9-usage-tracking, G4); the reply keeps the last report of each turn.
+    const kept = createKeptUsage();
+    const metered =
+      options.usage === undefined
+        ? null
+        : meterRoute(
+            run.model,
+            {
+              project: run.project,
+              job: 'planner',
+              feature: () => live.feature,
+              session: () => run.session,
+              build: () => null,
             },
-      health: options.health,
-      wait: options.wait,
-      onSwitch: (info) => {
-        run.switched = info;
-        push({ session: run.session, run: run.id, kind: 'switched', switched: { ...info } });
-      },
-    });
+            { store: options.usage, now: options.now, onRecord: kept.onRecord },
+          );
+    const failover = kept.wrap(
+      createFailover({
+        main: {
+          provider: metered?.main ?? run.model.provider,
+          model: run.model.model,
+          providerId: run.model.providerId,
+          blocked: run.model.blocked,
+        },
+        backup:
+          run.model.backup === null
+            ? null
+            : {
+                provider: metered?.backup ?? run.model.backup.provider,
+                model: run.model.backup.model,
+                providerId: run.model.backup.providerId,
+                blocked: run.model.backup.blocked,
+              },
+        health: options.health,
+        wait: options.wait,
+        onSwitch: (info) => {
+          run.switched = info;
+          push({ session: run.session, run: run.id, kind: 'switched', switched: { ...info } });
+        },
+      }),
+    );
     const runnerOptions: AppJobRunnerOptions = {
       env,
       root,
@@ -523,14 +555,38 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
     if (result.ok) {
       const streamed = result.streamed.trim() !== '' ? result.streamed : result.text;
       const total = result.usage.total;
-      const tokens = total === null ? undefined : total.inputTokens + total.outputTokens;
+      // The four counts do not overlap, so their sum is the reply's tokens (p9 G1).
+      const tokens =
+        total === null
+          ? undefined
+          : total.inputTokens +
+            total.outputTokens +
+            (total.cacheReadTokens ?? 0) +
+            (total.cacheWriteTokens ?? 0);
+      // The cost of the kept requests and the tokens with no price, beside the tokens (p9 G7). With no usage store, or no
+      // kept record, the reply keeps its tokens only.
+      const keptSummary = kept.summary();
+      const figures =
+        tokens === undefined
+          ? {}
+          : {
+              tokens,
+              ...(keptSummary.tokens === 0
+                ? {}
+                : {
+                    ...(keptSummary.tokens > keptSummary.unpricedTokens
+                      ? { cost: keptSummary.cost }
+                      : {}),
+                    unpriced: keptSummary.unpricedTokens,
+                  }),
+            };
       if (result.stopped === 'asked') {
         // A reply that asks keeps its text, which may be empty, and its tokens (D53).
         const asking = replyForAsk(streamed, result.asked);
-        if (asking !== null) return tokens === undefined ? asking : { ...asking, tokens };
+        if (asking !== null) return { ...asking, ...figures };
       }
       if (streamed.trim() === '') return { text: CHAT_RUN_TEXTS.emptyReply, status: 'error' };
-      return tokens === undefined ? { text: streamed } : { text: streamed, tokens };
+      return { text: streamed, ...figures };
     }
     if (run.unreachable) {
       return { text: CHAT_RUN_TEXTS.errors.unreachable, status: 'error' };

@@ -61,6 +61,12 @@
   color: var(--text-secondary);
 }
 
+.review-card__total {
+  margin: 0;
+  font-size: var(--size-meta);
+  color: var(--text-muted);
+}
+
 .review-card__commit {
   display: flex;
   flex-wrap: wrap;

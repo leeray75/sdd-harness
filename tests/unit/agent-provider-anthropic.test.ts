@@ -415,6 +415,69 @@ describe('anthropic adapter stream handling', () => {
   });
 });
 
+describe('anthropic adapter token counts (p9 G1)', () => {
+  function brokenResponse(body: string): Response {
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode(body));
+      },
+      pull(controller) {
+        controller.error(new TypeError('connection reset'));
+      },
+    });
+    return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  }
+
+  async function runBroken(body: string): Promise<{ events: StreamEvent[]; error: unknown }> {
+    const fake = recordingFetch(() => brokenResponse(body));
+    const events: StreamEvent[] = [];
+    let error: unknown;
+    try {
+      for await (const event of bearerProvider(fake).stream(REQUEST)) {
+        events.push(event);
+      }
+    } catch (thrown) {
+      error = thrown;
+    }
+    return { events, error };
+  }
+
+  it('counts the four kinds apart, input without the cached tokens', async () => {
+    const body = anthropicSse([
+      messageStart({
+        input_tokens: 40,
+        cache_read_input_tokens: 30,
+        cache_creation_input_tokens: 20,
+      }),
+      ['message_delta', { delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 6 } }],
+    ]);
+    const fake = recordingFetch(() => sseResponse(body));
+    const events = await drain(bearerProvider(fake).stream(REQUEST));
+    expect(events).toContainEqual({
+      type: 'usage',
+      inputTokens: 40,
+      outputTokens: 6,
+      cacheReadTokens: 30,
+      cacheWriteTokens: 20,
+    });
+  });
+
+  it('reports the counts that arrived once, before the error, when the stream fails', async () => {
+    const { events, error } = await runBroken(anthropicSse([messageStart({ input_tokens: 9 })]));
+    expect(error).toBeInstanceOf(ProviderError);
+    expect(events.filter((event) => event.type === 'usage')).toEqual([
+      { type: 'usage', inputTokens: 9, outputTokens: 1 },
+    ]);
+  });
+
+  it('reports nothing when no counts had arrived before the failure', async () => {
+    const { events, error } = await runBroken('');
+    expect(error).toBeInstanceOf(ProviderError);
+    expect(events.some((event) => event.type === 'usage')).toBe(false);
+  });
+});
+
 describe('anthropic adapter errors', () => {
   it('maps 401 to auth, with no retry when maxRetries is 0', async () => {
     const fake = recordingFetch(() => errorResponse(401));
