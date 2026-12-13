@@ -15,7 +15,7 @@
 // rate-limit failure gets the same single retry, and any failure left ends the request with the backup's error: there is
 // no third model.
 //
-// A reply that already started (some event reached the caller) is dropped before a retry or a switch with one `restart`
+// A reply that already started (some event but a token report reached the caller) is dropped before a retry or a switch with one `restart`
 // event (G3). Stop during the 2-second wait ends the request at once as `aborted`. The wait is injected, so tests do not
 // sleep. Main only. Nothing here reads a key or an address, and no text of a failure is kept: only its kind.
 
@@ -118,7 +118,8 @@ export function createFailover(options: FailoverOptions): Provider {
         { ...request, model: target.model },
         signal,
       )) {
-        started = true;
+        // A token report alone is not the start of a reply (p9-usage-tracking, G4), so it sends no `restart`.
+        if (event.type !== 'usage') started = true;
         yield event;
       }
       return { ok: true };

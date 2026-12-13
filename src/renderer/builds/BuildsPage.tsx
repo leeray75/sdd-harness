@@ -34,6 +34,8 @@ import { ActivityLog } from './ActivityLog';
 import { RoundLimitScreen } from './RoundLimitScreen';
 import { SpecProblemScreen, SuggestedChangeBlock } from './SpecProblemScreen';
 import type { ActivityRecord } from '../../shared/build-activity';
+import { costFactText, elapsedFactText, liveTotal, type UsageView } from '../../shared/usage';
+import { useNow, useUsageFigures } from '../workspace/usage-hooks';
 import './BuildsPage.css';
 
 // The Builds page (p7-tasks-panel, F5, G1 to G6, Design Build.dc.html). It shows the build of the feature the Workspace
@@ -55,6 +57,8 @@ export const BUILDS_TEXTS = {
   backToWorkspace: 'Back to the Workspace',
   ledger: 'Build ledger',
   factsLabel: 'Build facts',
+  elapsed: 'Elapsed',
+  cost: 'Cost',
   rounds: 'Rounds',
   spec: 'Spec',
   proposedNote: 'Added only if you approve the changed spec.',
@@ -78,6 +82,15 @@ export function buildsFactsOf(tasks: BuildTasks): { rounds: string; spec: string
   const rounds = tasks.rounds === null ? '—' : `${tasks.rounds.current} of ${tasks.rounds.limit}`;
   const spec = tasks.specVersion === null ? '—' : `locked · v${tasks.specVersion}`;
   return { rounds, spec };
+}
+
+/**
+ * The page's Elapsed and Cost facts (p9-usage-tracking, G7): the build's working time, counted up while a step runs, and its
+ * cost in the fixed texts. Each reads "—" when there is nothing to show.
+ */
+export function usageFactsOf(usage: UsageView | null): { elapsed: string; cost: string } {
+  const total = usage === null ? null : liveTotal(usage);
+  return { elapsed: elapsedFactText(total?.workMs ?? 0), cost: costFactText(total) };
 }
 
 export interface BuildsViewProps {
@@ -106,6 +119,8 @@ export interface BuildsViewProps {
   sideSuggestion?: ReactNode;
   /** The Activity log of the side panel, under the facts (p7-activity-log, G7); null or absent when none. */
   activity?: ReactNode;
+  /** The latest build's time and cost (p9-usage-tracking, G7); null or absent shows "—" for both facts. */
+  usage?: UsageView | null;
   /** build-ledger.md's text, for the Build ledger reader; null when absent. */
   ledgerText: string | null;
   /** The project could not be read: the page shows the last documents read, with the fixed text. */
@@ -176,6 +191,7 @@ export function BuildsView({
   mainScreen = null,
   sideSuggestion = null,
   activity = null,
+  usage = null,
   ledgerText,
   unreachable,
   loaded,
@@ -200,6 +216,7 @@ export function BuildsView({
   }
   const stepper = node === null ? null : stepperOf({ kind: 'feature', node, questionOpen: false });
   const facts = tasks === null ? null : buildsFactsOf(tasks);
+  const usageFacts = usageFactsOf(usage);
   return (
     <div className="builds-page">
       <div className="builds-page__column">
@@ -254,6 +271,10 @@ export function BuildsView({
             ) : null}
           </section>
           <dl className="builds-page__facts" aria-label={BUILDS_TEXTS.factsLabel}>
+            <dt>{BUILDS_TEXTS.elapsed}</dt>
+            <dd>{usageFacts.elapsed}</dd>
+            <dt>{BUILDS_TEXTS.cost}</dt>
+            <dd>{usageFacts.cost}</dd>
             <dt>{BUILDS_TEXTS.rounds}</dt>
             <dd>{facts.rounds}</dd>
             <dt>{BUILDS_TEXTS.spec}</dt>
@@ -398,6 +419,10 @@ export function BuildsPage({
   }, [projectId, feature, key]);
   const activityRecords = activity !== null && activity.key === key ? activity.records : [];
 
+  // The build's time and cost (p9-usage-tracking, G7), counted up once a second while a step runs.
+  const usageFigures = useUsageFigures(projectId, feature);
+  const usageNow = useNow(usageFigures !== null && usageFigures.runningSince !== null);
+
   const current = read !== null && read.key === key ? read : null;
   const docs = current?.docs ?? null;
   const ledgerText = docs === null ? null : docs.build.ledgerText;
@@ -532,6 +557,11 @@ export function BuildsPage({
       mainScreen={screen}
       sideSuggestion={sideSuggestion}
       activity={<ActivityLog records={activityRecords} />}
+      usage={
+        usageFigures === null
+          ? null
+          : { total: usageFigures.build, runningSince: usageFigures.runningSince, now: usageNow }
+      }
       ledgerText={ledgerText}
       unreachable={current?.unreachable ?? false}
       loaded={current !== null}

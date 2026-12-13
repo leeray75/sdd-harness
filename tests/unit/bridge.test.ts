@@ -76,6 +76,7 @@ describe('the preload bridge', () => {
       'servers',
       'sessions',
       'tracker',
+      'usage',
       'window',
     ]);
   });
@@ -245,5 +246,23 @@ describe('the models member (p8-add-server, D65)', () => {
     const changes = [{ job: 'writer' as const, slot: 'model' as const, ref: null }];
     await harness.models.assign(changes);
     expect(electron.invoke).toHaveBeenLastCalledWith('harness:models-assign', changes);
+  });
+});
+
+describe('the usage member (p9-usage-tracking, G7)', () => {
+  beforeEach(async () => {
+    electron.invoke.mockReset();
+    electron.invoke.mockResolvedValue({ ok: true });
+    await import('../../src/preload/index');
+  });
+
+  it('exposes the call and the push, and sends only the two request fields', async () => {
+    const harness = electron.exposed.get('harness') as HarnessBridge;
+    expect(Object.keys(harness.usage).sort()).toEqual(['get', 'onChanged']);
+    await harness.usage.get({ project: 'p', feature: 'f', extra: 1 } as never);
+    expect(electron.invoke).toHaveBeenLastCalledWith('harness:usage', {
+      project: 'p',
+      feature: 'f',
+    });
   });
 });

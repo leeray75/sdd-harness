@@ -44,6 +44,7 @@ import type { LedgerFile } from './spec-docs';
 import type { CarrySummaryResult, OpenPullRequestResult } from './next-feature';
 import type { PathId } from './workflow';
 import type { ActivityRecord } from './build-activity';
+import type { UsageChanged, UsageFigures } from './usage';
 import type { ProviderCheck, ModelsSnapshot } from './models-overview';
 import type {
   ConnectionRequest,
@@ -217,6 +218,7 @@ export const IPC_CHANNELS = {
   buildState: 'harness:build-state',
   buildChanges: 'harness:build-changes',
   buildActivity: 'harness:build-activity',
+  usage: 'harness:usage',
   featureDocs: 'harness:feature-docs',
   featureDocsWatch: 'harness:feature-docs-watch',
   storySource: 'harness:story-source',
@@ -245,6 +247,7 @@ export const EVENT_CHANNELS = {
   featureDocsChanged: 'harness:feature-docs-changed',
   buildChanged: 'harness:build-changed',
   buildActivityChanged: 'harness:build-activity-changed',
+  usageChanged: 'harness:usage-changed',
   modelsChanged: 'harness:models-changed',
 } as const;
 
@@ -298,6 +301,16 @@ export interface HarnessWindowControls {
 
 /** Everything the renderer can call. Later subtasks add members here. */
 export interface HarnessBridge {
+  /**
+   * The usage figures of a feature (p9-usage-tracking, G7): its latest build's total, its own total and the start of the
+   * running step. Main checks the sender and the request; a refusal, an unknown project and a feature with no records read as
+   * empty figures.
+   */
+  usage: {
+    get(request: { project: string; feature: string }): Promise<UsageFigures>;
+    /** Calls `cb` with the project and feature when a feature's figures changed. Returns a function that removes it. */
+    onChanged(cb: (event: UsageChanged) => void): () => void;
+  };
   getVersion(): Promise<string>;
   platform: HarnessPlatform;
   window: HarnessWindowControls;

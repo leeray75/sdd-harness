@@ -216,6 +216,8 @@ function messageLine(message: ChatMessage): string {
     at: message.at,
   };
   if (message.tokens !== undefined) line['tokens'] = message.tokens;
+  if (message.cost !== undefined) line['cost'] = message.cost;
+  if (message.unpriced !== undefined) line['unpriced'] = message.unpriced;
   if (message.status !== undefined) line['status'] = message.status;
   if (message.steps !== undefined) line['steps'] = message.steps;
   if (message.ask !== undefined) line['ask'] = message.ask;
@@ -271,6 +273,8 @@ function kindOfLine(parsed: unknown): unknown {
 interface CheckedReply {
   text: string;
   tokens?: number;
+  cost?: number;
+  unpriced?: number;
   status?: ChatReplyStatus;
   steps?: ChatStep[];
   ask?: AskCard;
@@ -280,8 +284,11 @@ interface CheckedReply {
 /** The assistant reply the runs save (D52): its text, and its tokens or its stop or error status (D53: steps and card). */
 export interface AssistantReply {
   text: string;
-  /** Input plus output tokens of an answered reply. */
+  /** The tokens of an answered reply: the sum of its input, output and cache counts. */
   tokens?: number;
+  /** The cost of the reply's priced requests in billionths of a dollar, and its tokens with no price (p9 G7). */
+  cost?: number;
+  unpriced?: number;
   /** Set on a reply that was stopped or failed. */
   status?: ChatReplyStatus;
   /** The progress steps, 1 to 31 (D53). */
@@ -605,6 +612,13 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     if (reply.tokens !== undefined) {
       if (!Number.isSafeInteger(reply.tokens) || reply.tokens < 0) return null;
       checked.tokens = reply.tokens;
+      // The cost and the unpriced tokens belong to an answered reply that has its tokens (p9 G7).
+      for (const key of ['cost', 'unpriced'] as const) {
+        const figure = reply[key];
+        if (figure === undefined) continue;
+        if (!Number.isSafeInteger(figure) || figure < 0) return null;
+        checked[key] = figure;
+      }
     }
     if (reply.status !== undefined) {
       if (reply.status !== 'stopped' && reply.status !== 'error') return null;
@@ -910,6 +924,8 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
           at: now(),
         };
         if (checked.tokens !== undefined) message.tokens = checked.tokens;
+        if (checked.cost !== undefined) message.cost = checked.cost;
+        if (checked.unpriced !== undefined) message.unpriced = checked.unpriced;
         if (checked.status !== undefined) message.status = checked.status;
         if (checked.steps !== undefined) message.steps = checked.steps;
         if (checked.switched !== undefined) message.switched = checked.switched;

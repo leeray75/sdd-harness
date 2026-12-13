@@ -15,6 +15,7 @@ import {
   type StorySourceResult,
 } from '../shared/bridge';
 import type { ActivityRecord } from '../shared/build-activity';
+import type { UsageChanged, UsageFigures } from '../shared/usage';
 import type { ModelsSnapshot, ProviderCheck } from '../shared/models-overview';
 import type {
   ConnectionRequest,
@@ -186,6 +187,23 @@ const harness: HarnessBridge = {
       ipcRenderer.on(EVENT_CHANNELS.buildActivityChanged, listener);
       return () => {
         ipcRenderer.removeListener(EVENT_CHANNELS.buildActivityChanged, listener);
+      };
+    },
+  },
+  // The usage figures of a feature (p9-usage-tracking, G7). The call passes only its two fields; main checks the rest.
+  usage: {
+    get: (request: { project: string; feature: string }) =>
+      ipcRenderer.invoke(IPC_CHANNELS.usage, {
+        project: request.project,
+        feature: request.feature,
+      }) as Promise<UsageFigures>,
+    onChanged: (cb: (event: UsageChanged) => void) => {
+      const listener = (_event: IpcRendererEvent, payload: UsageChanged) => {
+        cb(payload);
+      };
+      ipcRenderer.on(EVENT_CHANNELS.usageChanged, listener);
+      return () => {
+        ipcRenderer.removeListener(EVENT_CHANNELS.usageChanged, listener);
       };
     },
   },

@@ -21,6 +21,12 @@
   color: var(--green-text);
 }
 
+.shipped-card__sub {
+  margin: 0;
+  font-size: var(--size-meta);
+  color: var(--text-muted);
+}
+
 .shipped-card__label {
   margin: 0;
   font-size: var(--size-label);

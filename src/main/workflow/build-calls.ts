@@ -9,6 +9,7 @@
 // environment only, and the runner comes from the app's factory (app-runner.ts). Logs name the outcome, never a path,
 // a title or a text.
 
+import { randomUUID } from 'node:crypto';
 import type { HumanActionSender } from '../human/channel';
 import type { Environment } from '../env/types';
 import type { Approval } from '../../shared/spec-detect';
@@ -37,6 +38,8 @@ import { cleanModelName, type ModelSwitch } from '../../shared/model-switch';
 import type { RouteResult, RoutedJob } from '../models/routing';
 import { createBuildController, type BuildController, type BuildOutcome } from './build-loop';
 import { createAppJobRunner, type AppJobRunnerOptions } from './app-runner';
+import { meterRoute } from '../usage/meter';
+import type { UsageStore } from '../usage/store';
 
 /** The project's connection state, as the registry reports it. */
 type Connection = 'connected' | 'unreachable';
@@ -77,6 +80,13 @@ export interface BuildCallsDeps {
    * activity call reads it.
    */
   activity: Pick<ActivityStore, 'record' | 'read' | 'clear'>;
+  /**
+   * The usage store (p9-usage-tracking, G3, G4): each Start build adds a `build` record, each model request that reports
+   * token counts one `request` record, and each writer or reviewer step one `step` record. Unset means nothing is recorded.
+   */
+  usage?: Pick<UsageStore, 'record'>;
+  /** Makes the id of a Start build (G4). Unset means a random UUID. For tests only. */
+  newBuildId?: () => string;
   /** The main log: the rule events of the build's jobs, and the outcome lines. */
   log: RuleLogger;
   /** Called after each change of a build: the overview and the window are told (the caller's concern). */
@@ -110,6 +120,11 @@ export interface BuildCalls {
    * unknown project reads as an empty list.
    */
   activity(sender: HumanActionSender, raw: unknown): Promise<ActivityRecord[]>;
+  /**
+   * When the feature's running writer or reviewer step began, in milliseconds since the epoch, or null when no step is
+   * running (p9-usage-tracking, G7). The window counts the elapsed time up from it.
+   */
+  runningSince(projectId: string, feature: string): number | null;
   /** The feature's controller, live or not; undefined when no build was started in this run. */
   controllerOf(projectId: string, feature: string): BuildController | undefined;
   /**
@@ -144,6 +159,8 @@ function keyOf(projectId: string, feature: string): string {
 export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
   const controllers = new Map<string, BuildController>();
   const createRunner = deps.createRunner ?? createAppJobRunner;
+  /** The start time of each feature's running step (G7), by the controller's key. */
+  const stepStarts = new Map<string, number>();
 
   /** The feature's controller when it is live (its node is not build-done). */
   function liveController(projectId: string, feature: string): BuildController | undefined {
@@ -171,14 +188,31 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
     routes: { writer: RouteOk; reviewer: RouteOk },
     recorder: ActivityRecorder,
     onSwitch: (job: 'writer' | 'reviewer', info: ModelSwitch) => void,
+    buildId: string,
   ): Promise<JobRunner> {
     const live: { spec: SpecState } = { spec: 'none' };
     // One switch per job for the whole build (p8-backup-switch-over, G2): the writer and the reviewer each stay on their
     // backup once they have moved, change rounds included, and neither one's switch changes the other's model.
-    const failoverOf = (job: 'writer' | 'reviewer', route: RouteOk): Provider =>
-      createFailover({
+    const failoverOf = (job: 'writer' | 'reviewer', route: RouteOk): Provider => {
+      // Each model is metered on its own, below the switch (p9-usage-tracking, G4). The build id is the Start build's, and it
+      // stays the same through the change rounds and revisions of this runner.
+      const metered =
+        deps.usage === undefined
+          ? null
+          : meterRoute(
+              route,
+              {
+                project: projectId,
+                job,
+                feature: () => feature,
+                session: () => null,
+                build: () => buildId,
+              },
+              { store: deps.usage, now: () => deps.now().getTime() },
+            );
+      return createFailover({
         main: {
-          provider: route.provider,
+          provider: metered?.main ?? route.provider,
           model: route.model,
           providerId: route.providerId,
           blocked: route.blocked,
@@ -187,7 +221,7 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
           route.backup == null
             ? null
             : {
-                provider: route.backup.provider,
+                provider: metered?.backup ?? route.backup.provider,
                 model: route.backup.model,
                 providerId: route.backup.providerId,
                 blocked: route.backup.blocked,
@@ -196,6 +230,7 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
         wait: deps.wait,
         onSwitch: (info) => onSwitch(job, info),
       });
+    };
     const runnerOf = (job: 'writer' | 'reviewer', route: RouteOk) =>
       createRunner({
         env,
@@ -215,7 +250,28 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
       } catch {
         live.spec = 'locked';
       }
-      return request.job === 'reviewer' ? reviewer(request) : writer(request);
+      // A step's length runs from the job's start to its end, any way it ends (G4). A pause or a wait for the user happens
+      // between steps, so it is in none.
+      const key = keyOf(projectId, feature);
+      const started = deps.now().getTime();
+      stepStarts.set(key, started);
+      try {
+        return await (request.job === 'reviewer' ? reviewer(request) : writer(request));
+      } finally {
+        stepStarts.delete(key);
+        const ended = deps.now().getTime();
+        if (deps.usage !== undefined && (request.job === 'writer' || request.job === 'reviewer')) {
+          deps.usage.record({
+            kind: 'step',
+            at: ended,
+            project: projectId,
+            feature,
+            build: buildId,
+            job: request.job,
+            ms: Math.max(0, ended - started),
+          });
+        }
+      }
     };
   }
 
@@ -338,6 +394,8 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
         const recorder = recorderFor(project, feature);
         // The controller does not exist until the runners do: a switch is passed to it once it is made (G5).
         const holder: { controller: BuildController | null } = { controller: null };
+        // A new random id at each Start build; its change rounds and revisions keep it (p9-usage-tracking, G4).
+        const buildId = (deps.newBuildId ?? randomUUID)();
         const runner = await runnerFor(
           place.env,
           place.root,
@@ -346,6 +404,7 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
           routes,
           recorder,
           (job, info) => holder.controller?.modelSwitched(job, info),
+          buildId,
         );
         const created = await createBuildController({
           env: place.env,
@@ -366,6 +425,13 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
         });
         if (!created.ok) return refused(created.reason);
         holder.controller = created.controller;
+        deps.usage?.record({
+          kind: 'build',
+          at: deps.now().getTime(),
+          project,
+          feature,
+          build: buildId,
+        });
         // Start build clears the latest build's activity log (D62). A failed clear is logged; the build still starts.
         await deps.activity
           .clear(project, feature)
@@ -460,6 +526,10 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
         deps.log.error('build: the activity log could not be read');
         return [];
       }
+    },
+
+    runningSince(projectId, feature) {
+      return stepStarts.get(keyOf(projectId, feature)) ?? null;
     },
 
     controllerOf(projectId, feature) {

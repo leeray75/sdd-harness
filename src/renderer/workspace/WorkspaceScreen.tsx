@@ -29,6 +29,7 @@ import { CHAT_RUN_REASONS, type ChatRunEvent, type RunState } from '../../shared
 import { nextBarOf, NEXT_BAR_TEXTS, type NextBarInput } from '../../shared/next-bar';
 import type { BuildStateResult, FeatureBuild, ShipState } from '../../shared/bridge';
 import { ChatView, type ChatBuildView, type ChatReview, type LiveReply } from './ChatView';
+import { useNow, useUsageFigures } from './usage-hooks';
 import { parseSummary, type SummaryFile } from '../../shared/spec-docs';
 import { reviewHeadlines } from '../../shared/documents-pane';
 import { LockChip, TicketChip } from './HeaderChips';
@@ -770,6 +771,10 @@ export function WorkspaceScreen({
       offDocs();
     };
   }, [activeId, featureName]);
+  // The time and cost of the feature's build (p9-usage-tracking, G7): read again on a push, and counted up once a second while
+  // a step runs.
+  const usageFigures = useUsageFigures(activeId, featureName);
+  const usageNow = useNow(usageFigures !== null && usageFigures.runningSince !== null);
   const buildView = buildRead !== null && buildRead.key === buildKey ? buildRead : null;
   const buildDocs = buildView?.docs ?? null;
   const buildState = buildView?.state ?? null;
@@ -1048,6 +1053,15 @@ export function WorkspaceScreen({
           onChoice: (choice) => (choice === 'revise' ? reviseNow() : resumeNow(choice)),
           ship: buildShip,
           review: reviewCard,
+          usage:
+            usageFigures === null
+              ? null
+              : {
+                  total: usageFigures.build,
+                  runningSince: usageFigures.runningSince,
+                  now: usageNow,
+                },
+          featureTotal: usageFigures === null ? null : usageFigures.feature,
         };
 
   const nextBarNode =

@@ -14,7 +14,7 @@ Status: in progress · Started: 2026-12-13
 
 ## Decisions added
 
-- (none yet)
+- **D69** (row 1, `p9-usage-tracking`): the usage store as the fifth app-data store, the price table and its date, who is priced, the fixed cost, working time and the 13 months.
 
 ## Decide during planning
 
@@ -41,7 +41,14 @@ Found while orienting:
 
 ## Follow-ups
 
-- (none yet)
+- **From row 1 (`p9-usage-tracking`):**
+  - Row 2 reads `UsageStore.read()` and the pure totals in `src/shared/usage.ts` (`groupTotals`, `featureTotal`, `buildTotal`, `sessionTotal`); the price table is `src/shared/model-prices.ts`. It is shipped data with its date and two source addresses, so price editing there overrides it; past records keep the cost they were given.
+  - A cost is the vendor's list price. A gateway's own price, a fast, batch or regional price and a discount are not seen.
+  - The shipped table must be read again from the two vendor pages when prices change, until row 2 lets the user edit it. Models that are not in the table show tokens only.
+  - Kept differences, listed in `docs/design-notes.md`: no time per review round, no estimate before a build, no "Session total" line, the review result card's "Build total" is a line in the card and not in a message footer.
+  - A server that reports no token counts makes no record, so its work is missing from the totals. A crash loses up to half a second of records and the step it interrupts.
+  - The usage of Test models and Test connection is not recorded (they belong to no project or job).
+  - Runtime checks for a person with a real model: a chat reply and a build against a hosted model show a cost that matches the vendor's own usage page to within list-price rounding; a model behind a gateway shows tokens only unless its name is in the table.
 
 ## Phase summary
 

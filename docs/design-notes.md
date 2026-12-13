@@ -284,7 +284,7 @@ Labels above fields (12px, `text/muted`). Inputs 38–40px, `bg/app` fill, `bord
 
 ### Kept differences from the planner chat design (p5-planner-chat, AC5 and AC6)
 
-- **No cost figure.** The design's `$` figure under the card is not built: the chat shows the token count only, because no price table or price source is in the app (D52 leaves a price out, and the spec's alternatives record why).
+- **The cost figure is built since p9-usage-tracking (D69).** The line under an answered reply reads "14.2k tokens · $0.06", with the unpriced part named when only some of it has a price, and the tokens alone for a server marked private, a model with no known price and an older message. See "Built and kept differences (p9-usage-tracking)" below.
 - **Stop is on the Next bar,** not in the message box. p6-next-bar (D58) moved it there, and Send is disabled while a reply is written.
 - **The No providers banner is above the pages,** in the app shell, not on each screen's own header, so one banner covers every page while no model is connected. It follows the store live (p8-routing-and-self-hosted-only, D67): the window reads the model state again on each models change and on each projects change, so the banner appears when the last planner model is removed and goes when one is saved, with no restart. It shows only while no planner model exists app-wide; a project's refusal is shown where its job starts, not in the banner.
 - **The banner and the error card use the amber and red tokens of §2,** with no new hex value.
@@ -305,7 +305,7 @@ Labels above fields (12px, `text/muted`). Inputs 38–40px, `bg/app` fill, `bord
 
 Checked against `design/png/Build.png` at 1440 by 900 during a build (the capture is `test-results/build-view/builds-page-building.png` from `tests/e2e/build-view.spec.ts`). The layout, header, stepper, Tasks panel and facts follow the design. These differ, each with its reason:
 
-- **No Elapsed and no Cost lines.** The app does not time or price a build (phase 8 covers cost), as in the build card.
+- **Elapsed and Cost are built since p9-usage-tracking (D69).** The facts show them above Rounds; see "Built and kept differences (p9-usage-tracking)" below.
 - **No measured value on an Issue left row, and "round n" instead of "fixed in round n".** The ledger does not record the measured value, and a finding is not tied to a task, so the row shows the round that confirmed the task.
 - **Back to chat is a secondary button, not a text link.** It is a real `button` with a visible focus ring (AC6).
 - **A Build ledger button in the header.** It is in the spec (G1) and the design has none. It opens the same reader as See every step did before.
@@ -317,7 +317,7 @@ Checked against `design/png/Build.png` at 1440 by 900 during a build (the captur
 
 The main column, its agent cards, round cards, issues table, files list and the page's Next bar follow `design/screens/Build.dc.html` and `design/png/Build.png`. The capture for the comparison is `test-results/build-view/builds-page-main.png` (the CI e2e, `tests/e2e/build-view.spec.ts`, test (g), at 1440 by 900). These differ, each with its reason:
 
-- **No per-round timing (no "4 min 12 s" on a round card).** The ledger records no times, and phase 8 covers cost; the round card shows its verdict and finding count instead.
+- **No per-round timing (no "4 min 12 s" on a round card).** The usage records time per writer and reviewer step, not per review round (a non-goal of p9-usage-tracking); the round card shows its verdict and finding count instead.
 - **A round's worker line says what the ledger holds.** "Found issues · 2 findings" and "Passed · 0 findings" replace "Review found 2 issues" and "Wrote code · 7 files" (the ledger has no per-round file count), and the live round reads "Reviewer is checking it" without a criteria range, since the ledger holds no progress through the criteria.
 - **The reader shows "not used", not a model.** The build gives the reader no model, so its card has none to show.
 - **The reviewer and the reader also show "no spec edits" and "no network".** The spec gives every job those three grey chips; the design lists only what differs for each job.
@@ -325,7 +325,7 @@ The main column, its agent cards, round cards, issues table, files list and the 
 - **A finding's criterion is read from its problem text.** The design shows the criterion as given; the ledger gives it as the AC ids the problem names, or the review's failing criteria, or a dash.
 - **Issue statuses "rejected" and "open" have their own words.** The design draws only "fixed in round 2" and "checking"; the other two follow the spec's status rules.
 - **Ask for changes and Start next feature go back to the Workspace from the Builds page.** Both need the Workspace's notes card and carried summary, so the page returns to the feature's chat, where the same button runs. "Not now" and "Not yet" also return to the chat, where the message box is; the page has none.
-- **No Elapsed or Cost.** The elapsed time and the cost are phase 8.
+- **Elapsed and Cost are built since p9-usage-tracking (D69).** See "Built and kept differences (p9-usage-tracking)" below.
 
 Checked against the captures of the local e2e run (`test-results/build-view/builds-page-main.png`, test (g), and `builds-page-build.png`, test (h), both at 1440 by 900; the CI run captures the same). Beyond the list above, the captures show these differences, each with its reason:
 
@@ -335,7 +335,7 @@ Checked against the captures of the local e2e run (`test-results/build-view/buil
 - **One file is one full-width row.** The design's nine files sit in two columns; the list is an auto-fit grid, so a single file takes the row and nine files take two columns.
 - **An empty issues table keeps its header and says "No issues found in this revision yet."** The design draws no empty state; the row is a full-width cell.
 - **The Next bar shows the state the build is in.** Test (g) is an interrupted build (Start build only), and test (h) is a build waiting on the result (Approve & push, Ask for changes, Not yet). The design shows its own sample state (Back to chat and Pause).
-- **The reader's card and the Tasks rows follow the earlier list.** The reader shows "not used", and the Tasks panel has no Elapsed, Cost or Activity, as above.
+- **The reader's card and the Tasks rows follow the earlier list.** The reader shows "not used", and the Tasks panel itself holds no Elapsed or Cost; they are in the facts under it.
 
 ### Kept differences from the Build designs (p7-decision-screens, G5)
 
@@ -343,7 +343,7 @@ The three Build screens were captured at 1440 by 900 by the e2e (`test-results/b
 
 - **The choice wording is the app's own.** "Revise the spec", "Continue as a deviation" and "Stop the build" on the pause, and "Ask for changes", "Approve & push" and "Not yet" on the limit, where the design says "Update the spec", "Keep the spec as it is", "Stop build", "Approve as it is" and "Not yet". The Workspace's cards and the Next bar use the app's words, so the two places agree (D63).
 - **The open-issue table has no Measured and no Limit column.** The reviewer's report gives an issue, its severity and its location; the table shows those, and the failing criteria under it (D63).
-- **No Elapsed and no Cost in the facts.** The app does not time or price a build; both are phase 8.
+- **Elapsed and Cost in the facts are built since p9-usage-tracking (D69).** On the limit screen they show the build's working time and its cost, as Build3Limit does (see "Built and kept differences (p9-usage-tracking)" below).
 - **The diff is shown only after Revise.** Before a choice the suggested change is the hint (the reviewer's suggested fix), not a drafted diff. Claude drafts a revision only after the person chooses Revise the spec, which keeps the build loop's transitions unchanged (D63).
 - **The proposed row shows only while a revision waits.** The design lists the drafted task (T8, "proposed") under the pause; the app has no drafted task until Revise, so the Tasks panel shows the rows of the current `tasks.md` at the pause.
 - **The pause's banner line is the record's text**, "The reviewer found: <problem> (spec line: …). The code so far is kept, uncommitted.", not the design's longer sentence, which needs the reviewer's own prose.
@@ -362,19 +362,34 @@ The Activity panel follows the aside of `design/screens/Build.dc.html` and the d
 - **No test counts.** The design's "ran npm test · 41 passed" reads "ran <program> · passed" here: counts are not parsed from command output, only passed or failed (D62).
 - **"wrote" for every write.** The design's "created tests/auth/logout.test.ts" needs the write's result to say the file was created. The write tool's result does not say so, so each write reads "wrote <path>" until it does.
 - **Tokens, not the design's hex values.** The panel's colours are the tokens of §2 (the log box is `--bg-app`, the rule and failed text `--red-text`), so the shade differs slightly from the design's values, with the same roles.
-- **No elapsed or cost in the panel.** The design's side facts for time and cost are phase 8 (the Builds facts keep only Rounds and Spec, as p7-tasks-panel does).
+- **Elapsed and Cost are in the facts above the panel,** since p9-usage-tracking (D69), not in the Activity panel itself, as the design has them.
 - **The rule line shows the full target and the full reason.** The design's refused line reads "blocked: writer tried to edit SPECS.md (spec is locked)"; the panel reads "blocked: writer tried to edit docs/specs/build-demo/SPECS.md (not allowed: the spec is approved; spec files are read-only)". The target is the sanitized rule target (a path, cut at 200 characters, D31), and the reason is the policy's fixed text; shortening either would write words the policy does not give. In the 380 to 440 px panel the line wraps over about four lines. Kept.
 - **One line in the capture.** The capture is taken at the fake build's first refused call, so the log shows that one rule line; the design shows a mixed sequence of file, test and rule lines. This is the state of the fake run, not a layout difference.
 
 ### Kept differences from the review and shipped designs (p6-review-and-ship, AC9)
 
 - **No "tests pass" number.** The four numbers are criteria pass, files changed, review rounds and issues fixed. Nothing records a test count (a writer's word is not a run), so the review rounds stand in for it.
-- **No time or cost lines** on the review or shipped cards; they wait for phase 8 (models and cost).
+- **The time and cost lines are built since p9-usage-tracking (D69)** on the review result card and the shipped card; see "Built and kept differences (p9-usage-tracking)" below for where each sits.
 - **No View diff.** The changed lines are not offered from the review card; the Report tab and the changed files are the review's record.
 - **Files changed is in SUMMARY's body,** as the list of its changes table, not a list with line counts.
 - **No "Claude · time" header on the review card.** The card is drawn in the chat column without the assistant's avatar and time line, as the cards of the build are; Flow5Done draws it under a Claude message.
 - **The commit row is inline, not boxed.** The message in mono and its Edit button sit in one row under the tiles, not in a bordered box.
 - **No check tile on the shipped card.** The shipped card has its title in green and the follow-ups, with no check icon tile as Flow6Closed draws.
+
+### Built and kept differences (p9-usage-tracking, G7, AC12)
+
+**Built so far (p9-usage-tracking, D69).** Time and cost show in the five places the designs draw them: the line under an answered chat reply, the build card, the review result card, the shipped card and the Builds page facts. Every cost is the vendor's list price (D69). The texts are fixed in `src/shared/usage.ts` (G6): "$0.31", "<$0.01" under one cent, "$0.31 + 12.4k tokens" when only some tokens have a price, "12.4k tokens" when none has, and a working time such as "6 min 40 s". A model with no known price and a server marked private never read "$0.00": they show tokens only. A build from before this work has no records, so its cards show no line and the facts read "—". While a step runs, the build card's and the facts' time count up once a second; the figure is plain text, in no `aria-live` region.
+
+The five places were compared with `Main.png`, `Flow4Building.png`, `Flow5Done.png`, `Flow6Closed.png`, `Build.png` and `Build3Limit.png` at 1440 by 900. The captures are `test-results/usage/` (`main.png`, `flow4-building.png`, `flow5-done.png`, `flow6-closed.png`, `build.png`, `build3-limit.png`, and the card clips `card-build-head.png`, `card-review.png` and `card-shipped.png`) from `tests/e2e/usage.spec.ts`. The shipped card's subtitle, the Builds facts and the chat note match the designs' text, size and token colours. These differ, each with its reason:
+
+- **The captures show the fake server's small numbers.** A fake reply of a few hundred tokens reads "1 s · <$0.01" or "6 s · <$0.01", not "6 min 40 s · $0.31". The fake server is priced as `gpt-4o`, so its figures are real list prices of very small requests. The text formats are checked in the unit tests with the designs' own values.
+- **The build card's line sits beside the title "Build".** The design's card title is "Review round 2 of 3", and the line sits after it, with See every step on the same row. The app keeps its card (a "Build" title, the round cards, the tasks bar and See every step in the foot), so the line follows the title.
+- **The review result card draws "Build total 11 min 52 s · $0.46" as its own muted line** at the foot of the card. Flow5Done draws it in the footer row of the Claude message beside the Copy reply icon; the app's card is not a message and has no Copy, so the line sits inside the card.
+- **No "Session total · $0.58" line under the shipped card.** It repeats the figure of the shipped card's subtitle (the feature's total), so it is left out.
+- **The shipped card's time is "from start to push" unless the session started from a ticket.** The walk starts from an idea, so its capture reads "1 minute from start to push · <$0.01", where the design's ticket-started session reads "32 minutes from ticket to push · $0.58". The time is the clock time from the session's first item to its last "Approved the result" receipt, not working time.
+- **The design's Elapsed is working time.** "Elapsed" on the facts adds up the writer's and the reviewer's steps only (pauses, waits for the user and time with the app closed are in none), so it can read less than the clock time since Start build.
+- **No time per review round and no estimate.** The round card keeps its verdict and finding count, and the Who does what card has no "About 10 min · $0.30–0.60" line. Both are non-goals of p9-usage-tracking.
+- **The Build3Limit facts keep Spec where the design draws Tests.** The row "Tests 43 of 44 pass" needs a test count the app does not record (see the review result card's list above); Elapsed and Cost above Rounds match.
 
 ### Models and agents (page 3)
 
@@ -575,8 +590,8 @@ The build's cards and bar were compared with Flow3Approved (the "Who does what" 
 - **The "Who does what" card's subtitle names the source of the job's model** (p8-routing-and-self-hosted-only, D67): "from your defaults" for Use my defaults, "self-hosted only" for a project set to Self-hosted only, and "from the app's dev model" for the dev fallback. The subtitle is not the design's longer line.
 - **Change is disabled, with its reason shown in the card** ("Change models in Models and agents"). The design's Change opens the model picker, which is not built (D67 leaves it out); the reason points to the Models and agents page, where the assignments are made.
 - **Each job's row shows its own model, or its refusal in place of the model name.** A job the project's policy refuses shows the fixed refusal text in its row. Reads big files shows "Not used yet", because no job runs it yet.
-- **The card has no estimate line,** and each row shows the model name only, not the model's detail line (its server and its cost). The cost and the estimate need the models and settings, and the app has no cost figure until then.
-- **The build card has no time and no cost line** ("6 min 40 s · $0.31" in Flow4Building). The app does not time or price a build yet; the round cards, the tasks' progress and the outcome are the part it shows.
+- **The card has no estimate line,** and each row shows the model name only, not the model's detail line (its server and its price). The estimate ("About 10 min · $0.30–0.60") is a non-goal of p9-usage-tracking, and a model's price is not shown on its row.
+- **The build card's time and cost line is built since p9-usage-tracking (D69)** ("6 min 40 s · $0.31" in Flow4Building); see "Built and kept differences (p9-usage-tracking)" below.
 - **The round cards show "Writing code" or "Reviewing"** for the live round, as the ledger's phase says, and "Round n only if needed" for the later rounds while the build runs. No round card shows a per-step detail, such as "Fixed both issues", because the ledger does not record one.
 - **The choice cards show a plain one-line text per choice** (two lines in the design), and the confirm button is one button for the choice that is selected, not a button per card.
 
@@ -588,7 +603,7 @@ The walk (`tests/e2e/full-walk.spec.ts`) captures the five moments of the design
 - **Flow3 Approved (`flow3-approved.png`).** The same header omissions. The blue bar's tile shows a dot where the design draws an arrow: an icon, not a token, and not drawn yet.
 - **Flow4 Building (`flow4-building.png`).** The capture is taken when the build has just started (round 1 now, 0 of 2 done); the design shows round 2 with 5 of 7 done. The data differs and the layout matches: the stepper, the round tiles, the Building bar with See every step and Pause. The header omissions as above.
 - **Flow5 Done (`flow5-done.png`).** The review card's line reads "Build finished" where the design reads "Build finished · all checks passed": the line text is a fixed event text (D60), and the outcome suffix needs a fact the spec does not define. The commit row has no ticket prefix in the walk (no ticket). The documents pane starts collapsed at 1440 by 900 (D57, phase 6 check 2); the design shows it open. The header omissions as above.
-- **Flow6 Closed (`flow6-closed.png`).** The closed bar's three buttons carry no icons (the design draws an external-link icon on Open pull request and a copy icon on Copy ticket). The shipped card's time and cost line ("32 minutes from ticket to push · $0.58") and the session total are phase 8, as the spec says. The card's title and follow-ups come from the walk's feature, not the design's.
+- **Flow6 Closed (`flow6-closed.png`).** The closed bar's three buttons carry no icons (the design draws an external-link icon on Open pull request and a copy icon on Copy ticket). The shipped card's time and cost line ("32 minutes from ticket to push · $0.58") is built since p9-usage-tracking (D69); the design's "Session total" line is not (see "Built and kept differences (p9-usage-tracking)" below). The card's title and follow-ups come from the walk's feature, not the design's.
 
 ## 8. Rules the app enforces (and the UI must show)
 

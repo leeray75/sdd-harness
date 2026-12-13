@@ -171,6 +171,8 @@ Acceptance:
 - Tokens and cost per feature, job and model; self-hosted models show tokens only.
 - Optional monthly budget per provider with a warning at 80%.
 
+Built so far (`p9-usage-tracking`, D69): every model request that reports token counts is recorded, with its project, feature, session or build, job, provider, model and four token counts (input, output, cache read, cache write, which never overlap), in a usage store in app data, one file per month, kept for 13 months. A cost is worked out when the request is recorded, from a price table of Claude and OpenAI text models read from the vendors' pages on 2026-12-13; it is **the vendor's list price**, so a gateway's own price or a discount is not seen. It is shown for a hosted provider, for a server that is not marked private and for the dev model, when the model's name is in the table; a server marked private, and a name the table does not have, show tokens only. Time and cost show under an answered chat reply, on the build card, the review result card and the shipped card, and as Elapsed and Cost on the Builds page; a partly priced total reads "$0.31 + 12.4k tokens". Elapsed is working time: the writer's and the reviewer's steps only. The Usage and budgets tab (totals per feature, job and model, price editing and the monthly budget) and the pilot metrics come in the next rows of Phase 9.
+
 ## Non-functional requirements
 
 | Area               | Requirement                                                                                                                                                                      |

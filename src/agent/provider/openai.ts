@@ -185,14 +185,26 @@ function finishCalls(slots: Map<number, PendingCall>): ToolCall[] {
     }));
 }
 
+/**
+ * One meaning for the counts (p9-usage-tracking G1): `inputTokens` leaves out the cached tokens, so
+ * the four counts do not overlap. The vendor's prompt count includes the cache reads and writes,
+ * so both are taken out of it, never below 0. A count the server does not send stays absent.
+ */
 function toUsage(usage: OpenAI.CompletionUsage): Usage {
+  const details = usage.prompt_tokens_details;
+  const cached = details?.cached_tokens;
+  const written = details?.cache_write_tokens;
+  const cachedCount = typeof cached === 'number' ? cached : 0;
+  const writtenCount = typeof written === 'number' ? written : 0;
   const result: Usage = {
-    inputTokens: usage.prompt_tokens,
+    inputTokens: Math.max(0, usage.prompt_tokens - cachedCount - writtenCount),
     outputTokens: usage.completion_tokens,
   };
-  const cached = usage.prompt_tokens_details?.cached_tokens;
   if (typeof cached === 'number') {
     result.cacheReadTokens = cached;
+  }
+  if (typeof written === 'number') {
+    result.cacheWriteTokens = written;
   }
   return result;
 }
@@ -256,6 +268,10 @@ async function* streamChat(
       }
     }
   } catch (error) {
+    // The counts that had already arrived are reported once, before the error (G1).
+    if (usage) {
+      yield { type: 'usage', ...usage };
+    }
     if (error instanceof ProviderError) {
       throw error;
     }

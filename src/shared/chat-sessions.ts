@@ -59,8 +59,12 @@ export interface ChatMessage {
   text: string;
   /** Milliseconds since the epoch. */
   at: number;
-  /** Input plus output tokens of an answered assistant reply (D52). */
+  /** The tokens of an answered assistant reply: the sum of its input, output and cache counts (D52, p9 G1). */
   tokens?: number;
+  /** The cost of the reply's priced requests in billionths of a US dollar (p9-usage-tracking, G7). Absent on an older line. */
+  cost?: number;
+  /** The reply's tokens that have no price (p9 G7). Absent on an older line. */
+  unpriced?: number;
   /** Set on an assistant reply that was stopped or failed; absent on an answered one (D52). */
   status?: ChatReplyStatus;
   /** The progress steps of a reply, saved when it had any (p5-chat-blocks, D53). */
@@ -504,7 +508,7 @@ function hasKeysWithOptional(
 export function parseMessageLine(value: unknown): ChatParse<ChatMessage> {
   const record = plainRecord(value);
   const required = ['kind', 'id', 'role', 'text', 'at'];
-  const optional = ['tokens', 'status', 'steps', 'ask', 'switched'];
+  const optional = ['tokens', 'cost', 'unpriced', 'status', 'steps', 'ask', 'switched'];
   if (record === null || !hasKeysWithOptional(record, required, optional)) {
     return refuse(CHAT_REASONS.request);
   }
@@ -526,6 +530,13 @@ export function parseMessageLine(value: unknown): ChatParse<ChatMessage> {
   if ('tokens' in record) {
     if (!isTime(record['tokens'])) return refuse(CHAT_REASONS.request);
     message.tokens = record['tokens'];
+  }
+  // The cost and the unpriced tokens come with the tokens only; an older line has neither (p9 G7).
+  for (const key of ['cost', 'unpriced'] as const) {
+    if (!(key in record)) continue;
+    const figure = record[key];
+    if (!('tokens' in record) || !isTime(figure)) return refuse(CHAT_REASONS.request);
+    message[key] = figure;
   }
   if ('status' in record) {
     const status = record['status'];

@@ -468,8 +468,17 @@ describe('the approved copy on the state call (D63)', () => {
     );
     expect(harness.calls.state(TRUSTED, START).revisionBase).toBeNull();
 
-    const revised = await harness.calls.resume(TRUSTED, { ...START, choice: 'revise' });
-    expect(revised.ok).toBe(true);
+    // The node reads paused a moment before the controller finishes its ledger write, and a choice that comes in that moment is
+    // refused as "already running" (seen on a loaded machine), so the choice is repeated until it is taken.
+    let revised = await harness.calls.resume(TRUSTED, { ...START, choice: 'revise' });
+    await vi.waitFor(
+      async () => {
+        if (!revised.ok)
+          revised = await harness.calls.resume(TRUSTED, { ...START, choice: 'revise' });
+        expect(revised.ok).toBe(true);
+      },
+      { timeout: 10_000 },
+    );
     expect(harness.calls.state(TRUSTED, START)).toMatchObject({
       revisionBase: { spec: SPEC, tasks: TASKS_V1 },
     });

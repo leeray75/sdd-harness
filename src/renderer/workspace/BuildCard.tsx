@@ -1,13 +1,15 @@
 import type { ReactNode } from 'react';
 import { Button } from '../components/Button';
 import type { FeatureBuild } from '../../shared/bridge';
+import { liveTotal, timeAndCostText, type UsageView } from '../../shared/usage';
 import './BuildCard.css';
 
 // The build card (p6-build-start, D59, Design §7 step 5, Flow4Building): drawn under the latest "Started the build"
 // receipt of the feature, from the build's documents read. It shows one card per round up to the limit (done rounds with
 // their verdict, the live round outlined in blue with its phase, and the later rounds dashed), the tasks' progress bar,
-// and See every step. After the build the live outline is gone and the outcome line shows. No time and no cost line
-// (the kept differences of design-notes §7).
+// and See every step. After the build the live outline is gone and the outcome line shows. The time and the cost of the build sit
+// beside the title (p9-usage-tracking, G7, Flow4Building): the working time counts up while a step runs, and a build with no
+// usage records shows no line.
 
 /** The fixed texts of the card. */
 export const BUILD_CARD_TEXTS = {
@@ -30,9 +32,11 @@ export interface BuildCardProps {
   build: FeatureBuild;
   /** Opens the build ledger in the reader (See every step). */
   onSeeEverySteps: () => void;
+  /** The build's time and cost (p9-usage-tracking, G7); null or absent shows no line. */
+  usage?: UsageView | null;
 }
 
-export function BuildCard({ build, onSeeEverySteps }: BuildCardProps): ReactNode {
+export function BuildCard({ build, onSeeEverySteps, usage = null }: BuildCardProps): ReactNode {
   const ledger = build.ledger;
   const limit = ledger.limit ?? 3;
   // A paused build keeps its controller, so it is live, but it is not working: no live outline, and its pause is in text.
@@ -78,11 +82,15 @@ export function BuildCard({ build, onSeeEverySteps }: BuildCardProps): ReactNode
       );
     }
   }
+  const usageLine = usage === null ? null : timeAndCostText(liveTotal(usage));
   const outcome =
     !live && ledger.outcome !== null ? BUILD_CARD_TEXTS.outcome[ledger.outcome] : null;
   return (
     <section className="build-card" role="group" aria-label={BUILD_CARD_TEXTS.heading}>
-      <h3 className="build-card__title">{BUILD_CARD_TEXTS.heading}</h3>
+      <div className="build-card__head">
+        <h3 className="build-card__title">{BUILD_CARD_TEXTS.heading}</h3>
+        {usageLine === null ? null : <span className="build-card__usage">{usageLine}</span>}
+      </div>
       {rounds.length === 0 ? null : <ol className="build-card__rounds">{rounds}</ol>}
       <div className="build-card__tasks">
         <div
