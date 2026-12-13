@@ -1,14 +1,14 @@
 # Phase 8 progress: Models and agents (F6)
 
-Status: in progress · Started: 2026-12-10
+Status: done · Started: 2026-12-10 · Finished: 2026-12-12
 
-| #   | Feature                         | Goal                                                                                                                                                                                                                                          | Status  | Spec                                                           | Commit                             |
-| --- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | -------------------------------------------------------------- | ---------------------------------- |
-| 1   | p8-providers-overview           | A provider store in app data (keys in the keychain), the saved "Who does what" with a backup per job, and the Models page overview: provider cards, the Add a self-hosted server card, Who does what with warnings, the read-only tools table | done    | [SUMMARY](../specs/p8-providers-overview/SUMMARY.md)           | `95df297` (PR #60; work `059eb59`) |
-| 2   | p8-add-server                   | The Add a server wizard's first two steps (preset cards, name, address, optional key and headers, the private-server checkbox), saving the server and its key, Test connection (listing), and Add provider for Anthropic and OpenAI keys      | done    | [SUMMARY](../specs/p8-add-server/SUMMARY.md)                   | `0db28fe` (PR #62; work `3807795`) |
-| 3   | p8-test-and-assign              | The three probes per model (chat, use tools, the new edit a file and run tests), context and speed, good-for labels, the wizard's Test and assign step and the assignment rules (a model that fails tool use can't write or review code)      | done    | [SUMMARY](../specs/p8-test-and-assign/SUMMARY.md)              | `fbeedc4` (PR #63; work `349b4c6`) |
-| 4   | p8-routing-and-self-hosted-only | The planner chat and build jobs use the saved assignments instead of the dev spike model (D52), a per-project override including "self-hosted only", enforced in the provider client, with a test that no request leaves the configured hosts | done    | [SUMMARY](../specs/p8-routing-and-self-hosted-only/SUMMARY.md) | `9843e34` (PR #64; work `00acd6c`) |
-| 5   | p8-backup-switch-over           | The provider offline state (red agent card and model button), the switch to the job's backup model when a provider fails, logged in the activity log, and the three Models screens checked against their designs                              | pending |                                                                |                                    |
+| #   | Feature                         | Goal                                                                                                                                                                                                                                          | Status | Spec                                                           | Commit                                        |
+| --- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------------------------------------------- | --------------------------------------------- |
+| 1   | p8-providers-overview           | A provider store in app data (keys in the keychain), the saved "Who does what" with a backup per job, and the Models page overview: provider cards, the Add a self-hosted server card, Who does what with warnings, the read-only tools table | done   | [SUMMARY](../specs/p8-providers-overview/SUMMARY.md)           | `95df297` (PR #60; work `059eb59`)            |
+| 2   | p8-add-server                   | The Add a server wizard's first two steps (preset cards, name, address, optional key and headers, the private-server checkbox), saving the server and its key, Test connection (listing), and Add provider for Anthropic and OpenAI keys      | done   | [SUMMARY](../specs/p8-add-server/SUMMARY.md)                   | `0db28fe` (PR #62; work `3807795`)            |
+| 3   | p8-test-and-assign              | The three probes per model (chat, use tools, the new edit a file and run tests), context and speed, good-for labels, the wizard's Test and assign step and the assignment rules (a model that fails tool use can't write or review code)      | done   | [SUMMARY](../specs/p8-test-and-assign/SUMMARY.md)              | `fbeedc4` (PR #63; work `349b4c6`)            |
+| 4   | p8-routing-and-self-hosted-only | The planner chat and build jobs use the saved assignments instead of the dev spike model (D52), a per-project override including "self-hosted only", enforced in the provider client, with a test that no request leaves the configured hosts | done   | [SUMMARY](../specs/p8-routing-and-self-hosted-only/SUMMARY.md) | `9843e34` (PR #64; work `00acd6c`)            |
+| 5   | p8-backup-switch-over           | The provider offline state (red agent card and model button), the switch to the job's backup model when a provider fails, logged in the activity log, and the three Models screens checked against their designs                              | done   | [SUMMARY](../specs/p8-backup-switch-over/SUMMARY.md)           | `7f7ec5f` (PR #65; work `45603ed`, `7fc7238`) |
 
 ## Decisions added
 
@@ -63,7 +63,30 @@ Found while orienting, for the row that needs it:
 - **Row 5:** `tests/unit/model-view-card.test.tsx` is not run by Vitest, whose include is `tests/unit/**/*.test.ts` (it is only type-checked, by `tsconfig.web.json`). New render tests are named `.test.ts` and use `createElement`; the old file could be renamed and its tests run.
 - **Row 5:** a backup that is the same provider as a main model that is offline is still tried (the switch does not read the offline record), and a failed backup request marks its own provider offline after its retry.
 - **Row 3:** the pull request's CI ([run 48848636135](https://github.com/leeray75/sdd-harness/actions/runs/48848636135)) passed every job.
+- **Row 5, white scroll bars:** the app draws the system's light scroll bars on its dark pages (no `color-scheme` is set), and at 1280 by 800 the Models page shows two. Not caused by this row; phase 9's states and accessibility work can fix it.
+- **Row 5, a slow test fixed on the pull request:** the one retry waits 2 seconds, so `planner-chat.spec.ts`'s server-error case could pass its 5-second limit on a slow runner. It now waits up to 20 seconds. The pull request's CI ([run 49040616211](https://github.com/leeray75/sdd-harness/actions/runs/49040616211)) passed every job, with no test retried.
+- **Session export:** no session export exists yet. The feature that adds one must keep keys out of it (PRD F6).
 
 ## Phase summary
 
-(written when the phase is done)
+Phase 8 is done (2026-12-12). Models and agents works from adding a server to running a build on it:
+
+- **The overview:** provider cards, Who does what with a backup per job and its warnings, and the read-only tools table. Providers are kept in app data, with their keys in the keychain (row 1, D64).
+- **Adding models:** the Add a self-hosted server wizard with its presets, the Add provider dialog for Anthropic and OpenAI, Remove, and Test connection (row 2, D65).
+- **Test and assign:** three tests per model, the "Good for" labels, and the rule that a model that did not pass Use tools can't write or review code (row 3, D66).
+- **Routing and Self-hosted only:** each job uses its saved model, and a Self-hosted only project can't send a request to any other host (row 4, D67).
+- **The backup:** a failing model hands its job to its backup after one retry, the app says so, and an offline provider shows in red (row 5, D68).
+
+Definition of done:
+
+- **All F6 acceptance criteria pass:**
+  - **Keys never appear in logs, project files or exported sessions:** every log line goes through the redactor (`redact.test.ts`, `model-key.test.ts`); no key is in `models.json` or on the page (`models.spec.ts`); the jobs hold the key in memory only (D67). No session export exists yet.
+  - **With "self-hosted only", no request leaves the configured hosts:** `self-hosted-only.test.ts`, also with a failing server and its backup.
+- **The three screens match their designs:** compared at 1440 by 900 with `Providers.png`, `Models2Add.png` and `Models3Test.png` in row 5. The kept differences are in design-notes §7.
+- **With self-hosted only, a test proves no request leaves the configured hosts:** the same test.
+
+Decisions added: D64 to D68. Left for later:
+
+- **The Custom model policy** (each project choosing its own model per job), and changing a model from the Workspace;
+- **the live suite** (`pnpm test:live`) against real servers, which no row ran;
+- the follow-ups above (none blocks phase 9).

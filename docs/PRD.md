@@ -163,7 +163,7 @@ Built so far, continued (`p8-backup-switch-over`, D68): a failing model hands it
 
 Acceptance:
 
-- [ ] Keys never appear in logs, project files or exported sessions.
+- [x] Keys never appear in logs, project files or exported sessions. (No session export exists yet; the feature that adds one must keep this.)
 - [x] With "self-hosted only", no request leaves the configured hosts.
 
 ### F7 · Usage and cost

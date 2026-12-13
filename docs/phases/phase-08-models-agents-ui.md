@@ -55,7 +55,7 @@ Row 3 was built as `p8-test-and-assign` (D66): the three probes per model (the n
 
 ## Definition of done
 
-- [ ] All F6 acceptance criteria pass
+- [x] All F6 acceptance criteria pass (the evidence is in the phase summary of [`phase-08-progress.md`](phase-08-progress.md#phase-summary))
 - [x] The three screens match their designs (checked in `p8-backup-switch-over`, D68; the kept differences are in `docs/design-notes.md`)
 - [x] With self-hosted only, a test proves no request leaves the configured hosts (`tests/unit/self-hosted-only.test.ts`, D67; extended for a failing server and its backup in D68)
 
