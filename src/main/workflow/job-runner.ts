@@ -30,6 +30,11 @@ export interface JobRunRequest {
   history: Message[];
   /** Receives each streamed text chunk, in order (D52). */
   onText?: (text: string) => void;
+  /**
+   * Called when a reply restarts after a retry or a switch (p8-backup-switch-over, G3), with the text to keep: the earlier
+   * replies' text. The runner's own streamed copy is set to it first. A throw is caught.
+   */
+  onRestart?: (kept: string) => void;
   /** Stops the run when set (D52). */
   signal?: AbortSignal;
   /**
@@ -183,6 +188,15 @@ export function createInProcessJobRunner(options: JobRunnerOptions): JobRunner {
       streamed += text;
       request.onText?.(text);
     };
+    // A reply that restarts drops its own part of the streamed copy (G3); the earlier replies stay.
+    const onRestart = (kept: string): void => {
+      streamed = kept;
+      try {
+        request.onRestart?.(kept);
+      } catch {
+        // The window's text is best effort; the run does not depend on it.
+      }
+    };
     // A throwing step report must not fail the run (D53), as with the rule events.
     const report = (name: string, args: Record<string, unknown>, allowed: boolean): void => {
       if (request.onToolCall === undefined || name === 'ask_user') return;
@@ -249,6 +263,7 @@ export function createInProcessJobRunner(options: JobRunnerOptions): JobRunner {
         prompt: request.task,
         callTool,
         onText,
+        onRestart,
         maxTurns: options.maxTurns ?? TURN_CAPS[request.job],
         history: request.history,
         signal: request.signal,

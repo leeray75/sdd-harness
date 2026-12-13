@@ -36,6 +36,11 @@ export interface LoopInput {
   callTool: CallTool;
   /** Receives each streamed text chunk, in order. */
   onText: (text: string) => void;
+  /**
+   * Called when a reply restarts (p8-backup-switch-over, G3). The argument is the text to keep: the text of the run's
+   * earlier replies, with none of the dropped reply. A caller that shows the streamed text sets it to this value.
+   */
+  onRestart?: (kept: string) => void;
   /** Most model requests this run makes. A value below 1 or not an integer means MAX_TURNS. */
   maxTurns?: number;
   /** Earlier messages of the same job's conversation, sent before the prompt. Not changed. */
@@ -88,8 +93,15 @@ interface Reply {
   usage: Usage | null;
 }
 
-/** Streams one reply. Text goes to onText as it arrives; tool calls and usage are collected. */
-async function streamReply(input: LoopInput, messages: Message[]): Promise<Reply> {
+/**
+ * Streams one reply. Text goes to onText as it arrives; tool calls and usage are collected. A `restart` event drops this
+ * reply's text, tool calls and usage so far and calls `restarted`; the earlier replies are not touched.
+ */
+async function streamReply(
+  input: LoopInput,
+  messages: Message[],
+  restarted: () => void,
+): Promise<Reply> {
   const stream = input.provider.stream(
     {
       model: input.model,
@@ -118,6 +130,12 @@ async function streamReply(input: LoopInput, messages: Message[]): Promise<Reply
           usage = toUsage(event);
           break;
         case 'done':
+          break;
+        case 'restart':
+          text = '';
+          calls.length = 0;
+          usage = null;
+          restarted();
           break;
       }
     }
@@ -223,7 +241,8 @@ export async function runAgentLoop(input: LoopInput): Promise<LoopResult> {
   const usageOf = (): LoopUsage => ({ perTurn: [...perTurn], total });
   for (let turn = 1; turn <= cap; turn++) {
     throwIfAborted(input.signal);
-    const reply = await streamReply(input, messages);
+    // `streamed` holds the earlier replies only until this one ends, so it is the text a restart keeps.
+    const reply = await streamReply(input, messages, () => input.onRestart?.(streamed));
     throwIfAborted(input.signal);
     text = reply.text;
     streamed += reply.text;

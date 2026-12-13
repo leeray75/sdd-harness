@@ -20,6 +20,13 @@ export interface FakeReply {
   chunkDelayMs?: number;
   /** When set, the answer is this HTTP status with a small JSON error body, and no stream. */
   status?: number;
+  /**
+   * When set, the answer breaks off: after this many events it waits `breakDelayMs` and then destroys the connection, so
+   * the reply stops half way (p8-backup-switch-over, AC8).
+   */
+  breakAfterEvents?: number;
+  /** Milliseconds to wait before a break. Default 0. */
+  breakDelayMs?: number;
 }
 
 /** One request the server received: its path and its parsed JSON body (null when it is not JSON). */
@@ -92,11 +99,18 @@ export async function startFakeSseServer(fallback: FakeReply): Promise<FakeSseSe
       connection: 'keep-alive',
     });
     const delay = reply.chunkDelayMs ?? 0;
+    let sent = 0;
     for (const event of eventsOf(reply.file ?? 'hello.sse')) {
       if (res.destroyed) return;
+      if (reply.breakAfterEvents !== undefined && sent >= reply.breakAfterEvents) {
+        await sleep(reply.breakDelayMs ?? 0);
+        res.destroy();
+        return;
+      }
       if (delay > 0) await sleep(delay);
       if (res.destroyed) return;
       res.write(event);
+      sent += 1;
     }
     res.end();
   }

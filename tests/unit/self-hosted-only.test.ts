@@ -100,7 +100,8 @@ function assignmentsFor(providerId: string): Assignments {
 /** The fake network: the chat stream for the planner, a 400 for the build (so it ends at its first job). */
 function fakeNetwork() {
   const seen: string[] = [];
-  const state = { failing: false };
+  // `down` holds origins that answer 500, a server error (p8-backup-switch-over, AC6).
+  const state = { failing: false, down: new Set<string>() };
   const fetchFake = vi.fn(async (input: unknown) => {
     const url =
       typeof input === 'string'
@@ -109,6 +110,12 @@ function fakeNetwork() {
           ? input.href
           : (input as Request).url;
     seen.push(url);
+    if ([...state.down].some((origin) => url.startsWith(`${origin}/`))) {
+      return new Response('{"error":{"message":"down"}}', {
+        status: 500,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
     if (state.failing) {
       return new Response('{"error":{"message":"refused"}}', {
         status: 400,
@@ -124,10 +131,13 @@ function fakeNetwork() {
   return { fetchFake: fetchFake as unknown as typeof globalThis.fetch, seen, state };
 }
 
-function storeOf(assignments: Assignments): Pick<ModelStore, 'get' | 'list' | 'assignments'> {
+function storeOf(
+  assignments: Assignments,
+  providers: ModelProvider[] = PROVIDERS,
+): Pick<ModelStore, 'get' | 'list' | 'assignments'> {
   return {
-    get: (id) => PROVIDERS.find((provider) => provider.id === id) ?? null,
-    list: () => PROVIDERS,
+    get: (id) => providers.find((provider) => provider.id === id) ?? null,
+    list: () => providers,
     assignments: () => assignments,
   };
 }
@@ -180,9 +190,10 @@ function routerFor(
   assignments: Assignments,
   network: ReturnType<typeof fakeNetwork>,
   captured: FactoryOptions[] = [],
+  providers: ModelProvider[] = PROVIDERS,
 ) {
   return createModelRouter({
-    store: storeOf(assignments),
+    store: storeOf(assignments, providers),
     storedKey: () => KEY,
     dev: { ok: false },
     policyOf: () => 'self-hosted-only',
@@ -303,4 +314,105 @@ describe('Self-hosted only: no request leaves the private servers (AC4)', () => 
     expect(network.fetchFake).not.toHaveBeenCalled();
     expect(network.seen).toEqual([]);
   });
+});
+
+// The backup under Self-hosted only (p8-backup-switch-over, G1, AC6). The main private server is down (it answers 500),
+// and a backup is saved. A hosted or non-private backup is never used and never built, so no request leaves the private
+// servers; a second private server as the backup takes the reply.
+describe('Self-hosted only: a failing private server and its backup (AC6)', () => {
+  const secondPrivate = {
+    ...privateServer,
+    id: 'priv2',
+    name: 'Lab two',
+    address: 'http://127.0.0.1:8014/v1',
+  } as ModelProvider;
+  const SECOND_ORIGIN = 'http://127.0.0.1:8014';
+  const ALL: ModelProvider[] = [privateServer, secondPrivate, hostedVendor, officeServer];
+
+  function plannerWith(backupProvider: string): Assignments {
+    return {
+      planner: {
+        model: { provider: 'priv1', model: 'plan-m' },
+        backup: { provider: backupProvider, model: 'plan-backup' },
+      },
+      writer: EMPTY,
+      reviewer: EMPTY,
+      reader: EMPTY,
+    };
+  }
+
+  async function runPlanner(
+    assignments: Assignments,
+    network: ReturnType<typeof fakeNetwork>,
+    captured: FactoryOptions[],
+  ) {
+    const router = routerFor(assignments, network, captured, ALL);
+    const store = sessionStoreOf();
+    await store.load();
+    const runs = createChatRuns({
+      resolve: (projectId, job: RoutedJob) => router.resolve(projectId, job),
+      store,
+      environmentOf: () => localEnvironment(),
+      rootOf: () => root,
+      logRule: quietLog,
+      push: () => undefined,
+      ids: () => randomUUID(),
+      now: () => Date.now(),
+      wait: async () => undefined,
+    });
+    const sent = await store.send(
+      { project: PROJECT, target: { kind: 'new' }, text: 'Plan it.' },
+      true,
+    );
+    if (!sent.ok) throw new Error(sent.reason);
+    expect(await runs.start(PROJECT, sent.session.id)).toEqual({ ok: true });
+    await until(() => !runs.isRunning(PROJECT, sent.session.id));
+    const view = store.read(PROJECT, sent.session.id);
+    if (!('summary' in view)) throw new Error(view.reason);
+    return view.messages[1];
+  }
+
+  for (const [label, backup] of [
+    ['a hosted vendor', 'hosted1'],
+    ['a server not marked private', 'plain1'],
+  ] as const) {
+    it(`with ${label} as the backup, no request leaves the private servers and the backup is never built`, async () => {
+      const network = fakeNetwork();
+      network.state.down.add(PRIVATE_ORIGIN);
+      const captured: FactoryOptions[] = [];
+      const reply = await runPlanner(plannerWith(backup), network, captured);
+      // The main model's two tries (one retry) end the reply with the server-error text, as with no backup.
+      expect(reply).toMatchObject({ status: 'error' });
+      expect(reply).not.toHaveProperty('switched');
+      expect(network.seen.length).toBe(2);
+      for (const url of network.seen) expect(url.startsWith(`${PRIVATE_ORIGIN}/`)).toBe(true);
+      // Only the main adapter was built: the backup's adapter never was.
+      expect(captured).toHaveLength(1);
+    });
+  }
+
+  it('with a second private server as the backup, the job finishes on it, and every request stays on private servers', async () => {
+    const network = fakeNetwork();
+    network.state.down.add(PRIVATE_ORIGIN);
+    const captured: FactoryOptions[] = [];
+    const reply = await runPlanner(plannerWith('priv2'), network, captured);
+    expect(reply).toMatchObject({
+      switched: { main: 'plan-m', backup: 'plan-backup', cause: 'server' },
+    });
+    expect(reply).not.toHaveProperty('status');
+    const origins = new Set(network.seen.map((url) => new URL(url).origin));
+    expect([...origins].sort()).toEqual([PRIVATE_ORIGIN, SECOND_ORIGIN].sort());
+    expect(
+      network.seen.filter((url) => url.startsWith(`${SECOND_ORIGIN}/`)).length,
+    ).toBeGreaterThan(0);
+    expect(captured).toHaveLength(2);
+    // Both adapters carry the guard, and the backup's guard refuses a request off the private servers.
+    const guard = captured[1]?.fetch;
+    if (guard === undefined) throw new Error('the backup was built without the guard');
+    const before = network.seen.length;
+    await expect(guard('https://api.openai.com/v1/chat/completions')).rejects.toThrow(
+      GUARD_REFUSAL,
+    );
+    expect(network.seen.length).toBe(before);
+  }, 60_000);
 });

@@ -1,7 +1,8 @@
 // Model routing (p8-routing-and-self-hosted-only, G1 to G3, D67). A job's model is resolved each time the job starts, from
 // the store's assignments, the project's model policy (read live from the registry) and the stored key (read in main).
-// The jobs are the planner (Plans and chats), the writer (Writes code) and the reviewer (Reviews code). Backups are not
-// used (row 5).
+// The jobs are the planner (Plans and chats), the writer (Writes code) and the reviewer (Reviews code). A saved route
+// also carries the job's backup (p8-backup-switch-over, G1, D68), resolved by the same rules as the main model; the switch
+// itself is in failover.ts.
 //
 // The rules, in order:
 //   - no assignment (a null slot): the dev fallback when it resolved in this run (an unpackaged run, D52); otherwise
@@ -12,6 +13,10 @@
 //     no request can be sent (G3, AC2).
 //   - under Self-hosted only, the adapter is built with the host guard, whose allowed origins are the private servers'
 //     origins at this start (G4). Under Use my defaults it has no guard.
+//   - the backup follows the same rules (a saved provider, a readable key, a config the factory accepts and, under
+//     Self-hosted only, a private server, built with the host guard). A backup that is not set, is the same model as the
+//     main one, or fails any rule is null, and the job still starts. A refused main model is never replaced by its backup,
+//     and the dev fallback has no backup (G1).
 // A project policy that holds `custom` is treated as Use my defaults (G1, routingPolicyOf).
 //
 // Main only. Nothing here logs an address, a header, a key or a refusal's cause beyond a fixed code. The planner's
@@ -54,9 +59,32 @@ export const ROUTED_JOBS: readonly RoutedJob[] = ['planner', 'writer', 'reviewer
 /** Where a job's model comes from: the project's policy, or the dev fallback (G6). */
 export type RouteSource = 'defaults' | 'self-hosted-only' | 'dev';
 
-/** The model a job starts with: the adapter, the model name, the saved provider's id (null for the dev model) and the source. */
+/**
+ * A job's backup model (G1): the adapter, the model name, the saved provider's id and `blocked`, the number of requests
+ * the host guard of this adapter has refused so far (always 0 without a guard).
+ */
+export interface BackupRoute {
+  provider: Provider;
+  model: string;
+  providerId: string;
+  blocked: () => number;
+}
+
+/**
+ * The model a job starts with: the adapter, the model name, the saved provider's id (null for the dev model), the source,
+ * the number of requests the main adapter's host guard has refused (`blocked`), and the backup or null (G1). The router
+ * always sets the last two; a caller that builds a route by hand may leave them out, which reads as no guard and no backup.
+ */
 export type RouteResult =
-  | { ok: true; provider: Provider; model: string; providerId: string | null; source: RouteSource }
+  | {
+      ok: true;
+      provider: Provider;
+      model: string;
+      providerId: string | null;
+      source: RouteSource;
+      blocked?: () => number;
+      backup?: BackupRoute | null;
+    }
   | { ok: false; reason: string };
 
 /** The routing plan of one job, before any adapter is built. Pure. */
@@ -68,6 +96,8 @@ export type RoutePlan =
       providerId: string;
       model: string;
       source: 'defaults' | 'self-hosted-only';
+      /** The job's backup, or null: the same rules as the main model, minus the key and the factory (G1). */
+      backup: { provider: ModelProvider; providerId: string; model: string } | null;
     }
   | { ok: true; route: 'dev'; model: string }
   | { ok: false; reason: string };
@@ -107,7 +137,27 @@ export function planRoute(input: PlanInput): RoutePlan {
     providerId: provider.id,
     model: ref.model,
     source: mode,
+    backup: planBackup(input, mode),
   };
+}
+
+/**
+ * The plan of a job's backup (G1): null when it is not set, is the same provider and model as the main one, names a
+ * provider that is not saved, or, under Self-hosted only, is not on a server marked private. Pure.
+ */
+function planBackup(
+  input: PlanInput,
+  mode: 'defaults' | 'self-hosted-only',
+): { provider: ModelProvider; providerId: string; model: string } | null {
+  const slot = input.assignments[input.job];
+  const main = slot.model;
+  const ref = slot.backup;
+  if (main === null || ref === null) return null;
+  if (ref.provider === main.provider && ref.model === main.model) return null;
+  const provider = input.providers.find((candidate) => candidate.id === ref.provider);
+  if (provider === undefined) return null;
+  if (mode === 'self-hosted-only' && !isPrivateProvider(provider)) return null;
+  return { provider, providerId: provider.id, model: ref.model };
 }
 
 export interface RoutingDeps {
@@ -150,6 +200,41 @@ export function createModelRouter(deps: RoutingDeps): ModelRouter {
     return { ok: false, reason };
   };
 
+  /**
+   * One saved provider's adapter, built with its stored key and, under Self-hosted only, the host guard (G4). Null when the
+   * key cannot be read or the factory refuses the config. The count of refused requests is kept for the switch (G2).
+   */
+  const build = (
+    job: RoutedJob,
+    provider: ModelProvider,
+    providerId: string,
+    source: 'defaults' | 'self-hosted-only',
+  ): { provider: Provider; blocked: () => number } | null => {
+    let key: string | null;
+    try {
+      key = deps.storedKey(providerId);
+    } catch {
+      // The store's error text is not logged: it may echo what it was reading.
+      return null;
+    }
+    let fetch: FetchLike | undefined = deps.fetch;
+    let blocked = 0;
+    if (source === 'self-hosted-only') {
+      // The allowed origins are read now, at this start (G4). A blocked request is recorded for this job.
+      fetch = createHostGuard(privateOrigins(deps.store.list()), deps.fetch ?? globalThis.fetch, {
+        onBlocked: () => {
+          blocked += 1;
+          logRuleEvent(deps.log)(makeBlockedRequestEvent(job));
+        },
+      });
+    }
+    const built = create(configOfStored(provider), key, {
+      maxRetries: 0,
+      ...(fetch === undefined ? {} : { fetch }),
+    });
+    return built.ok ? { provider: built.provider, blocked: () => blocked } : null;
+  };
+
   return {
     async resolve(projectId, job) {
       const plan = planRoute({
@@ -168,33 +253,34 @@ export function createModelRouter(deps: RoutingDeps): ModelRouter {
           model: deps.dev.model,
           providerId: null,
           source: 'dev',
+          blocked: () => 0,
+          backup: null,
         };
       }
-      let key: string | null;
-      try {
-        key = deps.storedKey(plan.providerId);
-      } catch {
-        // The store's error text is not logged: it may echo what it was reading.
-        return refuse(job, UNREACHABLE_MODEL_REFUSAL);
-      }
-      let fetch: FetchLike | undefined = deps.fetch;
-      if (plan.source === 'self-hosted-only') {
-        // The allowed origins are read now, at this start (G4). A blocked request is recorded for this job.
-        fetch = createHostGuard(privateOrigins(deps.store.list()), deps.fetch ?? globalThis.fetch, {
-          onBlocked: () => logRuleEvent(deps.log)(makeBlockedRequestEvent(job)),
-        });
-      }
-      const built = create(configOfStored(plan.provider), key, {
-        maxRetries: 0,
-        ...(fetch === undefined ? {} : { fetch }),
-      });
-      if (!built.ok) return refuse(job, UNREACHABLE_MODEL_REFUSAL);
+      const main = build(job, plan.provider, plan.providerId, plan.source);
+      if (main === null) return refuse(job, UNREACHABLE_MODEL_REFUSAL);
+      // The backup is built only when its plan passed the same rules (a private server under Self-hosted only), so no
+      // adapter is built for a backup the policy refuses (G1). A backup that cannot be built is null; the job still starts.
+      const backup =
+        plan.backup === null
+          ? null
+          : build(job, plan.backup.provider, plan.backup.providerId, plan.source);
       return {
         ok: true,
-        provider: built.provider,
+        provider: main.provider,
         model: plan.model,
         providerId: plan.providerId,
         source: plan.source,
+        blocked: main.blocked,
+        backup:
+          plan.backup === null || backup === null
+            ? null
+            : {
+                provider: backup.provider,
+                model: plan.backup.model,
+                providerId: plan.backup.providerId,
+                blocked: backup.blocked,
+              },
       };
     },
   };
@@ -207,6 +293,8 @@ export interface StateInput {
   devModel: string | null;
   /** The project's policy, or null for an unknown project. */
   policy: ModelPolicy | null;
+  /** The ids of the providers that are offline now (G6). Unset means none. */
+  offline?: readonly string[];
 }
 
 /** True when a planner model is available app-wide: a planner assignment whose provider is saved, or the dev model (G6). */
@@ -234,10 +322,12 @@ export function projectModelState(input: StateInput): ProjectModelState | null {
       devModel: input.devModel,
       policy: input.policy,
     });
-    if (!plan.ok) return { job, model: null, refusal: plan.reason };
+    if (!plan.ok) return { job, model: null, refusal: plan.reason, offline: false };
     anyResolved = true;
     if (job === 'planner') source = plan.route === 'dev' ? 'dev' : plan.source;
-    return { job, model: plan.model, refusal: null };
+    // The flag is for the main model's provider (G6); the dev model has no saved provider, so it is never offline.
+    const offline = plan.route === 'saved' && (input.offline ?? []).includes(plan.providerId);
+    return { job, model: plan.model, refusal: null, offline };
   });
   if (source === 'defaults' && anyResolved && policyMode === 'self-hosted-only') {
     source = 'self-hosted-only';

@@ -6,6 +6,7 @@
 // No parser echoes a value from its input in its reason. Every reason is one of CHAT_REASONS.
 
 import { isProjectId } from './human-actions';
+import { isModelName, isSwitchCause, type ModelSwitch } from './model-switch';
 import type { StartLine } from './start-flow';
 import type { SidebarItem } from './workspace-sidebar';
 import { isFeatureSlug } from './spec-docs';
@@ -66,6 +67,8 @@ export interface ChatMessage {
   steps?: ChatStep[];
   /** The question card of a reply that asked the user (D53). Such a reply has no status. */
   ask?: AskCard;
+  /** Set on a reply written after the planner switched to its backup model (p8-backup-switch-over, G5, D68). */
+  switched?: ModelSwitch;
 }
 
 /** One progress step of a reply: its fixed text and whether the call went through (D53). */
@@ -501,7 +504,7 @@ function hasKeysWithOptional(
 export function parseMessageLine(value: unknown): ChatParse<ChatMessage> {
   const record = plainRecord(value);
   const required = ['kind', 'id', 'role', 'text', 'at'];
-  const optional = ['tokens', 'status', 'steps', 'ask'];
+  const optional = ['tokens', 'status', 'steps', 'ask', 'switched'];
   if (record === null || !hasKeysWithOptional(record, required, optional)) {
     return refuse(CHAT_REASONS.request);
   }
@@ -539,7 +542,28 @@ export function parseMessageLine(value: unknown): ChatParse<ChatMessage> {
     if (!ask.ok) return refuse(CHAT_REASONS.request);
     message.ask = ask.value;
   }
+  if ('switched' in record) {
+    const switched = parseSwitchValue(record['switched']);
+    if (!switched.ok) return refuse(CHAT_REASONS.request);
+    message.switched = switched.value;
+  }
   return { ok: true, value: message };
+}
+
+/**
+ * The `switched` value of a reply (p8-backup-switch-over, G5): exactly `{ main, backup, cause }`, each name a plain-text
+ * model name of 1 to 80 characters and the cause one of the four. Any bad field refuses the whole value.
+ */
+export function parseSwitchValue(value: unknown): ChatParse<ModelSwitch> {
+  const record = plainRecord(value);
+  if (record === null || !hasExactKeys(record, ['main', 'backup', 'cause'])) {
+    return refuse(CHAT_REASONS.request);
+  }
+  const { main, backup, cause } = record;
+  if (!isModelName(main) || !isModelName(backup) || !isSwitchCause(cause)) {
+    return refuse(CHAT_REASONS.request);
+  }
+  return { ok: true, value: { main, backup, cause } };
 }
 
 /** A reply's text when it may be empty: a string of at most MAX_MESSAGE_CHARS characters, trimmed. */

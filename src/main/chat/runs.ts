@@ -51,15 +51,23 @@ import type { RuleLogger } from '../policy/rule-event';
 import type { SessionStore } from '../sessions/store';
 import type { Approval } from '../../shared/spec-detect';
 import { UNREACHABLE_MODEL_REFUSAL } from '../../shared/self-hosted-only';
-import type { RouteResult, RoutedJob } from '../models/routing';
+import type { BackupRoute, RouteResult, RoutedJob } from '../models/routing';
+import { createFailover, type FailoverOptions } from '../models/failover';
+import type { ModelSwitch } from '../../shared/model-switch';
 
 /** The model of a job at its start: routing's resolution for the project (routing.ts, G1, G5). */
 export type ChatModelResolver = (projectId: string, job: RoutedJob) => Promise<RouteResult>;
 
-/** The adapter and the model name one run sends (routing.ts). */
+/**
+ * The model one run sends its turns to (routing.ts): the main adapter and name, its saved provider id and refused-request
+ * count, and the backup the reply may move to (p8-backup-switch-over, G2).
+ */
 interface RunModel {
   provider: Provider;
   model: string;
+  providerId: string | null;
+  blocked: () => number;
+  backup: BackupRoute | null;
 }
 
 /** The most messages of the session sent as history before the new one (D52). */
@@ -94,6 +102,13 @@ export interface ChatRunsOptions {
   push(event: ChatRunEvent): void;
   /** The ticket source of a project for read_ticket (D54). Unset means the default source, which says none is configured. */
   ticketSourceOf?: (projectId: string) => TicketSource;
+  /**
+   * The offline record (G4): a reply's requests mark a provider offline or clear it. Unset means none is kept. Tests of
+   * the switch pass a fake wait with it.
+   */
+  health?: FailoverOptions['health'];
+  /** The wait before the one retry (G2). Unset means a real 2-second timer. For tests only. */
+  wait?: FailoverOptions['wait'];
   /** Makes a run id, and a card id (D53). */
   ids: () => string;
   /** The clock. */
@@ -167,6 +182,8 @@ interface Run {
   steps: ChatStep[];
   /** The model this run sends its turns to, resolved at its start (G5). */
   model: RunModel;
+  /** Set when the reply moved to its backup model (G5, D68). It is saved with the reply. */
+  switched: ModelSwitch | null;
   /** Stop was pressed. */
   stopped: boolean;
   /** The project went unreachable. */
@@ -300,7 +317,16 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
     try {
       const routed = await options.resolve(project, job);
       if (!routed.ok) return { ok: false, reason: routed.reason };
-      return { ok: true, model: { provider: routed.provider, model: routed.model } };
+      return {
+        ok: true,
+        model: {
+          provider: routed.provider,
+          model: routed.model,
+          providerId: routed.providerId,
+          blocked: routed.blocked ?? (() => 0),
+          backup: routed.backup ?? null,
+        },
+      };
     } catch {
       return { ok: false, reason: UNREACHABLE_MODEL_REFUSAL };
     } finally {
@@ -443,10 +469,34 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
     }
     const live: Live = { feature, spec: 'none' };
     await refreshLive(env, root, live);
+    // One switch per reply (G2): the reply stays on the backup once it has moved, and the next reply tries the main first.
+    const failover = createFailover({
+      main: {
+        provider: run.model.provider,
+        model: run.model.model,
+        providerId: run.model.providerId,
+        blocked: run.model.blocked,
+      },
+      backup:
+        run.model.backup === null
+          ? null
+          : {
+              provider: run.model.backup.provider,
+              model: run.model.backup.model,
+              providerId: run.model.backup.providerId,
+              blocked: run.model.backup.blocked,
+            },
+      health: options.health,
+      wait: options.wait,
+      onSwitch: (info) => {
+        run.switched = info;
+        push({ session: run.session, run: run.id, kind: 'switched', switched: { ...info } });
+      },
+    });
     const runnerOptions: AppJobRunnerOptions = {
       env,
       root,
-      provider: run.model.provider,
+      provider: failover,
       model: run.model.model,
       live: (): LiveSpec => ({ feature: live.feature, spec: live.spec }),
       log: logRule,
@@ -461,6 +511,11 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
       onText: (text) => {
         run.text += text;
         push({ session: run.session, run: run.id, kind: 'text', text });
+      },
+      // A reply that starts again drops its own part of the live text; the earlier replies of the run stay (G3).
+      onRestart: (kept) => {
+        run.text = kept;
+        push({ session: run.session, run: run.id, kind: 'restart', text: kept });
       },
       onToolCall: (call) => recordStep(run, call),
       signal: run.controller.signal,
@@ -506,11 +561,11 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
         reply = { text: errorTextOf('unknown'), status: 'error' };
       }
       const steps = savedStepsOf(run.steps);
-      const saved = await store.appendAssistant(
-        run.project,
-        run.session,
-        steps === undefined ? reply : { ...reply, steps },
-      );
+      const saved = await store.appendAssistant(run.project, run.session, {
+        ...reply,
+        ...(steps === undefined ? {} : { steps }),
+        ...(run.switched === null ? {} : { switched: run.switched }),
+      });
       if (!saved.ok) {
         logRule.error('chat run: the reply could not be saved');
       }
@@ -532,6 +587,7 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
       stopped: false,
       unreachable: false,
       model,
+      switched: null,
     };
   }
 
@@ -723,6 +779,7 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
         run: run.id,
         text: run.text,
         steps: run.steps.map((step) => ({ ...step })),
+        ...(run.switched === null ? {} : { switched: { ...run.switched } }),
       };
     },
 

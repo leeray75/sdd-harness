@@ -25,6 +25,8 @@ export const BUILD_MAIN_HEADINGS = {
   issues: 'Issues found',
   issuesEmpty: 'No issues found in this revision yet.',
   files: 'Files changed',
+  /** The chip of an agent whose main model is offline (p8-backup-switch-over, G6). The word always shows with the red. */
+  offline: 'offline',
 } as const;
 
 /** The chip class of an agent status: the live statuses blue, the others grey. Text carries the meaning. */
@@ -85,12 +87,24 @@ export function RoundCards({ rounds }: { rounds: RoundsView }): ReactNode {
 function AgentCardView({ agent }: { agent: AgentCard }): ReactNode {
   const live = agent.status === 'writing' || agent.status === 'checking';
   return (
-    <article className="build-main__agent" aria-label={agent.title}>
+    <article
+      className={
+        agent.offline ? 'build-main__agent build-main__agent--offline' : 'build-main__agent'
+      }
+      aria-label={agent.title}
+    >
       <div className="build-main__agent-head">
         <h3 className="build-main__agent-title">{agent.title}</h3>
-        <span className={agentChipClass(agent.status)}>
-          {live ? <span className="build-main__ring" aria-hidden="true" /> : null}
-          {agent.status}
+        <span className="build-main__agent-chips">
+          {agent.offline ? (
+            <span className="build-main__chip build-main__chip--rejected">
+              {BUILD_MAIN_HEADINGS.offline}
+            </span>
+          ) : null}
+          <span className={agentChipClass(agent.status)}>
+            {live ? <span className="build-main__ring" aria-hidden="true" /> : null}
+            {agent.status}
+          </span>
         </span>
       </div>
       <span className="build-main__model">{agent.model}</span>

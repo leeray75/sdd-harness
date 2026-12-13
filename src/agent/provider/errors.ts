@@ -36,6 +36,37 @@ function isAbortLike(error: unknown): boolean {
   return error instanceof Error && error.name === 'AbortError';
 }
 
+/** The socket and connection codes of a body that was cut off or a server that went away (Node and undici). */
+const CONNECTION_CODES: ReadonlySet<string> = new Set([
+  'ECONNRESET',
+  'ECONNREFUSED',
+  'ECONNABORTED',
+  'EPIPE',
+  'ETIMEDOUT',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'UND_ERR_SOCKET',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_BODY_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+]);
+
+/**
+ * True for a connection that failed while a reply was being read (p8-backup-switch-over, G2, G3): undici ends a body that
+ * the server cut off with `TypeError: terminated`, and the SDKs pass that through unwrapped, so it is told apart by its
+ * name and message or by a socket code on it or on its cause. Only the code and the name are read, never a message's
+ * contents beyond that match.
+ */
+function isConnectionLost(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if (error.name === 'TypeError' && /^(terminated|fetch failed)$/i.test(error.message)) return true;
+  const own = (error as { code?: unknown }).code;
+  const cause = (error as { cause?: unknown }).cause;
+  const inner =
+    typeof cause === 'object' && cause !== null ? (cause as { code?: unknown }).code : undefined;
+  return [own, inner].some((code) => typeof code === 'string' && CONNECTION_CODES.has(code));
+}
+
 /** Converts any error from an adapter's SDK call into a ProviderError. Pure. */
 export function toProviderError(error: unknown): ProviderError {
   if (error instanceof ProviderError) {
@@ -57,6 +88,9 @@ export function toProviderError(error: unknown): ProviderError {
       return new ProviderError('unknown');
     }
     return new ProviderError(kindForStatus(status), status);
+  }
+  if (isConnectionLost(error)) {
+    return new ProviderError('network');
   }
   return new ProviderError('unknown');
 }

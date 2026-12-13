@@ -42,6 +42,7 @@ import { isFeatureSlug, parseSpecs, type SpecFileName } from '../../shared/spec-
 import { checkRoundLimit } from '../../shared/project-rules';
 import { transition, type EventId, type NodeId } from '../../shared/workflow';
 import type { AppEvent } from '../../shared/build-activity';
+import { backupModelText, cleanSwitch, type ModelSwitch } from '../../shared/model-switch';
 
 /** The round limit when the build gives none (G2). */
 const DEFAULT_ROUND_LIMIT = 3;
@@ -140,6 +141,12 @@ export interface BuildController {
   isPauseRequested(): boolean;
   /** The text of the last spec problem, or null when there is none (the revise run quotes it). */
   lastProblem(): string | null;
+  /**
+   * A job moved to its backup model (p8-backup-switch-over, G5): the activity log gets its `model-switched` line, and the
+   * ledger and the report name the model in use as "<backup> (backup for <main>)". The ledger is written at the build's
+   * next write, which is the start of the next step or the end of the build, so the write never races a step's own.
+   */
+  modelSwitched(job: 'writer' | 'reviewer', info: ModelSwitch): void;
 }
 
 export type CreateBuildResult =
@@ -265,7 +272,7 @@ class BuildLoop implements BuildController {
       limit,
       phase: '',
       pausedBy: '',
-      models,
+      models: { ...models },
       entries: [],
       specProblems: [],
       carried: [],
@@ -275,6 +282,12 @@ class BuildLoop implements BuildController {
 
   node(): NodeId {
     return this.current;
+  }
+
+  modelSwitched(job: 'writer' | 'reviewer', info: ModelSwitch): void {
+    const safe = cleanSwitch(info);
+    this.doc.models[job] = backupModelText(safe.backup, safe.main);
+    this.note({ kind: 'model-switched', job, ...safe });
   }
 
   start(): Promise<BuildOutcome> {

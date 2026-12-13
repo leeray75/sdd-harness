@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '../components/Button';
 import { SPEC_LOCKED_TEXT, featureStartedText, tokensText } from '../../shared/chat-run';
 import { startReceiptText } from '../../shared/start-flow';
+import { chatSwitchText, type ModelSwitch } from '../../shared/model-switch';
 import {
   BUILD_EVENT_TEXTS,
   RECEIPT_TEXTS,
@@ -43,6 +44,8 @@ export interface LiveReply {
   text: string;
   startedAt: number;
   steps: ChatStep[];
+  /** Set once the reply moved to its backup model (p8-backup-switch-over, G5). */
+  switched?: ModelSwitch;
 }
 
 /**
@@ -251,6 +254,9 @@ function MessageRow({
           <span className="chat-msg__name">Claude</span>{' '}
           <span className="chat-msg__time">· {time}</span>
         </div>
+        {message.switched === undefined ? null : (
+          <EventLine text={chatSwitchText(message.switched)} />
+        )}
         <ProgressSteps steps={message.steps ?? []} live={false} />
         {message.text === '' ? null : (
           <div className={errored ? 'chat-msg__card chat-msg__card--error' : 'chat-msg__card'}>
@@ -280,6 +286,7 @@ function LiveCard({ live }: { live: LiveReply }) {
             writing…
           </span>
         </div>
+        {live.switched === undefined ? null : <EventLine text={chatSwitchText(live.switched)} />}
         <ProgressSteps steps={live.steps} live />
         <div className="chat-msg__card">{live.text}</div>
       </div>

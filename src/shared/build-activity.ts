@@ -3,6 +3,8 @@
 // Electron or DOM API. Every text is a fixed template over the record's own fields, so no internal state id or event id
 // reaches a line, and a record holds only the fields named here (no argument value, file content or command output).
 
+import { activitySwitchText, isModelName, isSwitchCause, type ModelSwitch } from './model-switch';
+
 /** The build jobs that can act: a record of a tool call or a rule event names one of them. */
 export type ActivityJob = 'writer' | 'reviewer';
 
@@ -46,7 +48,9 @@ export type AppEvent =
   | { kind: 'build-stopped' }
   | { kind: 'build-failed' }
   | { kind: 'change-round-started'; u: number }
-  | { kind: 'revision-base-missing' };
+  | { kind: 'revision-base-missing' }
+  /** A job moved to its backup model (p8-backup-switch-over, G5): the job, both model names and the last failure's cause. */
+  | ({ kind: 'model-switched'; job: ActivityJob } & ModelSwitch);
 
 /** One tool call: allowed (it ran) or refused (with the fixed reason of the gate or the before-gate). */
 export interface ToolActivityRecord {
@@ -241,6 +245,16 @@ export function parseAppEvent(value: unknown): AppEvent | null {
     }
     case 'revision-base-missing':
       return { kind: 'revision-base-missing' };
+    case 'model-switched': {
+      const job = value['job'];
+      const { main, backup, cause } = value;
+      if (typeof job !== 'string' || !JOBS.includes(job)) return null;
+      if (!isModelName(main) || !isModelName(backup) || !isSwitchCause(cause)) return null;
+      // A record holds exactly these fields: nothing else from a stored line reaches a text.
+      const keys = Object.keys(value).sort().join(',');
+      if (keys !== 'backup,cause,job,kind,main') return null;
+      return { kind: 'model-switched', job: job as ActivityJob, main, backup, cause };
+    }
     default:
       return null;
   }
@@ -412,6 +426,8 @@ export function appText(event: AppEvent): { text: string; tone: ActivityTone } {
       return { text: `change round ${event.u} started`, tone: 'app' };
     case 'revision-base-missing':
       return { text: "the approved spec wasn't copied, so the change can't be shown", tone: 'app' };
+    case 'model-switched':
+      return { text: activitySwitchText(event.job, event), tone: 'app' };
   }
 }
 

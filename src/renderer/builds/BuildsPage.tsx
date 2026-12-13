@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Button } from '../components/Button';
 import type { FeatureDocs } from '../../shared/bridge';
+import type { ModelState } from '../../shared/chat-run';
+import { jobRowOf, projectOf } from '../../shared/model-view';
 import { buildMainOf, type BuildMain } from '../../shared/build-main';
 import { buildTasksOfDocs, type BuildTasks } from '../../shared/build-tasks';
 import { DOC_TEXTS } from '../../shared/documents-pane';
@@ -281,10 +283,17 @@ export interface BuildsPageProps {
   onBackToChat: () => void;
   /** No model is connected: the Next bar's Start and Approve buttons say so, as the Workspace's do. */
   noModel: boolean;
+  /** The model state (G6): the agent cards turn red while their job's main model is offline. Unset means none is. */
+  modelState?: ModelState | null;
 }
 
 /** The Builds page's container: it reads the target's documents and the repository, and keeps them in step with the pushes. */
-export function BuildsPage({ target, onBackToChat, noModel }: BuildsPageProps): ReactNode {
+export function BuildsPage({
+  target,
+  onBackToChat,
+  noModel,
+  modelState = null,
+}: BuildsPageProps): ReactNode {
   const projectId = target?.projectId ?? null;
   const feature = target?.feature ?? null;
   const [read, setRead] = useState<{
@@ -412,6 +421,10 @@ export function BuildsPage({ target, onBackToChat, noModel }: BuildsPageProps): 
           changesText: docs.build.changesText,
           feature: docs.feature,
           lineCounts: docs.lineCounts,
+          offline: {
+            writer: jobRowOf(projectOf(modelState), 'writer')?.offline === true,
+            reviewer: jobRowOf(projectOf(modelState), 'reviewer')?.offline === true,
+          },
         });
 
   /** Opens the feature's GitHub issue (D56). A refusal is kept here for the feature in view. */
