@@ -35,6 +35,11 @@ jobs:
       - name: Install dependencies from the lockfile
         run: pnpm install --frozen-lockfile
 
+      # The electron package downloads its binary at the first import. The unit tests run in parallel workers, so two of
+      # them could download it at once and fail on Windows ("Access is denied"). It is downloaded once here instead.
+      - name: Download the Electron binary
+        run: pnpm exec install-electron
+
       - name: Typecheck
         run: pnpm typecheck
 
@@ -69,6 +74,11 @@ jobs:
 
       - name: Install dependencies from the lockfile
         run: pnpm install --frozen-lockfile
+
+      # The electron package downloads its binary at the first import. The unit tests run in parallel workers, so two of
+      # them could download it at once and fail on Windows ("Access is denied"). It is downloaded once here instead.
+      - name: Download the Electron binary
+        run: pnpm exec install-electron
 
       # The unit tests run here and in `check (Linux)`, so every OS runs them. They run before the
       # sysctl step below on purpose: with unprivileged user namespaces allowed, `unshare` starts to
