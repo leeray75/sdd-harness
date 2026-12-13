@@ -330,16 +330,70 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
     if (!saved.ok) deps.log.error(`build: a ${event} line could not be saved`);
   }
 
+  /**
+   * The controller call in flight of each feature (p9-fix-pause-race), by the controller's key: from the call to the end of
+   * its background follow-up (the outcome line and the saved lines in the chat). The controller moves to its new node
+   * before it has written its files, so a choice made in that gap waits here for the call to end. A stored promise never
+   * rejects.
+   */
+  const flights = new Map<string, Promise<void>>();
+
+  /** Keeps `work` as the feature's call in flight until it ends. The entry is removed only while it is still this one. */
+  function track(projectId: string, feature: string, work: Promise<unknown>): void {
+    const key = keyOf(projectId, feature);
+    const flight: Promise<void> = work
+      .then(
+        () => undefined,
+        () => undefined,
+      )
+      .finally(() => {
+        if (flights.get(key) === flight) flights.delete(key);
+      });
+    flights.set(key, flight);
+  }
+
   /** Follows a build call in the background: one fixed log line, and a failed build's event line (D59). */
   function settle(projectId: string, feature: string, run: Promise<BuildOutcome>): void {
-    void run
-      .then(async (outcome) => {
-        deps.log.info(`build: ${outcome.kind}`);
-        if (outcome.kind === 'failed') await saveEvent(projectId, feature, 'build-failed');
-        if (outcome.kind === 'done') await noteFinished(projectId, feature);
-        deps.changed(projectId, feature);
-      })
-      .catch(() => deps.log.error('build: the outcome could not be read'));
+    track(
+      projectId,
+      feature,
+      run
+        .then(async (outcome) => {
+          deps.log.info(`build: ${outcome.kind}`);
+          if (outcome.kind === 'failed') await saveEvent(projectId, feature, 'build-failed');
+          if (outcome.kind === 'done') await noteFinished(projectId, feature);
+          deps.changed(projectId, feature);
+        })
+        .catch(() => deps.log.error('build: the outcome could not be read')),
+    );
+  }
+
+  /**
+   * Runs `act` on the feature's controller once the node allows the choice and no call is in flight. `refusal` gives the
+   * fixed reason when the controller's node does not allow it (or null when it does). It is asked first, so a choice the
+   * node does not allow is refused at once, with no wait. When the node allows it but a call is in flight, this waits for
+   * it, then looks the controller up and asks again. The last check and `act` have no wait between them, so two choices
+   * can't both pass; a choice another one overtook gets the refusal of the state it finds.
+   */
+  async function whenFree<T>(
+    projectId: string,
+    feature: string,
+    refusal: (controller: BuildController | undefined) => string | null,
+    act: (controller: BuildController) => T,
+  ): Promise<T | { ok: false; reason: string }> {
+    const key = keyOf(projectId, feature);
+    let waited = false;
+    for (;;) {
+      const controller = controllers.get(key);
+      const reason = refusal(controller);
+      if (reason !== null || controller === undefined)
+        return refused(reason ?? BUILD_REASONS.notRunning);
+      const flight = flights.get(key);
+      if (flight === undefined) return act(controller);
+      if (waited) return refused(BUILD_REASONS.running);
+      waited = true;
+      await flight;
+    }
   }
 
   /** The project's folder and root, or the fixed reason it cannot be used (D59). */
@@ -358,7 +412,7 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
    * A paused choice (D59). Revise moves the build to spec-changed and returns once it has done so; Continue and Stop run
    * in the background. The controller refuses a choice it cannot take, and its fixed reason is returned.
    */
-  async function resumeChoice(
+  function resumeChoice(
     project: string,
     feature: string,
     controller: BuildController,
@@ -366,13 +420,18 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
   ): Promise<BuildResult> {
     if (choice !== 'revise') {
       settle(project, feature, controller.resume(choice));
-      return { ok: true };
+      return Promise.resolve({ ok: true });
     }
-    const outcome = await controller.resume('revise');
-    deps.changed(project, feature);
-    if (outcome.kind === 'awaiting-approval') return { ok: true };
-    if (outcome.kind === 'refused' || outcome.kind === 'failed') return refused(outcome.reason);
-    return refused(BUILD_REASONS.unexpected);
+    // Revise is awaited here, and it is kept as the call in flight until it and its changed callback have ended.
+    const work = (async (): Promise<BuildResult> => {
+      const outcome = await controller.resume('revise');
+      deps.changed(project, feature);
+      if (outcome.kind === 'awaiting-approval') return { ok: true };
+      if (outcome.kind === 'refused' || outcome.kind === 'failed') return refused(outcome.reason);
+      return refused(BUILD_REASONS.unexpected);
+    })();
+    track(project, feature, work);
+    return work;
   }
 
   return {
@@ -475,10 +534,16 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
       const request = parseBuildResumeRequest(raw);
       if (!request.ok) return refused(request.reason);
       const { project, feature, choice } = request.value;
-      const controller = liveController(project, feature);
-      if (controller === undefined) return refused(BUILD_REASONS.notRunning);
-      if (controller.node() !== 'paused') return refused(BUILD_REASONS.notPaused);
-      return resumeChoice(project, feature, controller, choice);
+      // The node can read paused a moment before the controller has written its files: the choice waits for that call.
+      return whenFree(
+        project,
+        feature,
+        (controller) => {
+          if (controller === undefined || !controller.isLive()) return BUILD_REASONS.notRunning;
+          return controller.node() === 'paused' ? null : BUILD_REASONS.notPaused;
+        },
+        (controller) => resumeChoice(project, feature, controller, choice),
+      );
     },
 
     async changes(sender, raw) {
@@ -489,12 +554,20 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
       const place = reachable(project);
       if (!('env' in place)) return refused(place.reason);
       // The build must come from this session: a build left from before a restart has no controller here.
-      const controller = controllers.get(keyOf(project, feature));
-      if (controller === undefined) return refused(BUILD_REASONS.noLive);
-      if (controller.node() !== 'build-done') return refused(BUILD_REASONS.notDone);
-      settle(project, feature, controller.requestChanges(items));
-      deps.log.info('build: changes requested');
-      return { ok: true };
+      // A build that ended can still be writing its files and saving its line in the chat: the choice waits for that call.
+      return whenFree(
+        project,
+        feature,
+        (controller) => {
+          if (controller === undefined) return BUILD_REASONS.noLive;
+          return controller.node() === 'build-done' ? null : BUILD_REASONS.notDone;
+        },
+        (controller): BuildResult => {
+          settle(project, feature, controller.requestChanges(items));
+          deps.log.info('build: changes requested');
+          return { ok: true };
+        },
+      );
     },
 
     state(sender, raw) {
@@ -537,9 +610,17 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
     },
 
     resumeAfterApproval(projectId, feature) {
-      const controller = controllers.get(keyOf(projectId, feature));
-      if (controller === undefined || !controller.awaitingRevision()) return;
-      settle(projectId, feature, controller.approved());
+      // The revision's own ledger write can still be running: the restart waits for it. A restart another call overtook,
+      // or one with nothing waiting for an approval, does nothing.
+      void whenFree(
+        projectId,
+        feature,
+        (controller) =>
+          controller !== undefined && controller.awaitingRevision()
+            ? null
+            : BUILD_REASONS.notRunning,
+        (controller) => settle(projectId, feature, controller.approved()),
+      ).catch(() => deps.log.error('build: the restart after an approval failed'));
     },
   };
 }
