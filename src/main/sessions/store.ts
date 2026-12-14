@@ -99,6 +99,8 @@ export interface SessionStore {
   listForProject(project: string): SessionSummary[];
   /** The session linked to this feature slug, the newest when several are, or null. */
   findByFeature(project: string, feature: string): SessionSummary | null;
+  /** Every session linked to a feature, of every project, removed ones included (p9 G6): the usage page's feature rows. */
+  linkedSessions(): SessionSummary[];
   /** The session's view, or the refusal (`noSession`). */
   read(project: string, session: string): SessionView | { ok: false; reason: string };
   /**
@@ -838,6 +840,9 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       const entry = linkedTo(project, feature);
       return entry === undefined ? null : summaryOf(entry);
     },
+
+    linkedSessions: () =>
+      [...sessions.values()].map(summaryOf).filter((summary) => summary.feature !== null),
 
     read: (project, session) => {
       const entry = owned(project, session);

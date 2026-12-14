@@ -258,11 +258,65 @@ describe('the usage member (p9-usage-tracking, G7)', () => {
 
   it('exposes the call and the push, and sends only the two request fields', async () => {
     const harness = electron.exposed.get('harness') as HarnessBridge;
-    expect(Object.keys(harness.usage).sort()).toEqual(['get', 'onChanged']);
+    expect(Object.keys(harness.usage).sort()).toEqual([
+      'get',
+      'onChanged',
+      'onPageChanged',
+      'onWarningsChanged',
+      'page',
+      'removeBudget',
+      'resetPrice',
+      'saveBudget',
+      'savePrice',
+      'warnings',
+    ]);
     await harness.usage.get({ project: 'p', feature: 'f', extra: 1 } as never);
     expect(electron.invoke).toHaveBeenLastCalledWith('harness:usage', {
       project: 'p',
       feature: 'f',
+    });
+  });
+
+  it("names the Usage and budgets channels and sends only each call's own fields (p9 G9)", async () => {
+    const harness = electron.exposed.get('harness') as HarnessBridge;
+    expect(IPC_CHANNELS.usagePage).toBe('harness:usage-page');
+    expect(IPC_CHANNELS.usageSavePrice).toBe('harness:usage-save-price');
+    expect(IPC_CHANNELS.usageResetPrice).toBe('harness:usage-reset-price');
+    expect(IPC_CHANNELS.usageSaveBudget).toBe('harness:usage-save-budget');
+    expect(IPC_CHANNELS.usageRemoveBudget).toBe('harness:usage-remove-budget');
+    expect(IPC_CHANNELS.usageWarnings).toBe('harness:usage-warnings');
+    expect(EVENT_CHANNELS.usagePageChanged).toBe('harness:usage-page-changed');
+    expect(EVENT_CHANNELS.usageWarningsChanged).toBe('harness:usage-warnings-changed');
+
+    await harness.usage.page('2026-05');
+    expect(electron.invoke).toHaveBeenLastCalledWith('harness:usage-page', { period: '2026-05' });
+    await harness.usage.savePrice({
+      model: 'gpt-4o',
+      input: 1,
+      output: 2,
+      cacheRead: null,
+      cacheWrite: 0.5,
+      extra: 'x',
+    } as never);
+    expect(electron.invoke).toHaveBeenLastCalledWith('harness:usage-save-price', {
+      model: 'gpt-4o',
+      input: 1,
+      output: 2,
+      cacheRead: null,
+      cacheWrite: 0.5,
+    });
+    await harness.usage.saveBudget({ providerId: 'p', cents: 500, extra: 1 } as never);
+    expect(electron.invoke).toHaveBeenLastCalledWith('harness:usage-save-budget', {
+      providerId: 'p',
+      cents: 500,
+    });
+    await harness.usage.removeBudget('p');
+    expect(electron.invoke).toHaveBeenLastCalledWith('harness:usage-remove-budget', {
+      providerId: 'p',
+    });
+    await harness.usage.resetPrice('gpt-4o');
+    expect(electron.invoke).toHaveBeenLastCalledWith('harness:usage-reset-price', {
+      model: 'gpt-4o',
     });
   });
 });

@@ -38,6 +38,7 @@ import { cleanModelName, type ModelSwitch } from '../../shared/model-switch';
 import type { RouteResult, RoutedJob } from '../models/routing';
 import { createBuildController, type BuildController, type BuildOutcome } from './build-loop';
 import { createAppJobRunner, type AppJobRunnerOptions } from './app-runner';
+import type { UserPrices } from '../../shared/model-prices';
 import { meterRoute } from '../usage/meter';
 import type { UsageStore } from '../usage/store';
 
@@ -85,6 +86,11 @@ export interface BuildCallsDeps {
    * token counts one `request` record, and each writer or reviewer step one `step` record. Unset means nothing is recorded.
    */
   usage?: Pick<UsageStore, 'record'>;
+  /**
+   * The user's prices (p9-usage-page-and-budgets, G1), read when each request is recorded, so an edit reaches a build that is
+   * already running. Unset means the table only.
+   */
+  prices?: () => UserPrices;
   /** Makes the id of a Start build (G4). Unset means a random UUID. For tests only. */
   newBuildId?: () => string;
   /** The main log: the rule events of the build's jobs, and the outcome lines. */
@@ -215,7 +221,7 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
                 session: () => null,
                 build: () => buildId,
               },
-              { store: deps.usage, now: () => deps.now().getTime() },
+              { store: deps.usage, now: () => deps.now().getTime(), prices: deps.prices },
             );
       return createFailover({
         main: {

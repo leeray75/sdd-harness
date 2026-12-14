@@ -1,0 +1,118 @@
+/* The Usage and budgets tab (p9-usage-page-and-budgets, G5). It reuses the Models page's headings, tables and buttons (ModelsPage.css);
+   these rules are the parts only this tab has. Every colour is a token from styles/tokens.css. A level is told by its word as
+   well as its colour (AC10). */
+
+.usage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-18);
+  min-width: 0;
+}
+
+.usage__period {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-10);
+}
+
+.usage__label {
+  font-size: var(--size-control);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+.usage__select {
+  min-height: var(--height-input);
+  padding: 0 var(--space-10);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--size-control);
+}
+
+.usage__select:focus-visible,
+.usage__tab:focus-visible,
+.usage button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.usage__total {
+  font-family: var(--font-mono);
+  font-size: var(--size-control);
+  color: var(--text-secondary);
+}
+
+.usage__note {
+  margin: 0;
+  font-size: var(--size-meta);
+  color: var(--text-muted);
+}
+
+.usage__alert {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-10);
+  padding: var(--space-10) var(--space-12);
+  border: 1px solid var(--red-panel-border);
+  border-radius: var(--radius-panel);
+  background: var(--red-panel);
+}
+
+.usage__alert-text {
+  margin: 0;
+  font-size: var(--size-control);
+  color: var(--red-text);
+}
+
+.usage__empty {
+  margin: 0;
+  font-size: var(--size-control);
+  color: var(--text-muted);
+}
+
+.usage__sub {
+  display: block;
+  font-size: var(--size-meta);
+  color: var(--text-muted);
+}
+
+.usage__actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+}
+
+/* The names are left and top, as the Models page's rows are: a row header is centred and bold by default, which the design
+   does not do (T11: the capture against Providers.png). */
+.usage__table td,
+.usage__table th {
+  vertical-align: top;
+}
+
+.usage__table th[scope='row'] {
+  padding: 10px var(--space-12);
+  text-align: left;
+  font-weight: var(--weight-semibold);
+}
+
+.usage__level {
+  font-family: var(--font-mono);
+  font-weight: var(--weight-semibold);
+}
+
+.usage__level--on-track {
+  color: var(--green-text);
+}
+
+.usage__level--warning {
+  color: var(--amber-text);
+}
+
+.usage__level--over {
+  color: var(--red-text);
+}

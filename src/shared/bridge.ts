@@ -45,6 +45,8 @@ import type { CarrySummaryResult, OpenPullRequestResult } from './next-feature';
 import type { PathId } from './workflow';
 import type { ActivityRecord } from './build-activity';
 import type { UsageChanged, UsageFigures } from './usage';
+import type { BudgetWarning, UsagePageAnswer } from './usage-page';
+import type { SettingsResult, UsagePriceRequest } from './usage-settings';
 import type { ProviderCheck, ModelsSnapshot } from './models-overview';
 import type {
   ConnectionRequest,
@@ -219,6 +221,12 @@ export const IPC_CHANNELS = {
   buildChanges: 'harness:build-changes',
   buildActivity: 'harness:build-activity',
   usage: 'harness:usage',
+  usagePage: 'harness:usage-page',
+  usageSavePrice: 'harness:usage-save-price',
+  usageResetPrice: 'harness:usage-reset-price',
+  usageSaveBudget: 'harness:usage-save-budget',
+  usageRemoveBudget: 'harness:usage-remove-budget',
+  usageWarnings: 'harness:usage-warnings',
   featureDocs: 'harness:feature-docs',
   featureDocsWatch: 'harness:feature-docs-watch',
   storySource: 'harness:story-source',
@@ -248,6 +256,8 @@ export const EVENT_CHANNELS = {
   buildChanged: 'harness:build-changed',
   buildActivityChanged: 'harness:build-activity-changed',
   usageChanged: 'harness:usage-changed',
+  usagePageChanged: 'harness:usage-page-changed',
+  usageWarningsChanged: 'harness:usage-warnings-changed',
   modelsChanged: 'harness:models-changed',
 } as const;
 
@@ -310,6 +320,25 @@ export interface HarnessBridge {
     get(request: { project: string; feature: string }): Promise<UsageFigures>;
     /** Calls `cb` with the project and feature when a feature's figures changed. Returns a function that removes it. */
     onChanged(cb: (event: UsageChanged) => void): () => void;
+    /**
+     * The Usage and budgets page's figures for a period (p9 G5, G9). Main checks the sender and the period; a refusal or a
+     * failed read is a fixed reason, and the window keeps the figures it already shows.
+     */
+    page(period: string): Promise<UsagePageAnswer>;
+    /** Calls `cb` when the page should read again: a written batch, chats with no feature included, or a settings change. */
+    onPageChanged(cb: () => void): () => void;
+    /** Saves a user's price (G1). A refusal is a fixed reason and nothing changes. */
+    savePrice(request: UsagePriceRequest): Promise<SettingsResult>;
+    /** Puts a model back to the list price, or removes a price for a name the table does not have. */
+    resetPrice(model: string): Promise<SettingsResult>;
+    /** Saves a provider's monthly budget in whole cents (G3). */
+    saveBudget(request: { providerId: string; cents: number }): Promise<SettingsResult>;
+    /** Removes a provider's monthly budget. */
+    removeBudget(providerId: string): Promise<SettingsResult>;
+    /** The current warnings (G8). */
+    warnings(): Promise<BudgetWarning[]>;
+    /** Calls `cb` with the warnings when they change (G8). Returns a function that removes it. */
+    onWarningsChanged(cb: (warnings: BudgetWarning[]) => void): () => void;
   };
   getVersion(): Promise<string>;
   platform: HarnessPlatform;

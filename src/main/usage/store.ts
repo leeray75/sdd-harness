@@ -47,11 +47,20 @@ export interface UsageRead {
   skipped: number;
 }
 
+/** The options of a read. `onSnapshot` is called when the read starts reading the files (p9 G4, the budget watch). */
+export interface UsageReadOptions {
+  onSnapshot?: () => void;
+}
+
 export interface UsageStore {
   /** Queues one record. It is written within the batch delay, or at the next flush. */
   record(record: UsageRecord): void;
-  /** Every record of the kept months after the pending batches are written. A missing folder reads as empty. */
-  read(): Promise<UsageRead>;
+  /**
+   * Every record of the kept months after the pending batches are written. A missing folder reads as empty. `onSnapshot` runs
+   * once the read's turn comes, after every batch written before it and before any batch written after it: so a batch's
+   * `onChanged` that ran before `onSnapshot` is in the records, and one that runs after is not.
+   */
+  read(options?: UsageReadOptions): Promise<UsageRead>;
   /** Writes the pending batches now and waits for every queued write. */
   flush(): Promise<void>;
   /** Deletes the month files older than 13 months, and returns how many it deleted. Touches no other file name. */
@@ -157,9 +166,14 @@ export function createUsageStore(options: UsageStoreOptions): UsageStore {
       }
     },
 
-    async read() {
+    async read(readOptions) {
       await flush();
       return enqueue(async (): Promise<UsageRead> => {
+        try {
+          readOptions?.onSnapshot?.();
+        } catch {
+          // The caller's listener failing does not change the read.
+        }
         let names: string[];
         try {
           names = await fs.readdir(dir);

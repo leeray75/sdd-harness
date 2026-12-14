@@ -54,6 +54,7 @@ import { UNREACHABLE_MODEL_REFUSAL } from '../../shared/self-hosted-only';
 import type { BackupRoute, RouteResult, RoutedJob } from '../models/routing';
 import { createFailover, type FailoverOptions } from '../models/failover';
 import type { ModelSwitch } from '../../shared/model-switch';
+import type { UserPrices } from '../../shared/model-prices';
 import type { UsageProviderKind } from '../../shared/usage';
 import { createKeptUsage, meterRoute } from '../usage/meter';
 import type { UsageStore } from '../usage/store';
@@ -119,6 +120,8 @@ export interface ChatRunsOptions {
    * means nothing is recorded.
    */
   usage?: Pick<UsageStore, 'record'>;
+  /** The user's prices (p9-usage-page-and-budgets, G1), read when each record is made. Unset means the table only. */
+  prices?: () => UserPrices;
   /** Makes a run id, and a card id (D53). */
   ids: () => string;
   /** The clock. */
@@ -498,7 +501,12 @@ export function createChatRuns(options: ChatRunsOptions): ChatRuns {
               session: () => run.session,
               build: () => null,
             },
-            { store: options.usage, now: options.now, onRecord: kept.onRecord },
+            {
+              store: options.usage,
+              now: options.now,
+              onRecord: kept.onRecord,
+              prices: options.prices,
+            },
           );
     const failover = kept.wrap(
       createFailover({

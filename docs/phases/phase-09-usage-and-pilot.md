@@ -22,7 +22,7 @@ Usage and cost tracking, budgets, the states not drawn, an accessibility pass, a
 ## In scope
 
 - Tokens and cost per feature, job and model; pricing configuration; self-hosted shows tokens only. Row 1 (`p9-usage-tracking`, D69) is built: every model request's tokens are recorded in a usage store in app data (13 months, one file per month), a cost is worked out from a shipped price table (the vendor's list price) where the model's name is known, and time and cost show under a chat reply, on the build, review result and shipped cards, and on the Builds page. The totals per feature, build, session, job and model are pure functions in `src/shared/usage.ts` for the next row to read.
-- Optional monthly budget per provider with an 80% warning
+- Optional monthly budget per provider with an 80% warning. Row 2 (`p9-usage-page-and-budgets`, D70) is built: the Usage and budgets tab beside Models and providers, with the period picker, the monthly budgets, the tokens and cost per feature, job and model, and the Prices list; the user's own prices, which apply to new requests only; one optional budget per hosted provider and per server not marked private, warning at 80% and again at 100% on the tab and in a bar above every page. Nothing is stopped.
 - Every state in design-notes section 9
 - Accessibility pass against section 10
 - Signed builds and auto-update for the pilot; metrics needed for the success table
@@ -40,12 +40,12 @@ Usage and cost tracking, budgets, the states not drawn, an accessibility pass, a
 
 A starting point. Claude adjusts it in step 2 and you confirm.
 
-| #   | Feature              | Delivers                                      |
-| --- | -------------------- | --------------------------------------------- |
-| 1   | `p9-usage-tracking`  | Usage and cost model and display (built, D69) |
-| 2   | `p9-budgets`         | Budgets and warnings                          |
-| 3   | `p9-states-and-a11y` | States not drawn and the accessibility pass   |
-| 4   | `p9-pilot-builds`    | Signed builds, auto-update, pilot checklist   |
+| #   | Feature                     | Delivers                                                                        |
+| --- | --------------------------- | ------------------------------------------------------------------------------- |
+| 1   | `p9-usage-tracking`         | Usage and cost model and display (built, D69)                                   |
+| 2   | `p9-usage-page-and-budgets` | Usage and budgets tab, price editing, monthly budgets and warnings (built, D70) |
+| 3   | `p9-states-and-a11y`        | States not drawn and the accessibility pass                                     |
+| 4   | `p9-pilot-builds`           | Signed builds, auto-update, pilot checklist                                     |
 
 ## Definition of done
 

@@ -30,6 +30,9 @@
     "tests/unit/model-view-card.test.tsx",
     "tests/unit/offline-ui.test.ts",
     "tests/unit/usage-chat-reply-render.test.ts",
-    "tests/unit/usage-cards-render.test.ts"
+    "tests/unit/usage-cards-render.test.ts",
+    "tests/unit/usage-page-render.test.ts",
+    "tests/unit/usage-dialogs.test.ts",
+    "tests/unit/usage-warning-bar.test.ts"
   ]
 }

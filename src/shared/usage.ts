@@ -8,7 +8,7 @@
 import type { ChatItem } from './chat-sessions';
 import { isProjectId } from './human-actions';
 import { cleanModelName, isModelName } from './model-switch';
-import { priceOf } from './model-prices';
+import { priceOf, type UserPrices } from './model-prices';
 import type { ModelProvider } from './models-overview';
 import { isFeatureSlug } from './spec-docs';
 
@@ -206,17 +206,19 @@ export function tokensOf(counts: TokenCounts): number {
 
 /**
  * The cost of one request in billionths of a US dollar, or null when there is no price (G2). A server marked private is
- * never priced. The prompt length that picks the price set is input plus cache read plus cache write. A price is dollars per
- * million tokens, so a token costs `price * 1000` billionths.
+ * never priced, whatever the user typed (p9 G1). The user's prices (when given) come before the table. The prompt length
+ * that picks the table's price set is input plus cache read plus cache write. A price is dollars per million tokens, so a
+ * token costs `price * 1000` billionths.
  */
 export function costOfRequest(
   providerKind: UsageProviderKind,
   model: string,
   counts: TokenCounts,
+  userPrices?: UserPrices,
 ): number | null {
   if (providerKind === 'private-server') return null;
   const prompt = counts.inputTokens + counts.cacheReadTokens + counts.cacheWriteTokens;
-  const prices = priceOf(model, prompt);
+  const prices = priceOf(model, prompt, userPrices);
   if (prices === null) return null;
   const dollarsPerMillion =
     counts.inputTokens * prices.input +

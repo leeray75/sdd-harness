@@ -51,7 +51,7 @@
   white-space: nowrap;
 }
 
-/* The tab row: one tab, the current one. */
+/* The tab row: the open tab is the chip; the other tab is a button in the page's text colour (p9-usage-page-and-budgets, G5). */
 .models__tabs {
   display: flex;
   flex-wrap: wrap;
@@ -68,6 +68,21 @@
   font-size: var(--size-control);
   font-weight: var(--weight-semibold);
   cursor: default;
+}
+
+.models__tab--other {
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.models__tab--other:hover {
+  color: var(--text-primary);
+}
+
+.models__tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .models__alert {

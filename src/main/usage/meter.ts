@@ -10,6 +10,7 @@
 // Main only. Nothing here imports a Node module.
 
 import type { Provider, ProviderRequest, StreamEvent, Usage } from '../../agent/provider/types';
+import type { UserPrices } from '../../shared/model-prices';
 import {
   costOfRequest,
   tokensOf,
@@ -45,6 +46,11 @@ export interface MeterDeps {
   now?: () => number;
   /** Called with each record after it is queued. A throw is caught. */
   onRecord?: (record: RequestRecord) => void;
+  /**
+   * The user's prices (p9 G1), read through this getter each time a record is made, so an edit applies to the next request
+   * of a running build or chat. Unset means the table only.
+   */
+  prices?: () => UserPrices;
 }
 
 /** The record of one attempt's counts. Cache counts that were not reported are 0. */
@@ -53,6 +59,7 @@ export function requestRecordOf(
   target: MeterTarget,
   context: MeterContext,
   at: number,
+  userPrices?: UserPrices,
 ): RequestRecord {
   const counts = {
     inputTokens: usage.inputTokens,
@@ -73,7 +80,7 @@ export function requestRecordOf(
     providerKind: target.providerKind,
     model,
     ...counts,
-    cost: costOfRequest(target.providerKind, model, counts),
+    cost: costOfRequest(target.providerKind, model, counts, userPrices),
   };
 }
 
@@ -88,7 +95,7 @@ export function meterProvider(
 
   function record(usage: Usage): void {
     try {
-      const made = requestRecordOf(usage, target, context, now());
+      const made = requestRecordOf(usage, target, context, now(), deps.prices?.());
       deps.store.record(made);
       deps.onRecord?.(made);
     } catch {

@@ -129,24 +129,52 @@ export interface ResolvedPrices {
 }
 
 /**
- * The model's table name for a name a server reports, or null. The match ignores case, one leading `vendor/` part and one
- * trailing date (`-YYYYMMDD` or `-YYYY-MM-DD`); what is left must equal a name in the table. Nothing is guessed from part
- * of a name.
+ * The name a model is priced and matched by: case ignored, one leading `vendor/` part and one trailing date
+ * (`-YYYYMMDD` or `-YYYY-MM-DD`) removed. Nothing else is cut, so no name is guessed from part of another.
  */
-export function matchModelName(name: string): string | null {
+export function normalizeModelName(name: string): string {
   let rest = name.trim().toLowerCase();
   const slash = rest.indexOf('/');
   if (slash >= 0) rest = rest.slice(slash + 1);
-  rest = rest.replace(/-(?:\d{8}|\d{4}-\d{2}-\d{2})$/, '');
-  return Object.prototype.hasOwnProperty.call(MODEL_PRICES, rest) ? rest : null;
+  return rest.replace(/-(?:\d{8}|\d{4}-\d{2}-\d{2})$/, '');
 }
 
 /**
- * The prices that apply to one request on a matched model: the higher set when the prompt (input plus cache read plus
- * cache write) is over the model's limit, otherwise the standard set. A cache kind the vendor does not list uses the input
- * price of the chosen set. Null when the name is not in the table.
+ * The user's prices (G1), keyed by the normalized model name. A `Map`, so a name such as `constructor` is an ordinary key.
+ * The price set has the same fields as a table entry; an empty cache price is left out and uses the input price.
  */
-export function priceOf(name: string, promptTokens: number): ResolvedPrices | null {
+export type UserPrices = ReadonlyMap<string, PriceSet>;
+
+/**
+ * The model's table name for a name a server reports, or null. The match ignores case, one leading `vendor/` part and one
+ * trailing date; what is left must equal a name in the table. Nothing is guessed from part of a name.
+ */
+export function matchModelName(name: string): string | null {
+  const rest = normalizeModelName(name);
+  return Object.prototype.hasOwnProperty.call(MODEL_PRICES, rest) ? rest : null;
+}
+
+function resolved(set: PriceSet): ResolvedPrices {
+  return {
+    input: set.input,
+    output: set.output,
+    cacheRead: set.cacheRead ?? set.input,
+    cacheWrite: set.cacheWrite ?? set.input,
+  };
+}
+
+/**
+ * The prices that apply to one request (G1). The user's price for the name comes first and applies to every prompt length.
+ * Otherwise the table: the higher set when the prompt (input plus cache read plus cache write) is over the model's limit,
+ * else the standard set. A cache kind not listed uses the input price of the chosen set. Null when there is no price.
+ */
+export function priceOf(
+  name: string,
+  promptTokens: number,
+  userPrices?: UserPrices,
+): ResolvedPrices | null {
+  const user = userPrices?.get(normalizeModelName(name));
+  if (user !== undefined) return resolved(user);
   const matched = matchModelName(name);
   if (matched === null) return null;
   const price = MODEL_PRICES[matched];
@@ -155,10 +183,5 @@ export function priceOf(name: string, promptTokens: number): ResolvedPrices | nu
     price.above !== undefined && promptTokens > price.above.promptTokens
       ? price.above.prices
       : price.standard;
-  return {
-    input: chosen.input,
-    output: chosen.output,
-    cacheRead: chosen.cacheRead ?? chosen.input,
-    cacheWrite: chosen.cacheWrite ?? chosen.input,
-  };
+  return resolved(chosen);
 }

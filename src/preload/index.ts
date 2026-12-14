@@ -16,6 +16,8 @@ import {
 } from '../shared/bridge';
 import type { ActivityRecord } from '../shared/build-activity';
 import type { UsageChanged, UsageFigures } from '../shared/usage';
+import type { BudgetWarning, UsagePageAnswer } from '../shared/usage-page';
+import type { SettingsResult, UsagePriceRequest } from '../shared/usage-settings';
 import type { ModelsSnapshot, ProviderCheck } from '../shared/models-overview';
 import type {
   ConnectionRequest,
@@ -204,6 +206,45 @@ const harness: HarnessBridge = {
       ipcRenderer.on(EVENT_CHANNELS.usageChanged, listener);
       return () => {
         ipcRenderer.removeListener(EVENT_CHANNELS.usageChanged, listener);
+      };
+    },
+    // The Usage and budgets page (p9-usage-page-and-budgets, G9). Each call passes only its own fields; main checks the rest.
+    page: (period: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.usagePage, { period }) as Promise<UsagePageAnswer>,
+    onPageChanged: (cb: () => void) => {
+      const listener = () => {
+        cb();
+      };
+      ipcRenderer.on(EVENT_CHANNELS.usagePageChanged, listener);
+      return () => {
+        ipcRenderer.removeListener(EVENT_CHANNELS.usagePageChanged, listener);
+      };
+    },
+    savePrice: (request: UsagePriceRequest) =>
+      ipcRenderer.invoke(IPC_CHANNELS.usageSavePrice, {
+        model: request.model,
+        input: request.input,
+        output: request.output,
+        cacheRead: request.cacheRead,
+        cacheWrite: request.cacheWrite,
+      }) as Promise<SettingsResult>,
+    resetPrice: (model: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.usageResetPrice, { model }) as Promise<SettingsResult>,
+    saveBudget: (request: { providerId: string; cents: number }) =>
+      ipcRenderer.invoke(IPC_CHANNELS.usageSaveBudget, {
+        providerId: request.providerId,
+        cents: request.cents,
+      }) as Promise<SettingsResult>,
+    removeBudget: (providerId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.usageRemoveBudget, { providerId }) as Promise<SettingsResult>,
+    warnings: () => ipcRenderer.invoke(IPC_CHANNELS.usageWarnings) as Promise<BudgetWarning[]>,
+    onWarningsChanged: (cb: (warnings: BudgetWarning[]) => void) => {
+      const listener = (_event: IpcRendererEvent, payload: BudgetWarning[]) => {
+        cb(payload);
+      };
+      ipcRenderer.on(EVENT_CHANNELS.usageWarningsChanged, listener);
+      return () => {
+        ipcRenderer.removeListener(EVENT_CHANNELS.usageWarningsChanged, listener);
       };
     },
   },

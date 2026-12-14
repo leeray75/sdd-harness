@@ -41,6 +41,12 @@ import { log } from './log';
 import { createSessionStore, type SessionStore } from './sessions/store';
 import { createActivityStore } from './activity/store';
 import { createUsageStore } from './usage/store';
+import { createUsageSettingsStore, USAGE_SETTINGS_FILE_NAME } from './usage/settings';
+import { createBudgetWatch, type BudgetWatch } from './usage/budgets';
+import { createUsagePageCalls, type UsagePageCalls } from './usage/page-calls';
+
+/** How often an idle app checks whether the local month has changed (p9 G4): within an hour, as the plan says. */
+const USAGE_MONTH_CHECK_MS = 60 * 60 * 1000;
 import { changedFeatures, createUsageCalls, type UsageCalls } from './usage/calls';
 import { specLockedTrigger } from './sessions/spec-locked';
 import { createChatRuns, type ChatRuns } from './chat/runs';
@@ -646,6 +652,25 @@ function registerIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.usage, (event: IpcMainInvokeEvent, raw: unknown) =>
     usageCallsOrThrow().get(buildSender(event), raw),
   );
+  // The Usage and budgets page (p9-usage-page-and-budgets, G9): each call checks the sender and the exact input in main.
+  ipcMain.handle(IPC_CHANNELS.usagePage, (event: IpcMainInvokeEvent, raw: unknown) =>
+    usagePageCallsOrThrow().page(buildSender(event), raw),
+  );
+  ipcMain.handle(IPC_CHANNELS.usageSavePrice, (event: IpcMainInvokeEvent, raw: unknown) =>
+    usagePageCallsOrThrow().savePrice(buildSender(event), raw),
+  );
+  ipcMain.handle(IPC_CHANNELS.usageResetPrice, (event: IpcMainInvokeEvent, raw: unknown) =>
+    usagePageCallsOrThrow().resetPrice(buildSender(event), raw),
+  );
+  ipcMain.handle(IPC_CHANNELS.usageSaveBudget, (event: IpcMainInvokeEvent, raw: unknown) =>
+    usagePageCallsOrThrow().saveBudget(buildSender(event), raw),
+  );
+  ipcMain.handle(IPC_CHANNELS.usageRemoveBudget, (event: IpcMainInvokeEvent, raw: unknown) =>
+    usagePageCallsOrThrow().removeBudget(buildSender(event), raw),
+  );
+  ipcMain.handle(IPC_CHANNELS.usageWarnings, (event: IpcMainInvokeEvent) =>
+    usagePageCallsOrThrow().warnings(buildSender(event)),
+  );
 
   // The documents pane (p6-documents-pane, D57). Each handler checks the sender and the exact request shape itself.
   ipcMain.handle(IPC_CHANNELS.featureDocs, (event: IpcMainInvokeEvent, raw: unknown) => {
@@ -890,6 +915,14 @@ function usageCallsOrThrow(): UsageCalls {
   return usageCalls;
 }
 
+/** The Usage and budgets page's calls (p9-usage-page-and-budgets, G9), set up with the usage call. */
+let usagePageCalls: UsagePageCalls | null = null;
+
+function usagePageCallsOrThrow(): UsagePageCalls {
+  if (usagePageCalls === null) throw new Error('the projects are not set up yet');
+  return usagePageCalls;
+}
+
 /** The spike agent's live context reads the dev project's watcher (D36), set up with the registry. */
 let devWatcher: SpecLockWatcher | null = null;
 
@@ -922,13 +955,23 @@ async function setUpProjects(): Promise<void> {
   // write pushes the new overview to the main window (the calls module), so the Models page reads again.
   // The offline record (p8-backup-switch-over, G4, D68): which providers are offline, in memory only. A change pushes the
   // models snapshot, so the window reads the model state again. An edit or a removal of a provider clears it.
+  // The budget watch (p9-usage-page-and-budgets, G4) is made once the usage store exists; a provider or a budget change works
+  // out the warnings again through it.
+  let budgetWatch: BudgetWatch | null = null;
   const health = createHealth({ onChange: () => modelsCalls?.changed() });
   const models = createModelStore({
     filePath: join(app.getPath('userData'), MODELS_FILE_NAME),
     secrets,
     logger: log,
-    onChange: () => modelsCalls?.changed(),
-    onProviderEdited: (providerId) => health.clear(providerId),
+    onChange: () => {
+      modelsCalls?.changed();
+      budgetWatch?.refresh();
+    },
+    // A removed provider's budget goes with it (p9 G2). An edit keeps it: the provider is checked to be really gone.
+    onProviderEdited: (providerId) => {
+      health.clear(providerId);
+      if (models.get(providerId) === null) void usageSettings.removeBudget({ providerId });
+    },
   });
   await models.load();
   modelsCalls = createModelsCalls({
@@ -976,6 +1019,9 @@ async function setUpProjects(): Promise<void> {
     now: () => Date.now(),
     // A written batch tells the window which features' figures changed, so the cards read again.
     onChanged: (records) => {
+      // The budget watch counts the batch before the window is told (p9 G4); the page reads again for any batch (G9).
+      budgetWatch?.add(records);
+      usagePageCalls?.recordsWritten(records);
       if (!mainWindow || mainWindow.isDestroyed()) return;
       for (const changed of changedFeatures(records)) {
         mainWindow.webContents.send(EVENT_CHANNELS.usageChanged, changed);
@@ -983,6 +1029,32 @@ async function setUpProjects(): Promise<void> {
     },
   });
   await usageStore.prune().catch(() => log.error('usage: old files could not be pruned'));
+  // The usage settings (p9-usage-page-and-budgets, G2): the user's prices and the monthly budgets, in one file in app data.
+  // A price is read when each request is recorded, so an edit reaches the runs that are already going.
+  const usageSettings = createUsageSettingsStore({
+    filePath: join(app.getPath('userData'), USAGE_SETTINGS_FILE_NAME),
+    logger: log,
+    onChange: () => {
+      budgetWatch?.refresh();
+      usagePageCalls?.settingsChanged();
+    },
+  });
+  await usageSettings.load();
+  // The budget watch (G4): reads the records once, then counts each batch. It tells the window when the warnings change (G8),
+  // and checks the local month every hour while the app is idle.
+  budgetWatch = createBudgetWatch({
+    store: usageStore,
+    providersOf: () => models.list(),
+    budgetsOf: () => usageSettings.budgets(),
+    onWarnings: (warnings) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(EVENT_CHANNELS.usageWarningsChanged, warnings);
+      }
+    },
+    log,
+  });
+  budgetWatch.start();
+  setInterval(() => budgetWatch?.tick(), USAGE_MONTH_CHECK_MS).unref();
 
   const devProject: Project | undefined =
     devProjectRoot === undefined
@@ -1254,6 +1326,7 @@ async function setUpProjects(): Promise<void> {
     ticketSourceOf: (projectId) => trackerService.ticketSource(projectId),
     health,
     usage: usageStore,
+    prices: () => usageSettings.prices(),
     logRule: log,
     push: notifyChatRun,
     ids: () => randomUUID(),
@@ -1350,6 +1423,7 @@ async function setUpProjects(): Promise<void> {
     sessions: runStore,
     activity: activityStore,
     usage: usageStore,
+    prices: () => usageSettings.prices(),
     health,
     log,
     changed: (projectId, feature) => {
@@ -1367,6 +1441,33 @@ async function setUpProjects(): Promise<void> {
     store: usageStore,
     sessionOf: (projectId, feature) => sessionStore.findByFeature(projectId, feature)?.id ?? null,
     runningSince: (projectId, feature) => buildCallsOrThrow().runningSince(projectId, feature),
+    log,
+  });
+  usagePageCalls = createUsagePageCalls({
+    isTrustedSender: senderOf,
+    store: usageStore,
+    settings: usageSettings,
+    providersOf: () => models.list(),
+    assignmentsOf: () => Object.values(models.assignments()),
+    // Every linked chat, a removed project's included, so its records count in the feature's row (p9 G6).
+    linksOf: () =>
+      sessionStore
+        .linkedSessions()
+        .flatMap((session) =>
+          session.feature === null
+            ? []
+            : [{ session: session.id, project: session.project, feature: session.feature }],
+        ),
+    projectNameOf: (projectId) => store.get(projectId)?.name ?? null,
+    now: () => Date.now(),
+    warnings: () => budgetWatch?.warnings() ?? [],
+    // A page read is when a new local month is noticed (G4).
+    onRead: () => budgetWatch?.tick(),
+    push: () => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(EVENT_CHANNELS.usagePageChanged);
+      }
+    },
     log,
   });
   // approve-spec: the amber receipt as before (D58), then a build waiting for its revision resumes with Mode 3 (D59).
