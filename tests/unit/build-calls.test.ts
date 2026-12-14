@@ -682,6 +682,18 @@ const LEDGER_TEMP = /[\\/]\.build-ledger\.md\.[0-9a-f]+\.tmp$/;
  * the controller's own write has not ended.
  */
 function holdLedgerWrite(...patterns: RegExp[]): Hold {
+  return holdFileWrite(LEDGER_TEMP, patterns);
+}
+
+/** The temporary file writeAtomic writes first for SUMMARY.md: `.SUMMARY.md.<random>.tmp`. */
+const SUMMARY_TEMP = /[\\/]\.SUMMARY\.md\.[0-9a-f]+\.tmp$/;
+
+/** The same hold for the first write of SUMMARY.md whose text matches every pattern (p9-fix-approve-start-race). */
+function holdSummaryWrite(...patterns: RegExp[]): Hold {
+  return holdFileWrite(SUMMARY_TEMP, patterns);
+}
+
+function holdFileWrite(tempFile: RegExp, patterns: RegExp[]): Hold {
   const local = localEnvironment();
   const reached = deferred();
   const verdict = deferred<'release' | 'fail'>();
@@ -689,7 +701,7 @@ function holdLedgerWrite(...patterns: RegExp[]): Hold {
   const files: Environment['files'] = {
     ...local.files,
     writeFile: async (path, data, options) => {
-      if (armed && LEDGER_TEMP.test(path)) {
+      if (armed && tempFile.test(path)) {
         const text = typeof data === 'string' ? data : data.toString('utf8');
         if (patterns.every((pattern) => pattern.test(text))) {
           armed = false;
@@ -1051,5 +1063,319 @@ describe('a choice made while the build is still saving (p9-fix-pause-race)', ()
     } finally {
       hold.release();
     }
+  }, 30_000);
+});
+
+// -- Approve result, Mark as done and Start build wait their turn (p9-fix-approve-start-race) -----------------------
+
+/** Runs a first build to its end, with its build-finished line saved and nothing in flight, over the given hold. */
+async function startAndFinish(
+  replies: string[],
+  hold: Hold,
+  overrides: Partial<BuildCallsDeps> = {},
+) {
+  await lockFeature();
+  await writeFile(folderPath('tasks.md'), TASKS_V1);
+  const script = scripted(replies);
+  const harness = harnessWith({ environmentOf: () => hold.env, ...overrides }, script.runner);
+  expect(await harness.calls.start(TRUSTED, START)).toEqual({ ok: true });
+  await outcomesLogged(harness.log.info, 1);
+  await vi.waitFor(() => expect(harness.events).toEqual(['build-finished']), { timeout: 10_000 });
+  await settle();
+  return { harness, jobs: script.jobs };
+}
+
+const NEVER = /^never matches$/m;
+const FULL_REPLIES = [IMPL_OK, REVIEW_PASS(1), CHANGE_ANALYSIS, REVIEW_PASS('U1')];
+
+describe('a ship step waits its turn (p9-fix-approve-start-race)', () => {
+  it('AC1: a ship step waits for the held SUMMARY.md write of a change round, then reads the new report', async () => {
+    const hold = holdSummaryWrite(/change rounds: 1/);
+    const { harness } = await startAndFinish(FULL_REPLIES, hold);
+    try {
+      expect(await harness.calls.changes(TRUSTED, CHANGE_ITEMS)).toEqual({ ok: true });
+      await hold.reached;
+      // The node reads build-done, but the round's report is not written yet.
+      expect(harness.calls.controllerOf(PROJECT, FEATURE)?.node()).toBe('build-done');
+      const seen: string[] = [];
+      const step = watching(
+        harness.calls.shipStep(PROJECT, FEATURE, async () => {
+          seen.push(await docText('SUMMARY.md'));
+          return 'ran';
+        }),
+      );
+      expect(await returnedYet(step)).toBe(false);
+      expect(seen).toEqual([]);
+      hold.release();
+      await vi.waitFor(() => expect(step.settled).toBe(true), { timeout: 10_000 });
+      expect(step.value).toBe('ran');
+      expect(seen[0]).toContain('change rounds: 1');
+      await outcomesLogged(harness.log.info, 2);
+    } finally {
+      hold.release();
+    }
+  }, 30_000);
+
+  it('AC1: a second ship step (Mark as done) waits for the same held write', async () => {
+    const hold = holdSummaryWrite(/change rounds: 1/);
+    const { harness } = await startAndFinish(FULL_REPLIES, hold);
+    try {
+      expect(await harness.calls.changes(TRUSTED, CHANGE_ITEMS)).toEqual({ ok: true });
+      await hold.reached;
+      const ran = vi.fn(async () => 'done');
+      const step = watching(harness.calls.shipStep(PROJECT, FEATURE, ran));
+      expect(await returnedYet(step)).toBe(false);
+      expect(ran).not.toHaveBeenCalled();
+      hold.release();
+      await vi.waitFor(() => expect(step.settled).toBe(true), { timeout: 10_000 });
+      expect(ran).toHaveBeenCalledTimes(1);
+      await outcomesLogged(harness.log.info, 2);
+    } finally {
+      hold.release();
+    }
+  }, 30_000);
+
+  it('AC5: two ship steps of one feature run one after the other, also after a throw', async () => {
+    await lockFeature();
+    const harness = harnessWith();
+    const gate = deferred();
+    const order: string[] = [];
+    const first = harness.calls
+      .shipStep(PROJECT, FEATURE, async () => {
+        order.push('first start');
+        await gate.promise;
+        order.push('first end');
+        throw new Error('the step failed');
+      })
+      .then(
+        () => 'resolved',
+        (error: unknown) => (error instanceof Error ? error.message : 'other'),
+      );
+    const second = harness.calls.shipStep(PROJECT, FEATURE, async () => {
+      order.push('second start');
+      return 'second result';
+    });
+    await settle();
+    expect(order).toEqual(['first start']);
+    gate.resolve();
+    expect(await first).toBe('the step failed');
+    expect(await second).toBe('second result');
+    expect(order).toEqual(['first start', 'first end', 'second start']);
+  }, 30_000);
+
+  it('AC5: Ask for changes waits for a held ship step, then runs', async () => {
+    const { harness, jobs } = await startAndFinish(FULL_REPLIES, holdLedgerWrite(NEVER));
+    const gate = deferred();
+    const step = harness.calls.shipStep(PROJECT, FEATURE, () => gate.promise);
+    const choice = watching(harness.calls.changes(TRUSTED, CHANGE_ITEMS));
+    try {
+      expect(await returnedYet(choice)).toBe(false);
+      expect(jobs).toHaveLength(2);
+      gate.resolve();
+      await step;
+      await vi.waitFor(() => expect(choice.settled).toBe(true), { timeout: 10_000 });
+      expect(choice.value).toEqual({ ok: true });
+      await outcomesLogged(harness.log.info, 2);
+      expect(jobs).toHaveLength(4);
+    } finally {
+      gate.resolve();
+    }
+  }, 30_000);
+
+  it('AC5: Start build waits for a held ship step, then starts', async () => {
+    const { harness } = await startAndFinish(FULL_REPLIES, holdLedgerWrite(NEVER));
+    const gate = deferred();
+    const step = harness.calls.shipStep(PROJECT, FEATURE, () => gate.promise);
+    const clearsBefore = harness.activity.clear.mock.calls.length;
+    const start = watching(harness.calls.start(TRUSTED, START));
+    try {
+      expect(await returnedYet(start)).toBe(false);
+      expect(harness.activity.clear.mock.calls.length).toBe(clearsBefore);
+      expect(harness.calls.controllerOf(PROJECT, FEATURE)?.node()).toBe('build-done');
+      gate.resolve();
+      await step;
+      await vi.waitFor(() => expect(start.settled).toBe(true), { timeout: 10_000 });
+      expect(start.value).toEqual({ ok: true });
+      expect(harness.activity.clear.mock.calls.length).toBe(clearsBefore + 1);
+      await outcomesLogged(harness.log.info, 2);
+    } finally {
+      gate.resolve();
+    }
+  }, 30_000);
+
+  it('AC5: Ask for changes and Start build run after a ship step that threw', async () => {
+    const { harness } = await startAndFinish(FULL_REPLIES, holdLedgerWrite(NEVER));
+    await expect(
+      harness.calls.shipStep(PROJECT, FEATURE, async () => {
+        throw new Error('boom');
+      }),
+    ).rejects.toThrow('boom');
+    expect(await harness.calls.changes(TRUSTED, CHANGE_ITEMS)).toEqual({ ok: true });
+    await outcomesLogged(harness.log.info, 2);
+    await settle();
+    await expect(harness.calls.shipStep(PROJECT, FEATURE, async () => 'refused')).resolves.toBe(
+      'refused',
+    );
+    expect(await harness.calls.start(TRUSTED, START)).toEqual({ ok: true });
+    await outcomesLogged(harness.log.info, 3);
+  }, 30_000);
+
+  it('AC6: a ship step runs at once while a writer step runs', async () => {
+    const gate = deferred();
+    const none = holdLedgerWrite(NEVER);
+    const { harness, jobs } = await setUp([IMPL_OK, REVIEW_PASS(1)], none, {
+      firstGate: gate.promise,
+    });
+    try {
+      expect(await harness.calls.start(TRUSTED, START)).toEqual({ ok: true });
+      await vi.waitFor(() => expect(jobs).toHaveLength(1), { timeout: 10_000 });
+      await expect(
+        harness.calls.shipStep(PROJECT, FEATURE, async () => 'ran at once'),
+      ).resolves.toBe('ran at once');
+    } finally {
+      gate.resolve();
+    }
+    await outcomesLogged(harness.log.info, 1);
+  }, 30_000);
+
+  it('AC6: a held write of one feature does not delay a ship step of another', async () => {
+    const other = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+    const { harness, hold } = await startUntilHeld([IMPL_OK, REVIEW_PASS(1)], BUILD_FINISHED);
+    try {
+      await expect(harness.calls.shipStep(other, FEATURE, async () => 'other ran')).resolves.toBe(
+        'other ran',
+      );
+      const own = watching(harness.calls.shipStep(PROJECT, FEATURE, async () => 'own ran'));
+      expect(await returnedYet(own)).toBe(false);
+    } finally {
+      hold.release();
+    }
+    await outcomesLogged(harness.log.info, 1);
+  }, 30_000);
+});
+
+describe('Start build takes the feature place (p9-fix-approve-start-race)', () => {
+  it('AC2: Start build waits for the held write of a finished build, then starts', async () => {
+    const summaryAtClear: boolean[] = [];
+    const activity = fakeActivity();
+    activity.clear.mockImplementation(async () => {
+      summaryAtClear.push(existsSync(folderPath('SUMMARY.md')));
+    });
+    await lockFeature();
+    await writeFile(folderPath('tasks.md'), TASKS_V1);
+    const hold = holdLedgerWrite(...BUILD_FINISHED);
+    const script = scripted([IMPL_OK, REVIEW_PASS(1)]);
+    const harness = harnessWith({ environmentOf: () => hold.env, activity }, script.runner);
+    try {
+      expect(await harness.calls.start(TRUSTED, START)).toEqual({ ok: true });
+      await hold.reached;
+      const first = harness.calls.controllerOf(PROJECT, FEATURE);
+      const second = watching(harness.calls.start(TRUSTED, START));
+      expect(await returnedYet(second)).toBe(false);
+      expect(summaryAtClear).toEqual([false]);
+      expect(harness.calls.controllerOf(PROJECT, FEATURE)).toBe(first);
+      hold.release();
+      await vi.waitFor(() => expect(second.settled).toBe(true), { timeout: 10_000 });
+      expect(second.value).toEqual({ ok: true });
+      // The first build's files were complete when the second start cleared the log.
+      expect(summaryAtClear).toEqual([false, true]);
+      expect(harness.calls.controllerOf(PROJECT, FEATURE)).not.toBe(first);
+      await outcomesLogged(harness.log.info, 2);
+    } finally {
+      hold.release();
+    }
+  }, 30_000);
+
+  it('AC3: two starts made together give one start and one refusal as running', async () => {
+    await lockFeature();
+    await writeFile(folderPath('tasks.md'), TASKS_V1);
+    const gate = deferred();
+    const script = scripted([IMPL_OK, REVIEW_PASS(1)], { firstGate: gate.promise });
+    const createRunner = vi.fn(async () => script.runner);
+    const record = vi.fn();
+    const newBuildId = vi.fn(() => 'build-1');
+    const harness = harnessWith({ createRunner, usage: { record }, newBuildId }, script.runner);
+    try {
+      const results = await Promise.all([
+        harness.calls.start(TRUSTED, START),
+        harness.calls.start(TRUSTED, START),
+      ]);
+      expect(results).toContainEqual({ ok: true });
+      expect(results).toContainEqual({ ok: false, reason: BUILD_REASONS.running });
+      // One build: two runners (writer, reviewer), one id, one build record, one receipt, one clear.
+      expect(createRunner).toHaveBeenCalledTimes(2);
+      expect(newBuildId).toHaveBeenCalledTimes(1);
+      expect(record.mock.calls.filter(([entry]) => entry.kind === 'build')).toHaveLength(1);
+      expect(harness.receipts).toEqual(['started-build']);
+      expect(harness.activity.clear).toHaveBeenCalledTimes(1);
+    } finally {
+      gate.resolve();
+    }
+    await outcomesLogged(harness.log.info, 1);
+  }, 30_000);
+
+  it('AC3: two starts waiting on one ship step give one start and one refusal as running', async () => {
+    const { harness } = await startAndFinish(FULL_REPLIES, holdLedgerWrite(NEVER));
+    const gate = deferred();
+    const step = harness.calls.shipStep(PROJECT, FEATURE, () => gate.promise);
+    const starts = Promise.all([
+      harness.calls.start(TRUSTED, START),
+      harness.calls.start(TRUSTED, START),
+    ]);
+    await settle();
+    gate.resolve();
+    await step;
+    const results = await starts;
+    expect(results).toContainEqual({ ok: true });
+    expect(results).toContainEqual({ ok: false, reason: BUILD_REASONS.running });
+    await outcomesLogged(harness.log.info, 2);
+  }, 30_000);
+
+  it('AC4: a start that throws gives the place back, and the next start works', async () => {
+    await lockFeature();
+    let first = true;
+    const harness = harnessWith({
+      interruptedOf: async () => {
+        if (first) {
+          first = false;
+          throw new Error('the ledger could not be read');
+        }
+        return false;
+      },
+    });
+    expect(await harness.calls.start(TRUSTED, START)).toEqual({
+      ok: false,
+      reason: BUILD_REASONS.unexpected,
+    });
+    expect(harness.calls.controllerOf(PROJECT, FEATURE)).toBeUndefined();
+    expect(await harness.calls.start(TRUSTED, START)).toEqual({ ok: true });
+    await outcomesLogged(harness.log.info, 1);
+  }, 30_000);
+
+  it('AC4: a start the controller refuses gives the place back, and the next start works', async () => {
+    const harness = harnessWith();
+    expect(await harness.calls.start(TRUSTED, START)).toEqual({
+      ok: false,
+      reason: 'the spec is not approved',
+    });
+    await lockFeature();
+    expect(await harness.calls.start(TRUSTED, START)).toEqual({ ok: true });
+    await outcomesLogged(harness.log.info, 1);
+  }, 30_000);
+
+  it('AC6: Start build while a step runs is refused at once, as running', async () => {
+    await lockFeature();
+    const gate = deferred();
+    const harness = harnessWith({}, failingRunner(gate.promise));
+    try {
+      expect(await harness.calls.start(TRUSTED, START)).toEqual({ ok: true });
+      expect(await harness.calls.start(TRUSTED, START)).toEqual({
+        ok: false,
+        reason: BUILD_REASONS.running,
+      });
+    } finally {
+      gate.resolve();
+    }
+    await outcomesLogged(harness.log.info, 1);
   }, 30_000);
 });

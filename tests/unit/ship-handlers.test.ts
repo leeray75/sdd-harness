@@ -6,6 +6,7 @@ import { createHumanActionChannel, type HumanActionSender } from '../../src/main
 import type { GestureTracker } from '../../src/main/human/gesture';
 import { localEnvironment } from '../../src/main/env';
 import { createShipHandlers } from '../../src/main/human/ship-handlers';
+import type { HumanActionResult } from '../../src/shared/human-actions';
 import type { Logger } from '../../src/main/log';
 import * as ship from '../../src/main/workflow/ship';
 import { SHIP_REASONS } from '../../src/main/workflow/ship';
@@ -43,6 +44,11 @@ function handlersWith(
   overrides: {
     onLockChanged?: () => unknown;
     controllerNode?: (feature: string) => NodeId | null;
+    onClosed?: (feature: string) => unknown;
+    runStep?: (
+      feature: string,
+      work: () => Promise<HumanActionResult>,
+    ) => Promise<HumanActionResult>;
   } = {},
 ) {
   return createShipHandlers({
@@ -50,8 +56,101 @@ function handlersWith(
     root,
     onLockChanged: overrides.onLockChanged ?? (() => undefined),
     controllerNode: overrides.controllerNode ?? (() => null),
+    ...(overrides.onClosed === undefined ? {} : { onClosed: overrides.onClosed }),
+    ...(overrides.runStep === undefined ? {} : { runStep: overrides.runStep }),
   });
 }
+
+describe('ship handlers run their whole work through the injected function (p9-fix-approve-start-race)', () => {
+  function held() {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const features: string[] = [];
+    const runStep = vi.fn(
+      async (
+        feature: string,
+        work: () => Promise<HumanActionResult>,
+      ): Promise<HumanActionResult> => {
+        features.push(feature);
+        await gate;
+        return work();
+      },
+    );
+    return { runStep, release, features };
+  }
+
+  async function turns(): Promise<void> {
+    for (let turn = 0; turn < 10; turn += 1) await new Promise((r) => setTimeout(r, 0));
+  }
+
+  it('approve-result: the step, the lock refresh and the result come after the function lets the work run', async () => {
+    vi.mocked(ship.approveResult).mockResolvedValueOnce({ ok: true });
+    const onLockChanged = vi.fn(() => undefined);
+    const { runStep, release, features } = held();
+    const handlers = handlersWith({ onLockChanged, runStep });
+    const call = handlers['approve-result']({
+      action: 'approve-result',
+      project: PROJECT_ID,
+      feature: FEATURE,
+    });
+    await turns();
+    expect(features).toEqual([FEATURE]);
+    expect(ship.approveResult).not.toHaveBeenCalled();
+    expect(onLockChanged).not.toHaveBeenCalled();
+    release();
+    expect(await call).toEqual({ ok: true });
+    expect(ship.approveResult).toHaveBeenCalledTimes(1);
+    expect(onLockChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('mark-done: the step, the lock refresh and the deletion of the log all run inside the work', async () => {
+    vi.mocked(ship.markDone).mockResolvedValueOnce({ ok: true });
+    const onLockChanged = vi.fn(() => undefined);
+    const onClosed = vi.fn(() => undefined);
+    const inside: string[] = [];
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const runStep = async (
+      _feature: string,
+      work: () => Promise<HumanActionResult>,
+    ): Promise<HumanActionResult> => {
+      await gate;
+      const result = await work();
+      inside.push(`lock ${onLockChanged.mock.calls.length}, closed ${onClosed.mock.calls.length}`);
+      return result;
+    };
+    const handlers = handlersWith({ onLockChanged, onClosed, runStep });
+    const call = handlers['mark-done']({
+      action: 'mark-done',
+      project: PROJECT_ID,
+      feature: FEATURE,
+    });
+    await turns();
+    expect(ship.markDone).not.toHaveBeenCalled();
+    expect(onClosed).not.toHaveBeenCalled();
+    release();
+    expect(await call).toEqual({ ok: true });
+    expect(inside).toEqual(['lock 1, closed 1']);
+  });
+
+  it('a throw of the function reads as a refusal that echoes nothing', async () => {
+    const handlers = handlersWith({
+      runStep: async () => {
+        throw new Error('SECRET-PATH /home/x');
+      },
+    });
+    const result = await handlers['mark-done']({
+      action: 'mark-done',
+      project: PROJECT_ID,
+      feature: FEATURE,
+    });
+    expect(result).toEqual({ ok: false, code: 'refused', reason: 'the action failed' });
+  });
+});
 
 describe('ship handlers: refusals', () => {
   it('refuses with code refused and the fixed reason when the feature folder is missing', async () => {

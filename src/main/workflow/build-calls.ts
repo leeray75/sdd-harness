@@ -125,6 +125,13 @@ export interface BuildCalls {
    * running (p9-usage-tracking, G7). The window counts the elapsed time up from it.
    */
   runningSince(projectId: string, feature: string): number | null;
+  /**
+   * Runs one ship step (approve-result or mark-done) of a feature as the call in flight (p9-fix-approve-start-race, G3).
+   * With a live build the step runs at once and gives its own refusal. Otherwise it first waits until nothing is in flight
+   * for the feature (a finishing build's files, another ship step), and Ask for changes and Start build wait for it in turn.
+   * It resolves or rejects with what `work` does.
+   */
+  shipStep<T>(projectId: string, feature: string, work: () => Promise<T>): Promise<T>;
   /** The feature's controller, live or not; undefined when no build was started in this run. */
   controllerOf(projectId: string, feature: string): BuildController | undefined;
   /**
@@ -396,6 +403,33 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
     }
   }
 
+  /** The keys whose Start build holds the place: from its last check until its build's own call replaces it, or it ends. */
+  const starting = new Set<string>();
+
+  /**
+   * Runs one ship step of a feature (p9-fix-approve-start-race, G3). With a live controller the step runs at once, so it
+   * gives its refusal of today. Otherwise it waits until no call is in flight, looks at the controller again, and runs the
+   * step as the call in flight until it ends, also when it throws. The last check and the taking of the place have no wait
+   * between them, so two steps of one feature run one after the other. The caller gets the step's result or its throw.
+   */
+  async function shipStep<T>(
+    projectId: string,
+    feature: string,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    const key = keyOf(projectId, feature);
+    for (;;) {
+      if (liveController(projectId, feature) !== undefined) return work();
+      const flight = flights.get(key);
+      if (flight === undefined) {
+        const running = (async () => work())();
+        track(projectId, feature, running);
+        return running;
+      }
+      await flight;
+    }
+  }
+
   /** The project's folder and root, or the fixed reason it cannot be used (D59). */
   function reachable(projectId: string): { env: Environment; root: string } | { reason: string } {
     const state = deps.stateOf(projectId);
@@ -447,7 +481,26 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
         reason: BUILD_REASONS.unexpected,
       }));
       if (!routes.ok) return refused(routes.reason);
-      if (liveController(project, feature) !== undefined) return refused(BUILD_REASONS.running);
+      const key = keyOf(project, feature);
+      // The place (G1): wait for the feature's call in flight, then check and take the place with no wait between. A start
+      // that finds a live build, or another start holding the place, is refused as running (G2).
+      for (;;) {
+        if (liveController(project, feature) !== undefined || starting.has(key)) {
+          return refused(BUILD_REASONS.running);
+        }
+        const flight = flights.get(key);
+        if (flight === undefined) break;
+        await flight;
+      }
+      starting.add(key);
+      let giveBack: () => void = () => undefined;
+      track(
+        project,
+        feature,
+        new Promise<void>((resolve) => {
+          giveBack = resolve;
+        }),
+      );
       try {
         const interrupted = await deps.interruptedOf(place.env, place.root, feature);
         const recorder = recorderFor(project, feature);
@@ -512,6 +565,11 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
       } catch {
         deps.log.error('build: the start failed');
         return refused(BUILD_REASONS.unexpected);
+      } finally {
+        // On success settle() has already stored the build's own call in place of this one, so this ends only the start's
+        // entry (track removes an entry only while it is its own). On a refusal or a throw the place is free again.
+        starting.delete(key);
+        giveBack();
       }
     },
 
@@ -600,6 +658,8 @@ export function createBuildCalls(deps: BuildCallsDeps): BuildCalls {
         return [];
       }
     },
+
+    shipStep,
 
     runningSince(projectId, feature) {
       return stepStarts.get(keyOf(projectId, feature)) ?? null;
