@@ -1102,6 +1102,9 @@ async function setUpProjects(): Promise<void> {
         commitFormat: project.rules.commitFormat,
         // A closed feature's build activity log is deleted (p7-activity-log, D62).
         onClosed: (feature) => activityStore.remove(project.id, feature),
+        // The whole call waits for the feature's build to finish saving and for another ship step (p9-fix-approve-start-race).
+        runStep: (feature, work) =>
+          buildCalls === null ? work() : buildCalls.shipStep(project.id, feature, work),
       }),
     controllerNode: (projectId, feature) =>
       buildCalls?.controllerOf(projectId, feature)?.node() ?? null,

@@ -30,6 +30,11 @@ export interface ShipHandlersDeps {
    * deleted then. A throw is caught; the close stands.
    */
   onClosed?: (feature: string) => unknown;
+  /**
+   * Runs one call's whole work (the step, the lock refresh and the deletion of the log) in the feature's turn, so it waits
+   * for a build still saving its files and for another ship step (p9-fix-approve-start-race). Unset runs the work at once.
+   */
+  runStep?: (feature: string, work: () => Promise<HumanActionResult>) => Promise<HumanActionResult>;
 }
 
 export interface ShipHandlers {
@@ -50,6 +55,22 @@ export function createShipHandlers(deps: ShipHandlersDeps): ShipHandlers {
       await deps.onLockChanged();
     } catch {
       // The watcher catches up on its next event.
+    }
+  }
+
+  /**
+   * Runs the whole work of one call (the step, the lock refresh and, for mark-done, the deletion of the log) through the
+   * injected function, or directly when there is none. A throw of the function reads as a refusal with a fixed text.
+   */
+  async function inTurn(
+    request: HumanActionRequest,
+    work: () => Promise<HumanActionResult>,
+  ): Promise<HumanActionResult> {
+    if (deps.runStep === undefined) return work();
+    try {
+      return await deps.runStep(request.feature, work);
+    } catch {
+      return { ok: false, code: 'refused', reason: ACTION_FAILED };
     }
   }
 
@@ -91,7 +112,7 @@ export function createShipHandlers(deps: ShipHandlersDeps): ShipHandlers {
   }
 
   return {
-    'approve-result': (request) => run(request, approveResult),
-    'mark-done': (request) => close(request),
+    'approve-result': (request) => inTurn(request, () => run(request, approveResult)),
+    'mark-done': (request) => inTurn(request, () => close(request)),
   };
 }
