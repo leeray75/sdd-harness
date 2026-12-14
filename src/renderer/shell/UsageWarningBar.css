@@ -1,0 +1,36 @@
+/* The budget warning bar (p9-usage-page-and-budgets, G8). The place and the padding are the No providers bar's; the colours are
+   the amber panel while a provider is at 80% and the red panel once one is over budget. Every colour is a token. The words say
+   the level, so no colour alone carries it (AC10). */
+
+/* The margins are the No providers bar's on the sides and above (Shell.css), and the same 12 px below, so the page title and the
+   bar never touch (O2-2). On the Workspace, whose column has no padding, the sides keep the bar off the window's edges. */
+.usage-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-12);
+  margin: var(--space-12) var(--space-16);
+  padding: var(--space-12) var(--space-16);
+  border: 1px solid var(--amber-panel-border);
+  border-radius: var(--radius-panel);
+  background: var(--amber-panel);
+  color: var(--text-primary);
+}
+
+.usage-bar--over {
+  border-color: var(--red-panel-border);
+  background: var(--red-panel);
+}
+
+.usage-bar__text {
+  flex: 1 1 260px;
+  margin: 0;
+  font-size: var(--size-control);
+  color: var(--text-primary);
+}
+
+.usage-bar__actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+}

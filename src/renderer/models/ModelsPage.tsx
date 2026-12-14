@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '../components/Button';
 import { createLatestGate } from '../projects/view';
 import { AddServerWizard } from './AddServerWizard';
+import { UsagePage } from './UsagePage';
+import { USAGE_TEXTS } from './usage-view';
 import { TestAssign } from './TestAssign';
 import { AddProviderDialog } from './AddProviderDialog';
 import { RemoveProviderDialog } from './RemoveProviderDialog';
@@ -189,6 +191,9 @@ function ToolRowView({ row }: { row: ToolRow }) {
   );
 }
 
+/** The two tabs of the page (p9-usage-page-and-budgets, G5): the providers, and the usage and budgets. */
+export type ModelsTab = 'providers' | 'usage';
+
 export interface ModelsViewProps {
   state: ModelsState;
   /** Opens the Add a self-hosted server wizard. */
@@ -199,6 +204,12 @@ export interface ModelsViewProps {
   onRemove?: (provider: { id: string; name: string }) => void;
   /** Opens step 3, Test and assign, for a saved provider (p8-test-and-assign, G7). */
   onTest?: (provider: { id: string; name: string }) => void;
+  /** The open tab. Unset is the providers tab. */
+  tab?: ModelsTab;
+  /** Picks a tab. Unset means the tabs are shown but cannot be picked. */
+  onTab?: (tab: ModelsTab) => void;
+  /** The Usage and budgets tab's content, shown in place of the providers when that tab is open. */
+  usage?: ReactNode;
 }
 
 /** The page as it draws from a state. Pure apart from the ids the controls use. */
@@ -208,11 +219,16 @@ export function ModelsView({
   onAddProvider,
   onRemove,
   onTest,
+  tab = 'providers',
+  onTab,
+  usage,
 }: ModelsViewProps) {
   const { snapshot, failed } = state;
   const cards = snapshot === null ? [] : providerCards(snapshot.providers, snapshot.offline);
   const rows = snapshot === null ? [] : whoDoesWhat(snapshot);
   const tools = toolRows();
+  const tabClass = (which: ModelsTab): string =>
+    which === tab ? 'models__tab' : 'models__tab models__tab--other';
 
   return (
     <section className="models" aria-labelledby="models-title">
@@ -223,107 +239,128 @@ export function ModelsView({
           </h1>
           <p className="models__subtitle">{MODELS_TEXTS.subtitle}</p>
         </div>
-        <AddProviderButton onOpen={onAddProvider ?? (() => undefined)} />
+        {tab === 'providers' ? (
+          <AddProviderButton onOpen={onAddProvider ?? (() => undefined)} />
+        ) : null}
       </header>
 
       <nav aria-label="Settings sections" className="models__tabs">
-        <button type="button" className="models__tab" aria-current="page">
+        <button
+          type="button"
+          className={tabClass('providers')}
+          aria-current={tab === 'providers' ? 'page' : undefined}
+          onClick={() => onTab?.('providers')}
+        >
           {MODELS_TEXTS.tab}
+        </button>
+        <button
+          type="button"
+          className={tabClass('usage')}
+          aria-current={tab === 'usage' ? 'page' : undefined}
+          onClick={() => onTab?.('usage')}
+        >
+          {USAGE_TEXTS.tab}
         </button>
       </nav>
 
-      {failed ? (
-        <p role="alert" className="models__alert">
-          {MODELS_TEXTS.failed}
-        </p>
-      ) : null}
-
-      <section className="models__section" aria-labelledby="models-providers">
-        <div className="models__heading">
-          <h2 id="models-providers" className="models__section-title">
-            {MODELS_TEXTS.providers}
-          </h2>
-          {snapshot === null ? null : (
-            <span className="models__count">
-              {connectedText(connectedCount(snapshot.providers, snapshot.offline))}
-            </span>
-          )}
-        </div>
-        <div className="models__cards">
-          {cards.map((card) => (
-            <ProviderCard
-              key={card.id}
-              card={card}
-              onTest={onTest ?? (() => undefined)}
-              onRemove={onRemove ?? (() => undefined)}
-            />
-          ))}
-          <AddServerCard onOpen={onAddServer ?? (() => undefined)} />
-        </div>
-      </section>
-
-      <section className="models__section" aria-labelledby="models-who">
-        <div className="models__heading">
-          <h2 id="models-who" className="models__section-title">
-            {MODELS_TEXTS.whoDoesWhat}
-          </h2>
-          <span className="models__hint">{MODELS_TEXTS.whoHint}</span>
-        </div>
-        {snapshot === null ? (
-          failed ? null : (
-            <p role="status" className="models__loading">
-              {MODELS_TEXTS.loading}
+      {tab === 'usage' ? (
+        (usage ?? null)
+      ) : (
+        <>
+          {failed ? (
+            <p role="alert" className="models__alert">
+              {MODELS_TEXTS.failed}
             </p>
-          )
-        ) : (
-          <div className="models__table-wrap">
-            <table className="models-table models-table--who">
-              <caption className="sr-only">{MODELS_TEXTS.whoDoesWhat}</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Job</th>
-                  <th scope="col">Model</th>
-                  <th scope="col">If it fails</th>
-                  <th scope="col">Notes</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <WhoRowView key={row.job} row={row} />
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+          ) : null}
 
-      <section className="models__section" aria-labelledby="models-tools">
-        <div className="models__heading">
-          <h2 id="models-tools" className="models__section-title">
-            {MODELS_TEXTS.canDo}
-          </h2>
-          <span className="models__hint">{MODELS_TEXTS.canDoHint}</span>
-        </div>
-        <div className="models__table-wrap">
-          <table className="models-table models-table--tools">
-            <caption className="sr-only">{MODELS_TEXTS.canDo}</caption>
-            <thead>
-              <tr>
-                <th scope="col">Tool</th>
-                <th scope="col">Plans</th>
-                <th scope="col">Writes code</th>
-                <th scope="col">Reviews</th>
-                <th scope="col">Reads big files</th>
-              </tr>
-            </thead>
-            <tbody>
-              {tools.map((row) => (
-                <ToolRowView key={row.label} row={row} />
+          <section className="models__section" aria-labelledby="models-providers">
+            <div className="models__heading">
+              <h2 id="models-providers" className="models__section-title">
+                {MODELS_TEXTS.providers}
+              </h2>
+              {snapshot === null ? null : (
+                <span className="models__count">
+                  {connectedText(connectedCount(snapshot.providers, snapshot.offline))}
+                </span>
+              )}
+            </div>
+            <div className="models__cards">
+              {cards.map((card) => (
+                <ProviderCard
+                  key={card.id}
+                  card={card}
+                  onTest={onTest ?? (() => undefined)}
+                  onRemove={onRemove ?? (() => undefined)}
+                />
               ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+              <AddServerCard onOpen={onAddServer ?? (() => undefined)} />
+            </div>
+          </section>
+
+          <section className="models__section" aria-labelledby="models-who">
+            <div className="models__heading">
+              <h2 id="models-who" className="models__section-title">
+                {MODELS_TEXTS.whoDoesWhat}
+              </h2>
+              <span className="models__hint">{MODELS_TEXTS.whoHint}</span>
+            </div>
+            {snapshot === null ? (
+              failed ? null : (
+                <p role="status" className="models__loading">
+                  {MODELS_TEXTS.loading}
+                </p>
+              )
+            ) : (
+              <div className="models__table-wrap">
+                <table className="models-table models-table--who">
+                  <caption className="sr-only">{MODELS_TEXTS.whoDoesWhat}</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Job</th>
+                      <th scope="col">Model</th>
+                      <th scope="col">If it fails</th>
+                      <th scope="col">Notes</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((row) => (
+                      <WhoRowView key={row.job} row={row} />
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          <section className="models__section" aria-labelledby="models-tools">
+            <div className="models__heading">
+              <h2 id="models-tools" className="models__section-title">
+                {MODELS_TEXTS.canDo}
+              </h2>
+              <span className="models__hint">{MODELS_TEXTS.canDoHint}</span>
+            </div>
+            <div className="models__table-wrap">
+              <table className="models-table models-table--tools">
+                <caption className="sr-only">{MODELS_TEXTS.canDo}</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Tool</th>
+                    <th scope="col">Plans</th>
+                    <th scope="col">Writes code</th>
+                    <th scope="col">Reviews</th>
+                    <th scope="col">Reads big files</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {tools.map((row) => (
+                    <ToolRowView key={row.label} row={row} />
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </>
+      )}
     </section>
   );
 }
@@ -335,13 +372,27 @@ export function ModelsView({
 export interface ModelsPageProps {
   /** Reports the title bar's last crumb while the wizard or step 3 is open, or null (p8-test-and-assign). */
   onCrumb?: (crumb: string | null) => void;
+  /**
+   * The open tab, when the app shell holds it (p9-usage-page-and-budgets, G8: the warning bar opens the usage tab). Unset, the
+   * page keeps the tab itself.
+   */
+  tab?: ModelsTab;
+  /** Told each time a tab is picked. */
+  onTab?: (tab: ModelsTab) => void;
 }
 
-export function ModelsPage({ onCrumb }: ModelsPageProps = {}) {
+export function ModelsPage({ onCrumb, tab: tabProp, onTab }: ModelsPageProps = {}) {
   const [state, setState] = useState<ModelsState>(EMPTY_MODELS_STATE);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
+  // The open tab (p9-usage-page-and-budgets, G5). The usage tab reads its own figures when it opens.
+  const [ownTab, setOwnTab] = useState<ModelsTab>('providers');
+  const tab = tabProp ?? ownTab;
+  const pickTab = (next: ModelsTab) => {
+    setOwnTab(next);
+    onTab?.(next);
+  };
   // Step 3, Test and assign, for one saved provider. Reached from the wizard's Next, or from a card's Test models.
   const [testing, setTesting] = useState<{
     id: string;
@@ -415,6 +466,9 @@ export function ModelsPage({ onCrumb }: ModelsPageProps = {}) {
         onAddProvider={() => setAdding(true)}
         onRemove={(provider) => setRemoving(provider)}
         onTest={(provider) => setTesting({ ...provider, fromWizard: false })}
+        tab={tab}
+        onTab={pickTab}
+        usage={<UsagePage />}
       />
       {adding ? <AddProviderDialog onDone={() => setAdding(false)} /> : null}
       {removing === null ? null : (

@@ -17,6 +17,7 @@ Status: in progress · Started: 2026-12-13
 ## Decisions added
 
 - **D69** (row 1, `p9-usage-tracking`): the usage store as the fifth app-data store, the price table and its date, who is priced, the fixed cost, working time and the 13 months.
+- **D70** (row 2, `p9-usage-page-and-budgets`): the usage page and budgets: the user's prices before the table (new requests only), the settings file `usage-settings.json`, one optional monthly budget per hosted provider or server not marked private (local calendar month, warnings at 80% and 100%, nothing stopped), and the defaults of the plan, including no default budget.
 
 ## Decide during planning
 
@@ -30,7 +31,6 @@ Settled with the user at the phase start:
 
 Still open, for the row that needs it:
 
-- **Row 2:** the default monthly budget per provider, if any (PRD open question).
 - **Row 5:** who is on the pilot team, and when the two-week baseline starts (PRD open question).
 
 Found while orienting:
@@ -56,6 +56,18 @@ Found while orienting:
 - **From row 1a (`p9-fix-pause-race`), the check of Start build and Approve result (read, not changed):**
   - Approve result is not affected in a way that loses a click. `approveInner` gates on the controller's node only (`controllerNode`, `src/main/workflow/ship.ts:237-240`, then `ship.ts:364`), so in the gap after `build-done` and before `SUMMARY.md` is written it reads the file: a first build has none and is refused with the summary text (`ship.ts:370-375`), visible to the user. After a change round, though, the old `SUMMARY.md` is still on disk, so a click in that gap could approve and commit the previous round's report. It needs a click in a window of a few milliseconds, and no failure has been seen. A fix would make the ship handlers wait for the same call in flight (`flights` in `src/main/workflow/build-calls.ts`). **Fixed by `p9-fix-approve-start-race`** (row 1b): the ship handlers run through `shipStep`.
   - Start build is not affected by a lost click. `start()` refuses only while `liveController` is defined (`build-calls.ts:450`), and a controller at `build-done` is not live (`isLive`, `src/main/workflow/build-loop.ts:466-468`), so Start build in the gap is accepted and creates a second controller on the same files (`build-calls.ts:499`) while the first one's `finish` is still writing the ledger and `SUMMARY.md` (`build-loop.ts:885-896`). The new controller writes its own ledger at once, so the two can interleave their writes of one file. The window and the same tiny gap make it unlikely, and no failure has been seen. A fix would make `start` wait for the feature's call in flight too. **Fixed by `p9-fix-approve-start-race`** (row 1b): `start` waits for the call in flight and takes the place.
+
+- **From row 2 (`p9-usage-page-and-budgets`):**
+  - Settled (the PRD's open question on the default budget, D70): none. A budget is set by the user; nothing warns until then, and warnings are the only effect.
+  - The Usage and budgets tab is built to the Models and providers page's classes and tokens. It was compared with `Providers.png` at 1440 by 900, and `docs/design-notes.md` lists the kept differences. The e2e walk is `tests/e2e/usage-budgets.spec.ts`.
+  - **For row 3 (`p9-states`), from before this work:** the Workspace is meant to fill its column, but `.app-main--flush` in `src/renderer/shell/Shell.css` is written before `.app-main`, so its `padding: 0` and `overflow: hidden` never apply and a gap shows around the Workspace.
+  - Focus, Escape and Enter in the four dialogs and the bar's Dismiss are native-dialog behaviour, covered by the walk and not by a unit test (no DOM in the node test environment).
+  - The page reads every kept month's records when it opens and after each push (at most once a second). A long history makes that read slower; the budget watch does not read the files again. Revisit if a large history feels slow.
+  - The budget watch counts from its first read on, and a batch written during that read is counted once. It holds the current month only, so a crash before a batch is written loses up to half a second of records, as D69 says.
+  - A removed provider's budget is removed; a budget saved for a server that later becomes private is ignored and kept, not deleted, so turning privacy off brings it back.
+  - A price the user types is trusted as typed; nothing checks it against the vendor. The shipped table is still read again from the two vendor pages when prices change.
+  - The settings file has a version of 1 and no migration. A file of another version is set aside, as `models.json` is.
+  - A Prices list row is keyed by the normalized model name, so `vendor/name-2026-01-02` and `name` are one row and one price.
 
 ## Phase summary
 

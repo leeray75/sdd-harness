@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react';
 import type { ModelState } from '../shared/chat-run';
 import { bannerShown, jobRowOf, modelReasonOf, projectOf } from '../shared/model-view';
+import { barShown, seenAfterDismiss, seenKeptFor, type BudgetWarning } from '../shared/usage-page';
+import { createLatestGate } from './projects/view';
 import { Gallery } from './Gallery';
 import { AddProjectWizard } from './projects/add/AddProjectWizard';
 import { ProjectsScreen } from './projects/ProjectsScreen';
 import { BuildsPage, type BuildsTarget } from './builds/BuildsPage';
 import { NavRail, type Page } from './shell/NavRail';
 import { NoProvidersBanner } from './shell/NoProvidersBanner';
-import { ModelsPage } from './models/ModelsPage';
+import { ModelsPage, type ModelsTab } from './models/ModelsPage';
+import { UsageWarningBar } from './shell/UsageWarningBar';
 import { TitleBar } from './TitleBar';
 import { WorkspaceScreen, type WorkspaceCommand } from './workspace/WorkspaceScreen';
 import './shell/Shell.css';
@@ -49,6 +52,30 @@ export function App() {
   const [projectId, setProjectId] = useState<string | null>(null);
 
   // Read again on mount, on each change of the project, on each models change and on each projects change, so the banner
+  // The budget warnings (p9-usage-page-and-budgets, G8): read at start and pushed on each change. A read that a push has
+  // overtaken is dropped, so an older answer never replaces a newer one. The bar's dismiss is kept here until restart.
+  const [usageWarnings, setUsageWarnings] = useState<BudgetWarning[]>([]);
+  const [usageSeen, setUsageSeen] = useState<ReadonlySet<string>>(() => new Set());
+  const [modelsTab, setModelsTab] = useState<ModelsTab>('providers');
+  useEffect(() => {
+    const gate = createLatestGate();
+    const read = gate.next();
+    window.harness.usage.warnings().then(
+      (warnings) => {
+        if (gate.isLatest(read)) {
+          setUsageWarnings(warnings);
+          setUsageSeen((prev) => seenKeptFor(prev, warnings));
+        }
+      },
+      () => undefined,
+    );
+    return window.harness.usage.onWarningsChanged((warnings) => {
+      gate.next();
+      setUsageWarnings(warnings);
+      setUsageSeen((prev) => seenKeptFor(prev, warnings));
+    });
+  }, []);
+
   // and the rows follow the store live (G7). A failed read reads as no connected model.
   useEffect(() => {
     let active = true;
@@ -155,6 +182,16 @@ export function App() {
           {bannerShown(modelState) ? (
             <NoProvidersBanner onOpenModels={() => setPage('models')} />
           ) : null}
+          {barShown(usageWarnings, usageSeen) ? (
+            <UsageWarningBar
+              warnings={usageWarnings}
+              onOpen={() => {
+                setModelsTab('usage');
+                setPage('models');
+              }}
+              onDismiss={() => setUsageSeen(seenAfterDismiss(usageWarnings, usageSeen))}
+            />
+          ) : null}
           <div className={page === 'workspace' ? 'app-page' : 'app-page app-page--hidden'}>
             <WorkspaceScreen
               onNavigate={setPage}
@@ -181,7 +218,9 @@ export function App() {
               }}
             />
           ) : null}
-          {page === 'models' ? <ModelsPage onCrumb={setModelsCrumb} /> : null}
+          {page === 'models' ? (
+            <ModelsPage onCrumb={setModelsCrumb} tab={modelsTab} onTab={setModelsTab} />
+          ) : null}
           {page === 'projects' && projectsView === 'add' ? (
             <AddProjectWizard onDone={() => setProjectsView('projects')} />
           ) : null}
