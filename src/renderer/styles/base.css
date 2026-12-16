@@ -1,5 +1,13 @@
 /* Global base styles. Loaded after tokens.css, so every value here comes from a token. */
 
+/* The app is dark only (p9-states, G9). color-scheme makes the native parts (select lists, number steppers, checkboxes) dark, and
+   scrollbar-color sets the scroll bars' thumb and track from the tokens. Both are set on the root, and scrollbar-color is
+   inherited, so every scroll box uses it. */
+:root {
+  color-scheme: dark;
+  scrollbar-color: var(--border-strong) var(--bg-rail);
+}
+
 *,
 *::before,
 *::after {

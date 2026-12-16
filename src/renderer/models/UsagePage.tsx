@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '../components/Button';
+import { Skeleton } from '../components/Skeleton';
 import { createLatestGate } from '../projects/view';
 import {
   priceText,
@@ -257,9 +258,7 @@ export function UsagePanel({
         </div>
       ) : null}
       {view === null && !state.failed ? (
-        <p role="status" className="models__loading">
-          {USAGE_TEXTS.loading}
-        </p>
+        <Skeleton label={USAGE_TEXTS.loading} shape="card" />
       ) : null}
 
       {view === null ? null : (

@@ -1,5 +1,9 @@
 import { Button, type ButtonVariant } from './components/Button';
 import { Chip, type ChipTone } from './components/Chip';
+import { LoadFailed } from './components/LoadFailed';
+import { NoProjectsCard } from './components/NoProjectsCard';
+import { Skeleton } from './components/Skeleton';
+import { UnreachableBanner } from './components/UnreachableBanner';
 import { tokens } from '../shared/tokens';
 import './Gallery.css';
 
@@ -92,6 +96,46 @@ export function Gallery() {
             {label}: const workspace = &apos;SDD Harness&apos;;
           </p>
         ))}
+      </section>
+
+      <section className="gallery__section" aria-labelledby="gallery-states">
+        <h2 id="gallery-states" className="gallery__heading">
+          States not drawn (section 9)
+        </h2>
+        <div className="gallery__row">
+          <span className="gallery__label">Busy</span>
+          <Button variant="secondary" size="small" busy>
+            Reconnect
+          </Button>
+          <Button variant="primary" busy>
+            Test connection
+          </Button>
+        </div>
+        <div className="gallery__row">
+          <span className="gallery__label">Skeleton</span>
+          <div className="gallery__skeleton">
+            <Skeleton label="Loading the projects…" shape="line" count={2} />
+            <Skeleton label="Loading the projects…" shape="row" count={2} />
+            <Skeleton label="Loading the projects…" shape="card" />
+          </div>
+        </div>
+        <div className="gallery__row">
+          <span className="gallery__label">No projects</span>
+          <NoProjectsCard onAddProject={noop} />
+        </div>
+        <div className="gallery__row">
+          <span className="gallery__label">Unreachable</span>
+          <UnreachableBanner
+            text="Can't reach the folder. Read-only until it reconnects."
+            busy={false}
+            refusal="The folder is still missing."
+            onReconnect={noop}
+          />
+        </div>
+        <div className="gallery__row">
+          <span className="gallery__label">Failed</span>
+          <LoadFailed text="The projects could not be loaded." onTryAgain={noop} />
+        </div>
       </section>
     </main>
   );

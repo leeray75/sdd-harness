@@ -19,6 +19,8 @@ Status: in progress · Started: 2026-12-13
 - **D69** (row 1, `p9-usage-tracking`): the usage store as the fifth app-data store, the price table and its date, who is priced, the fixed cost, working time and the 13 months.
 - **D70** (row 2, `p9-usage-page-and-budgets`): the usage page and budgets: the user's prices before the table (new requests only), the settings file `usage-settings.json`, one optional monthly budget per hosted provider or server not marked private (local calendar month, warnings at 80% and 100%, nothing stopped), and the defaults of the plan, including no default budget.
 
+- **D71** (row 3, `p9-states`): the states section 9 leaves undrawn. Every live control reacts to the pointer (`src/renderer/styles/controls.css`), one skeleton for first loads, the No projects card and the unreachable banner shared by the pages, a busy button, a failed load with Try again, dark scroll bars, and "Near the limit" as the budget level word. The word changes D70's text, and D70 stays as it was written.
+
 ## Decide during planning
 
 Settled with the user at the phase start:
@@ -60,8 +62,6 @@ Found while orienting:
 - **From row 2 (`p9-usage-page-and-budgets`):**
   - Settled (the PRD's open question on the default budget, D70): none. A budget is set by the user; nothing warns until then, and warnings are the only effect.
   - The Usage and budgets tab is built to the Models and providers page's classes and tokens. It was compared with `Providers.png` at 1440 by 900, and `docs/design-notes.md` lists the kept differences. The e2e walk is `tests/e2e/usage-budgets.spec.ts`.
-  - **For row 3 (`p9-states`), from before this work:** the Workspace is meant to fill its column, but `.app-main--flush` in `src/renderer/shell/Shell.css` is written before `.app-main`, so its `padding: 0` and `overflow: hidden` never apply and a gap shows around the Workspace.
-  - **For row 3 (`p9-states`):** the budget level word "80% used" reads oddly beside the real figure ("84% · 80% used"). A word such as "Near the limit" is clearer; it changes D70's level names.
   - Focus, Escape and Enter in the four dialogs and the bar's Dismiss are native-dialog behaviour, covered by the walk and not by a unit test (no DOM in the node test environment).
   - The page reads every kept month's records when it opens and after each push (at most once a second). A long history makes that read slower; the budget watch does not read the files again. Revisit if a large history feels slow.
   - The budget watch counts from its first read on, and a batch written during that read is counted once. It holds the current month only, so a crash before a batch is written loses up to half a second of records, as D69 says.
@@ -69,6 +69,7 @@ Found while orienting:
   - A price the user types is trusted as typed; nothing checks it against the vendor. The shipped table is still read again from the two vendor pages when prices change.
   - The settings file has a version of 1 and no migration. A file of another version is set aside, as `models.json` is.
   - A Prices list row is keyed by the normalized model name, so `vendor/name-2026-01-02` and `name` are one row and one price.
+  - **For row 4 (`p9-accessibility`), from before row 3's work:** the Builds page sits inside the page's padding, so its side panel floats 22 px from the top and bottom and 28 px from the right edge, where the design draws it at full height.
 
 ## Phase summary
 

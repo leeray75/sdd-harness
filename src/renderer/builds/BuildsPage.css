@@ -6,7 +6,9 @@
   flex-direction: row;
   flex-wrap: wrap;
   align-items: stretch;
-  min-height: 100%;
+  /* The page fills what is left under a bar above it, so its side panel stays full height and no scroll bar is added (p9-states, P1).
+     A long build still scrolls: the main column scrolls, and the page grows with its content. */
+  flex: 1 0 auto;
   min-width: 0;
   color: var(--text-primary);
   font-family: var(--font-ui);

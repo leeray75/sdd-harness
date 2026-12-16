@@ -272,7 +272,9 @@ test('a second launch with no stored projects and no dev root shows the empty st
     const page = await openPage(app);
     await expect(page.getByRole('heading', { name: 'No projects yet', exact: true })).toBeVisible();
     await expect(
-      page.getByText('Add a repo folder on this computer, in WSL, on a server or in a container.'),
+      page
+        .locator('.projects__empty')
+        .getByText('Add a repo folder on this computer, in WSL, on a server or in a container.'),
     ).toBeVisible();
     await expect(page.getByRole('button', { name: 'All 0' })).toBeVisible();
     // Add project is enabled in the header and in the empty-state card (p4-add-project-wizard).

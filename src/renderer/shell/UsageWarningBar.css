@@ -2,14 +2,14 @@
    the amber panel while a provider is at 80% and the red panel once one is over budget. Every colour is a token. The words say
    the level, so no colour alone carries it (AC10). */
 
-/* The margins are the No providers bar's on the sides and above (Shell.css), and the same 12 px below, so the page title and the
-   bar never touch (O2-2). On the Workspace, whose column has no padding, the sides keep the bar off the window's edges. */
+/* The margins are the No providers bar's (Shell.css): 12 px above and below, and no side margin on the pages with padding, so
+   the bar lines up with their content (p9-states, G10). The Workspace and Builds set their own sides in Shell.css. */
 .usage-bar {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-12);
-  margin: var(--space-12) var(--space-16);
+  margin: var(--space-12) 0;
   padding: var(--space-12) var(--space-16);
   border: 1px solid var(--amber-panel-border);
   border-radius: var(--radius-panel);

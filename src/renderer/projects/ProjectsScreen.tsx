@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../components/Button';
+import { LoadFailed } from '../components/LoadFailed';
+import { NoProjectsCard } from '../components/NoProjectsCard';
+import { Skeleton } from '../components/Skeleton';
 import {
   filterCounts,
   filterProjects,
@@ -10,14 +13,18 @@ import {
   type ProjectFilter,
   type ProjectsOverview,
 } from '../../shared/project-overview';
+import {
+  keptAfterFailure,
+  noProjectsShown,
+  PROJECTS_LOAD_TEXTS,
+  projectsLoadOf,
+} from '../../shared/projects-load';
 import { LaterAction } from './LaterAction';
 import { ProjectCard } from './ProjectCard';
 import { createLatestGate, filterLabel, formatShippedDate, sectionHeading } from './view';
 import './ProjectsScreen.css';
 
 const FILTERS: readonly ProjectFilter[] = ['all', 'local', 'wsl', 'ssh', 'container'];
-
-const NO_COUNTS = { all: 0, local: 0, wsl: 0, ssh: 0, container: 0 } as const;
 
 export interface ProjectsScreenProps {
   /** Opens the Add project wizard (p4-add-project-wizard). The header and the empty state both call it. */
@@ -28,7 +35,8 @@ export interface ProjectsScreenProps {
 
 /**
  * The Projects screen (design/screens/Projects.dc.html, p4-projects-design-match): the main column with the header,
- * the filters and the cards, and the full-height side panel flush right.
+ * the filters and the cards, and the full-height side panel flush right. This container reads the overview; the view
+ * draws it (p9-states, G3).
  */
 export function ProjectsScreen({ onAddProject, onOpenWorkspace }: ProjectsScreenProps) {
   const [overview, setOverview] = useState<ProjectsOverview | null>(null);
@@ -57,12 +65,52 @@ export function ProjectsScreen({ onAddProject, onOpenWorkspace }: ProjectsScreen
     return window.harness.projects.onChanged(load);
   }, [load]);
 
-  const counts = overview === null ? NO_COUNTS : filterCounts(overview);
+  return (
+    <ProjectsView
+      overview={overview}
+      failed={failed}
+      filter={filter}
+      onFilter={setFilter}
+      onTryAgain={load}
+      onAddProject={onAddProject}
+      onOpenWorkspace={onOpenWorkspace}
+    />
+  );
+}
+
+export interface ProjectsViewProps {
+  /** The last overview read, or null until a read succeeds. */
+  overview: ProjectsOverview | null;
+  /** The latest read failed. With an overview it is a later failure; without one it is the first read. */
+  failed: boolean;
+  filter: ProjectFilter;
+  onFilter: (filter: ProjectFilter) => void;
+  onTryAgain: () => void;
+  onAddProject: () => void;
+  onOpenWorkspace: (projectId: string, feature: string | null) => void;
+}
+
+/**
+ * The page as drawn from its read. Not read yet: skeletons, filters with no counts, no "Nothing needs you right now.". A
+ * first read that failed: the alert with Try again. A later failure: the kept list under the alert. A good read with no
+ * projects: the card. Pure, so the render tests reach each state.
+ */
+export function ProjectsView({
+  overview,
+  failed,
+  filter,
+  onFilter,
+  onTryAgain,
+  onAddProject,
+  onOpenWorkspace,
+}: ProjectsViewProps) {
+  const load = projectsLoadOf(overview, failed);
+  const counts = overview === null ? null : filterCounts(overview);
   const visible = overview === null ? [] : filterProjects(overview, filter);
   const decisions = overview === null ? [] : needsYou(overview);
   const building = overview === null ? [] : running(overview);
   const shipped = overview === null ? [] : shippedThisWeek(overview);
-  const noProjects = overview !== null && overview.projects.length === 0;
+  const showAlert = load === 'failed' || keptAfterFailure(overview, failed);
 
   return (
     <div className="projects">
@@ -90,10 +138,12 @@ export function ProjectsScreen({ onAddProject, onOpenWorkspace }: ProjectsScreen
           </Button>
         </header>
 
-        {failed ? (
-          <p role="alert" className="projects__alert">
-            The projects could not be loaded.
-          </p>
+        {showAlert ? (
+          <LoadFailed
+            className="projects__alert"
+            text={PROJECTS_LOAD_TEXTS.failed}
+            onTryAgain={onTryAgain}
+          />
         ) : null}
 
         <div className="projects__filters" role="group" aria-label="Where">
@@ -103,23 +153,17 @@ export function ProjectsScreen({ onAddProject, onOpenWorkspace }: ProjectsScreen
               type="button"
               className="projects__filter"
               aria-pressed={filter === item}
-              onClick={() => setFilter(item)}
+              onClick={() => onFilter(item)}
             >
-              {filterLabel(item, counts[item])}
+              {filterLabel(item, counts === null ? null : counts[item])}
             </button>
           ))}
         </div>
 
-        {noProjects ? (
-          <div className="projects__empty">
-            <h2 className="projects__empty-title">No projects yet</h2>
-            <p className="projects__empty-text">
-              Add a repo folder on this computer, in WSL, on a server or in a container.
-            </p>
-            <Button variant="primary" onClick={onAddProject}>
-              Add project
-            </Button>
-          </div>
+        {load === 'waiting' ? (
+          <Skeleton label={PROJECTS_LOAD_TEXTS.waiting} shape="card" count={3} />
+        ) : load === 'failed' ? null : noProjectsShown(overview) ? (
+          <NoProjectsCard className="projects__empty" onAddProject={onAddProject} />
         ) : (
           <div className="projects__grid">
             {visible.map((project) => (
@@ -131,11 +175,15 @@ export function ProjectsScreen({ onAddProject, onOpenWorkspace }: ProjectsScreen
 
       <aside className="projects__side" aria-label="Needs you, running and shipped">
         <section className="side-section">
-          <h2 className="side-section__title">{sectionHeading('Needs you', decisions.length)}</h2>
+          <h2 className="side-section__title">
+            {load === 'read' ? sectionHeading('Needs you', decisions.length) : 'Needs you'}
+          </h2>
           <p className="side-section__text">
             Decisions waiting across all projects. Only you can make these.
           </p>
-          {decisions.length === 0 ? (
+          {load === 'waiting' ? (
+            <Skeleton label={PROJECTS_LOAD_TEXTS.waiting} shape="line" count={2} />
+          ) : load === 'failed' ? null : decisions.length === 0 ? (
             <p className="side-section__text">Nothing needs you right now.</p>
           ) : (
             decisions.map((item) => (

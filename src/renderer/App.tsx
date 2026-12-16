@@ -31,6 +31,13 @@ const PAGE_LOCATION: Readonly<Record<Exclude<Page, 'projects' | 'workspace'>, re
     models: ['Settings', 'Models and agents'],
   };
 
+/** The main column's classes per page (p9-states, G10). The Workspace has no padding; the Builds page's bars take its header's inset. */
+export function mainClassOf(page: Page): string {
+  if (page === 'workspace') return 'app-main app-main--flush';
+  if (page === 'builds') return 'app-main app-main--builds';
+  return 'app-main';
+}
+
 export function App() {
   // Main appends #gallery to the URL only under `pnpm dev` or with HARNESS_GALLERY=1.
   const showGallery = window.location.hash === '#gallery';
@@ -178,7 +185,7 @@ export function App() {
       <TitleBar location={location} />
       <div className="app-shell">
         <NavRail current={page} onNavigate={setPage} version={version} />
-        <main className={page === 'workspace' ? 'app-main app-main--flush' : 'app-main'}>
+        <main className={mainClassOf(page)}>
           {bannerShown(modelState) ? (
             <NoProvidersBanner onOpenModels={() => setPage('models')} />
           ) : null}

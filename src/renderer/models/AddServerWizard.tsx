@@ -459,11 +459,12 @@ export function AddServerWizard({ onDone, onSaved }: AddServerWizardProps) {
             <span className="add-server__next-buttons">
               <Button
                 variant="primary"
-                disabled={problem !== null || testing}
+                busy={testing}
+                disabled={problem !== null}
                 aria-describedby={problem === null ? undefined : problemId}
                 onClick={() => void testConnection()}
               >
-                {testing ? 'Testing…' : 'Test connection'}
+                Test connection
               </Button>
               <Button
                 variant="secondary"

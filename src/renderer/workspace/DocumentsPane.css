@@ -49,10 +49,6 @@
   cursor: pointer;
 }
 
-.docs-button:hover:not(:disabled) {
-  background: var(--bg-raised);
-}
-
 .docs-button:disabled {
   color: var(--text-faint);
   cursor: default;
@@ -60,11 +56,15 @@
 
 /* The tabs. */
 
+/* The row's scroll box would cut off the pulse's 6 px ring, so the row has that room inside it (p9-states, G8). The padding and the
+   negative margin cancel on the top and the sides, and the bottom keeps the 2 px the row had, so the tabs stay where they were. */
 .docs-tabs {
   display: flex;
   gap: var(--space-8);
   overflow-x: auto;
-  padding-bottom: var(--space-2);
+  padding: var(--space-6);
+  margin: calc(var(--space-6) * -1) calc(var(--space-6) * -1)
+    calc(var(--space-6) * -1 + var(--space-2));
 }
 
 .docs-tab {
@@ -187,8 +187,9 @@
     animation: docs-spin 0.9s linear infinite;
   }
 
+  /* Once, for 0.6 s (p9-states, G8). */
   .docs-tab--pulse {
-    animation: docs-pulse 0.6s ease-out 2;
+    animation: docs-pulse 0.6s ease-out 1;
   }
 }
 

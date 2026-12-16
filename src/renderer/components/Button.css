@@ -1,4 +1,7 @@
-/* Buttons (design-notes §6 and §9). Every value is a token from styles/tokens.css. */
+/* Buttons (design-notes §6 and §9). Every value is a token from styles/tokens.css.
+
+   A button is "live" when it is not disabled and not busy: only a live button takes the hover and pressed rules (p9-states, G1,
+   G5). A busy button sets aria-disabled, so the rules use the attribute as well as :disabled. */
 
 .button {
   box-sizing: border-box;
@@ -32,11 +35,11 @@
   font-weight: var(--weight-semibold);
 }
 
-.button--primary:hover:not(:disabled) {
+.button--primary:hover:not(:disabled):not([aria-disabled='true']) {
   background: color-mix(in srgb, var(--accent) 94%, white);
 }
 
-.button--primary:active:not(:disabled) {
+.button--primary:active:not(:disabled):not([aria-disabled='true']) {
   background: color-mix(in srgb, var(--accent) 94%, black);
 }
 
@@ -47,11 +50,11 @@
   font-weight: var(--weight-semibold);
 }
 
-.button--gate:hover:not(:disabled) {
+.button--gate:hover:not(:disabled):not([aria-disabled='true']) {
   background: color-mix(in srgb, var(--amber-strong) 94%, white);
 }
 
-.button--gate:active:not(:disabled) {
+.button--gate:active:not(:disabled):not([aria-disabled='true']) {
   background: color-mix(in srgb, var(--amber-strong) 94%, black);
 }
 
@@ -61,11 +64,11 @@
   color: var(--text-primary);
 }
 
-.button--secondary:hover:not(:disabled) {
+.button--secondary:hover:not(:disabled):not([aria-disabled='true']) {
   background: var(--bg-chip);
 }
 
-.button--secondary:active:not(:disabled) {
+.button--secondary:active:not(:disabled):not([aria-disabled='true']) {
   background: var(--bg-raised);
 }
 
@@ -74,11 +77,11 @@
   color: var(--text-muted);
 }
 
-.button--ghost:hover:not(:disabled) {
+.button--ghost:hover:not(:disabled):not([aria-disabled='true']) {
   background: var(--bg-chip);
 }
 
-.button--ghost:active:not(:disabled) {
+.button--ghost:active:not(:disabled):not([aria-disabled='true']) {
   background: var(--bg-raised);
 }
 
@@ -88,11 +91,11 @@
   color: var(--red-strong);
 }
 
-.button--danger:hover:not(:disabled) {
+.button--danger:hover:not(:disabled):not([aria-disabled='true']) {
   background: var(--bg-chip);
 }
 
-.button--danger:active:not(:disabled) {
+.button--danger:active:not(:disabled):not([aria-disabled='true']) {
   background: var(--bg-raised);
 }
 
@@ -105,4 +108,33 @@
 
 .button--ghost:disabled {
   background: transparent;
+}
+
+/* Busy: the label stays, with a spinner before it. The fill keeps its look and the pointer shows work in progress. */
+.button--busy {
+  cursor: progress;
+}
+
+.button__spinner {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: button-spin 0.8s linear infinite;
+}
+
+/* The spinner stops turning when the user asks for reduced motion; the ring still shows the wait. */
+@media (prefers-reduced-motion: reduce) {
+  .button__spinner {
+    animation: none;
+  }
+}
+
+@keyframes button-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }

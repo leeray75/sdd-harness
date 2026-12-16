@@ -9,7 +9,7 @@ import { RenameDialog } from './RenameDialog';
 import { RulesDialog } from './RulesDialog';
 import { StageBar } from './StageBar';
 import { TrackerDialog } from './TrackerDialog';
-import { cardTone, type CardTone } from './view';
+import { ACTION_FAILED_TEXT, cardTone, type CardTone } from './view';
 import './ProjectCard.css';
 
 const STATE_TONE: Record<CardTone, string> = {
@@ -39,12 +39,18 @@ export function ProjectCard({ project, onOpenWorkspace }: ProjectCardProps) {
   async function reconnect() {
     setRefusal(null);
     setBusy(true);
-    const result = await window.harness.projects.action({
-      action: 'reconnect',
-      project: project.id,
-    });
-    setBusy(false);
-    if (!result.ok) setRefusal(result.reason);
+    try {
+      const result = await window.harness.projects.action({
+        action: 'reconnect',
+        project: project.id,
+      });
+      if (!result.ok) setRefusal(result.reason);
+    } catch {
+      // The call itself failed: the busy flag still clears, and the card says so (R1-3).
+      setRefusal(ACTION_FAILED_TEXT);
+    } finally {
+      setBusy(false);
+    }
   }
 
   /** The enabled action of the card: Reconnect, or the Workspace on this project (p5-workspace-shell, Design §8). */
@@ -83,7 +89,7 @@ export function ProjectCard({ project, onOpenWorkspace }: ProjectCardProps) {
       <div className="project-card__foot">
         <span className={`project-card__state ${STATE_TONE[tone]}`}>{view.stateText}</span>
         {action.enabled ? (
-          <Button variant="secondary" size="small" onClick={runAction} disabled={busy}>
+          <Button variant="secondary" size="small" onClick={runAction} busy={busy}>
             {action.label}
           </Button>
         ) : (

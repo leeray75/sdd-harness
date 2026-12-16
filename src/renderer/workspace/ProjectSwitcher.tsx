@@ -19,6 +19,8 @@ export interface ProjectSwitcherProps {
   onPick: (projectId: string) => void;
   /** Reconnects the current project (the gesture-checked action, called from the click). */
   onReconnect: () => void;
+  /** A reconnect is running: the Reconnect button shows its spinner (p9-states, G5). */
+  reconnecting?: boolean;
   /** Opens the Projects page. */
   onAllProjects: () => void;
 }
@@ -35,6 +37,7 @@ export function ProjectSwitcher({
   onOpenChange,
   onPick,
   onReconnect,
+  reconnecting = false,
   onAllProjects,
 }: ProjectSwitcherProps) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -115,6 +118,7 @@ export function ProjectSwitcher({
           }}
           onClose={close}
           onReconnect={onReconnect}
+          reconnecting={reconnecting}
           onAllProjects={() => {
             onOpenChange(false);
             onAllProjects();
@@ -131,6 +135,7 @@ interface SwitcherPopoverProps {
   onPick: (projectId: string) => void;
   onClose: () => void;
   onReconnect: () => void;
+  reconnecting: boolean;
   onAllProjects: () => void;
 }
 
@@ -144,6 +149,7 @@ function SwitcherPopover({
   onPick,
   onClose,
   onReconnect,
+  reconnecting,
   onAllProjects,
 }: SwitcherPopoverProps) {
   const listRef = useRef<HTMLDivElement>(null);
@@ -227,7 +233,7 @@ function SwitcherPopover({
       </div>
       <div className="ws-switcher__foot">
         {currentUnreachable ? (
-          <Button variant="secondary" size="small" onClick={onReconnect}>
+          <Button variant="secondary" size="small" busy={reconnecting} onClick={onReconnect}>
             Reconnect
           </Button>
         ) : null}

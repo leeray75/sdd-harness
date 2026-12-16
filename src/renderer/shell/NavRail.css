@@ -41,10 +41,6 @@
   cursor: pointer;
 }
 
-.nav-rail__item:hover:not(:disabled) {
-  background: var(--bg-chip);
-}
-
 .nav-rail__item--current {
   background: var(--accent-selected);
   color: var(--accent-selected-text);

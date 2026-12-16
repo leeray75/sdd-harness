@@ -14,6 +14,7 @@ import {
 } from '../../src/renderer/builds/BuildsPage';
 import { buildMainOf } from '../../src/shared/build-main';
 import type { BuildTasks } from '../../src/shared/build-tasks';
+import { DOC_TEXTS } from '../../src/shared/documents-pane';
 
 const TASKS: BuildTasks = {
   rows: [
@@ -78,13 +79,19 @@ describe('the Builds page header (G1)', () => {
     );
   });
 
-  it('shows the refusal of the ticket chip and the unreachable text as status lines', () => {
+  it('shows the refusal of the ticket chip as a status line, and an unreachable project as the red banner (p9-states, G7)', () => {
     const markup = render(
-      viewOf({ refusal: 'The ticket could not be opened.', unreachable: true }),
+      viewOf({
+        refusal: 'The ticket could not be opened.',
+        unreachable: true,
+        failure: DOC_TEXTS.unreachable,
+      }),
     );
     expect(markup).toContain('role="status"');
     expect(markup).toContain('The ticket could not be opened.');
-    expect(markup).toContain('The project can&#x27;t be reached');
+    expect(markup).toContain('unreachable-banner');
+    expect(markup).toContain('>Reconnect</button>');
+    expect(markup).not.toContain(DOC_TEXTS.unreachable.replace(/'/g, '&#x27;'));
   });
 
   it('draws the ticket as a button only when it opens the issue', () => {

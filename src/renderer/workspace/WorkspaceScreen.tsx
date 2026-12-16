@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button } from '../components/Button';
-import { createLatestGate } from '../projects/view';
+import { UnreachableBanner } from '../components/UnreachableBanner';
+import { projectsLoadOf } from '../../shared/projects-load';
+import { ProjectlessMain } from './ProjectlessMain';
+import { ACTION_FAILED_TEXT, createLatestGate } from '../projects/view';
 import type { Page } from '../shell/NavRail';
 import type { ModelState } from '../../shared/chat-run';
 import { modelReasonOf, projectOf, rowOf, startReasonOf } from '../../shared/model-view';
@@ -249,6 +251,8 @@ export function WorkspaceScreen({
   const modelReason = modelReasonOf(rowOf(modelState, 'planner'));
   const noModel = modelReason !== null;
   const [overview, setOverview] = useState<ProjectsOverview | null>(null);
+  // The latest project read failed (p9-states, G3). With an overview on screen the last list stays.
+  const [overviewFailed, setOverviewFailed] = useState(false);
   const [view, setView] = useState<ViewState>({ projectId: null, selection: null, newItem: false });
   const [query, setQuery] = useState('');
   const [switcherOpen, setSwitcherOpen] = useState(false);
@@ -277,7 +281,14 @@ export function WorkspaceScreen({
   const sessionGate = useRef(createLatestGate());
 
   // The session shown, with the id it was read for, so a stale read never shows under another selection.
-  const [shown, setShown] = useState<{ session: string; view: SessionView | null } | null>(null);
+  // The shown session's read: its view, or `failed` when the read was refused (p9-states, G4). Null until a read ends.
+  const [shown, setShown] = useState<{
+    session: string;
+    view: SessionView | null;
+    failed: boolean;
+  } | null>(null);
+  // Counts the Try again presses of a failed chat read, so the read runs again (G4).
+  const [chatRetry, setChatRetry] = useState(0);
   const viewGate = useRef(createLatestGate());
 
   // The repository of the selected project, read once per project selection (p6-stepper-and-header, D56), and the
@@ -296,10 +307,14 @@ export function WorkspaceScreen({
     const request = gate.current.next();
     window.harness.projects.list().then(
       (next) => {
-        if (gate.current.isLatest(request)) setOverview(next);
+        if (gate.current.isLatest(request)) {
+          setOverview(next);
+          setOverviewFailed(false);
+        }
       },
       () => {
-        // The last overview stays on screen.
+        // The last overview stays on screen; a first read that fails shows the alert (p9-states, G3).
+        if (gate.current.isLatest(request)) setOverviewFailed(true);
       },
     );
   }, []);
@@ -338,6 +353,7 @@ export function WorkspaceScreen({
 
   // Derived state. A project change, or a feature that left both lists, clears the selection by construction.
   const projects = overview?.projects ?? [];
+  const projectsLoad = projectsLoadOf(overview, overviewFailed);
   const activeId = resolveProjectId(projects, view.projectId);
   const project = projects.find((candidate) => candidate.id === activeId) ?? null;
   const sameProject = project !== null && view.projectId === activeId;
@@ -389,6 +405,13 @@ export function WorkspaceScreen({
   const newFeatureEnabled = project !== null && !unreachable;
   const shownSession = shownSessionOf(selection, projectSessions);
   const shownView = shown !== null && shown.session === shownSession ? shown.view : null;
+  // The chat's first load (G4): a session not read yet shows a skeleton, and a refused read says so. A chat with no session
+  // (no selection) keeps its own empty text.
+  const chatRead = shown !== null && shown.session === shownSession ? shown : null;
+  // Until the session list is read, a feature or session selection may have a chat we have not seen yet: that is loading too (R1-2).
+  const chatAwaitingList = selection !== null && selection.kind !== 'new' && !listReady;
+  const chatLoading = chatAwaitingList || (shownSession !== null && chatRead === null);
+  const chatFailed = chatRead !== null && chatRead.failed;
   const liveReply = shownSession === null ? null : (runs[shownSession] ?? null);
 
   // The project's repository is read once per project selection (D56): the ticket chip opens an issue of it only.
@@ -435,14 +458,16 @@ export function WorkspaceScreen({
     window.harness.sessions.read(activeId, shownSession).then(
       (result) => {
         if (viewGate.current.isLatest(request)) {
-          setShown({ session: shownSession, view: 'messages' in result ? result : null });
+          const ok = 'messages' in result;
+          setShown({ session: shownSession, view: ok ? result : null, failed: !ok });
         }
       },
       () => {
-        if (viewGate.current.isLatest(request)) setShown({ session: shownSession, view: null });
+        if (viewGate.current.isLatest(request))
+          setShown({ session: shownSession, view: null, failed: true });
       },
     );
-  }, [activeId, shownSession, sessionsVersion]);
+  }, [activeId, shownSession, sessionsVersion, chatRetry]);
 
   // The shown session's run state is read on each change of the shown session, and when the sessions change, so a
   // reload or a switch shows the reply that is being written (D52).
@@ -492,12 +517,18 @@ export function WorkspaceScreen({
     if (project === null) return;
     setRefusal(null);
     setBusy(true);
-    const result = await window.harness.projects.action({
-      action: 'reconnect',
-      project: project.id,
-    });
-    setBusy(false);
-    if (!result.ok) setRefusal(result.reason);
+    try {
+      const result = await window.harness.projects.action({
+        action: 'reconnect',
+        project: project.id,
+      });
+      if (!result.ok) setRefusal(result.reason);
+    } catch {
+      // The call itself failed: the busy flag still clears, and the banner says so (R1-3).
+      setRefusal(ACTION_FAILED_TEXT);
+    } finally {
+      setBusy(false);
+    }
   }
 
   /**
@@ -1107,10 +1138,12 @@ export function WorkspaceScreen({
       <Sidebar
         projects={projects}
         project={project}
+        projectsLoad={projectsLoad}
         switcherOpen={switcherOpen}
         onSwitcherOpenChange={setSwitcherOpen}
         onPickProject={pickProject}
         onReconnect={() => void reconnect()}
+        reconnecting={busy}
         onAllProjects={() => onNavigate('projects')}
         onAddProject={onAddProject}
         onModels={() => onNavigate('models')}
@@ -1125,31 +1158,21 @@ export function WorkspaceScreen({
       />
       <div className="workspace__main">
         {project === null ? (
-          <div className="workspace__empty">
-            <p className="workspace__empty-text">No projects yet</p>
-            <Button variant="primary" onClick={onAddProject}>
-              Add project
-            </Button>
-          </div>
+          <ProjectlessMain
+            projectsLoad={projectsLoad}
+            onAddProject={onAddProject}
+            onTryAgain={load}
+          />
         ) : (
           <>
             {unreachable ? (
-              <div className="workspace__banner">
-                <p className="workspace__banner-text">{READ_ONLY_TEXT}</p>
-                <Button
-                  variant="secondary"
-                  size="small"
-                  disabled={busy}
-                  onClick={() => void reconnect()}
-                >
-                  Reconnect
-                </Button>
-                {refusal === null ? null : (
-                  <p role="alert" className="workspace__alert">
-                    {refusal}
-                  </p>
-                )}
-              </div>
+              <UnreachableBanner
+                className="workspace__banner"
+                text={READ_ONLY_TEXT}
+                busy={busy}
+                refusal={refusal}
+                onReconnect={() => void reconnect()}
+              />
             ) : null}
             <header className="workspace__header">
               <div className="workspace__title-row">
@@ -1221,6 +1244,9 @@ export function WorkspaceScreen({
                     live={liveReply}
                     openCard={shownView?.openCard ?? null}
                     onAnswer={answerCard}
+                    loading={chatLoading}
+                    failed={chatFailed}
+                    onTryAgain={() => setChatRetry((count) => count + 1)}
                   />
                   {nextBarNode}
                   <MessageBox

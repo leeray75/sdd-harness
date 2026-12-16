@@ -190,7 +190,8 @@ describe('budgets (p9 G3, AC4)', () => {
         new Map([[HOSTED, pageTotalOf([req({ cost })])]]),
       )[0];
     expect(at(40 * GB - 1)?.levelText).toBe('On track');
-    expect(at(40 * GB)?.levelText).toBe('80% used');
+    expect(at(40 * GB)?.levelText).toBe('Near the limit');
+    expect(at(50 * GB - 1)?.levelText).toBe('Near the limit');
     expect(at(50 * GB)?.levelText).toBe('Over budget');
     expect(at(50 * GB)?.percentText).toBe('100%');
   });

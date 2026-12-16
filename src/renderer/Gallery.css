@@ -34,6 +34,15 @@
   gap: var(--space-12);
 }
 
+/* The skeleton column of the States section: its three shapes, one under the other. */
+.gallery__skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  width: 100%;
+  max-width: 420px;
+}
+
 .gallery__label {
   width: 120px;
   color: var(--text-muted);

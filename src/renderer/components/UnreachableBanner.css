@@ -1,0 +1,28 @@
+/* The unreachable banner (p9-states, G7): the red panel the Workspace drew, now shared with Builds. Every value is a token. */
+
+.unreachable-banner {
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-16);
+  border: 1px solid var(--red-panel-border);
+  border-radius: var(--radius-panel);
+  background: var(--red-panel);
+  color: var(--red-text);
+  font-family: var(--font-ui);
+  font-size: var(--size-control);
+}
+
+.unreachable-banner__text {
+  flex: 1 1 auto;
+  margin: 0;
+}
+
+.unreachable-banner__alert {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: var(--size-meta);
+  color: var(--red-text);
+}

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '../components/Button';
+import { LoadFailed } from '../components/LoadFailed';
+import { Skeleton } from '../components/Skeleton';
 import { SPEC_LOCKED_TEXT, featureStartedText } from '../../shared/chat-run';
 import {
   buildTotalText,
@@ -125,7 +127,22 @@ export interface ChatViewProps {
   openCard: string | null;
   /** Answers a card with an option's index (D53). */
   onAnswer: (card: string, choice: number) => void;
+  /** The shown session is not read yet: a skeleton shows where the messages go (p9-states, G4). Off by default. */
+  loading?: boolean;
+  /** The shown session's read failed: the chat says so, with Try again (p9-states, G4). Off by default. */
+  failed?: boolean;
+  /** Reads the shown session again (Try again after a failed read). */
+  onTryAgain?: () => void;
 }
+
+/** The chat's first-load texts (p9-states, G4). The screen reader hears the loading line. */
+export const CHAT_LOAD_TEXTS = {
+  loading: 'Loading the chat…',
+  failed: 'The chat could not be read.',
+} as const;
+
+/** The default Try again: nothing to read again. */
+const noTryAgain = (): void => undefined;
 
 /** A local calendar day, as a key: two times on one day have the same key. */
 function dayOf(at: number): string {
@@ -345,6 +362,9 @@ export function ChatView({
   live,
   openCard,
   onAnswer,
+  loading = false,
+  failed = false,
+  onTryAgain = noTryAgain,
 }: ChatViewProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   // The day texts (Today, Yesterday) are read against the time the chat was opened.
@@ -589,9 +609,17 @@ export function ChatView({
           </ol>
           {live === null ? null : <LiveCard live={live} />}
           {items.length === 0 && live === null ? (
-            <p className="chat__empty">
-              {readOnly ? 'No messages yet.' : 'No messages yet. Describe what you want to build.'}
-            </p>
+            loading ? (
+              <Skeleton label={CHAT_LOAD_TEXTS.loading} shape="line" count={3} />
+            ) : failed ? (
+              <LoadFailed text={CHAT_LOAD_TEXTS.failed} onTryAgain={onTryAgain} />
+            ) : (
+              <p className="chat__empty">
+                {readOnly
+                  ? 'No messages yet.'
+                  : 'No messages yet. Describe what you want to build.'}
+              </p>
+            )
           ) : null}
         </div>
       </div>

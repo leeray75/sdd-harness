@@ -1,11 +1,15 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Button } from '../components/Button';
+import { Skeleton } from '../components/Skeleton';
+import { UnreachableBanner } from '../components/UnreachableBanner';
+import { reconnectOutcomeOf, unreachableBannerOf } from '../../shared/builds-reconnect';
+import { ACTION_FAILED_TEXT } from '../projects/view';
+import { READ_ONLY_TEXT } from '../../shared/workspace-sidebar';
 import type { FeatureDocs } from '../../shared/bridge';
 import type { ModelState } from '../../shared/chat-run';
 import { jobRowOf, projectOf } from '../../shared/model-view';
 import { buildMainOf, type BuildMain } from '../../shared/build-main';
 import { buildTasksOfDocs, type BuildTasks } from '../../shared/build-tasks';
-import { DOC_TEXTS } from '../../shared/documents-pane';
 import { issueNumberFor } from '../../shared/tracker';
 import { parseSpecs } from '../../shared/spec-docs';
 import { stepperOf } from '../../shared/stage-stepper';
@@ -70,7 +74,14 @@ export const BUILDS_TEXTS = {
     heading: 'No build yet',
     text: 'This feature has no build yet. Start the build in the Workspace.',
   },
+  /** A read that failed without a reason (the call itself failed). It keeps no Reconnect. */
+  readFailed: 'The build could not be read.',
+  /** The loading line while the target is read: a screen reader hears it beside the skeleton (p9-states, G4). */
+  loading: 'Loading the build…',
 } as const;
+
+/** Does nothing: the default for a page that has no Reconnect to offer. */
+const noReconnect = (): void => undefined;
 
 /** The title of a feature's build page: "<Feature> · build". */
 export function buildsTitleOf(feature: string): string {
@@ -125,6 +136,17 @@ export interface BuildsViewProps {
   ledgerText: string | null;
   /** The project could not be read: the page shows the last documents read, with the fixed text. */
   unreachable: boolean;
+  /**
+   * The reason of a failed read, or null. An unreachable project shows the banner with Reconnect; any other reason shows its
+   * own text, with no Reconnect (p9-states, G7).
+   */
+  failure?: string | null;
+  /** A reconnect is running: the banner's Reconnect shows its spinner (G5). */
+  reconnecting?: boolean;
+  /** The reason Reconnect was refused, or null. */
+  reconnectRefusal?: string | null;
+  /** Reconnects the project; the banner's button calls it. */
+  onReconnect?: () => void;
   /** False until the first read of the target has come back; the body then waits instead of showing the empty state. */
   loaded: boolean;
   /** The refusal of the ticket chip, or null. */
@@ -194,6 +216,10 @@ export function BuildsView({
   usage = null,
   ledgerText,
   unreachable,
+  failure = null,
+  reconnecting = false,
+  reconnectRefusal = null,
+  onReconnect = noReconnect,
   loaded,
   refusal,
   ledgerOpen,
@@ -245,16 +271,35 @@ export function BuildsView({
               {refusal}
             </p>
           )}
-          {unreachable ? <p className="builds-page__status">{DOC_TEXTS.unreachable}</p> : null}
+          {unreachableBannerOf(unreachable, failure) ? (
+            <UnreachableBanner
+              className="builds-page__banner"
+              text={READ_ONLY_TEXT}
+              busy={reconnecting}
+              refusal={reconnectRefusal}
+              onReconnect={onReconnect}
+            />
+          ) : failure === null ? null : (
+            <p role="status" className="builds-page__status">
+              {failure}
+            </p>
+          )}
           {stepper === null ? null : <StageStepper items={stepper} />}
         </header>
-        {!loaded ? null : tasks === null || facts === null ? (
-          <EmptyState
-            heading={BUILDS_TEXTS.noBuild.heading}
-            text={BUILDS_TEXTS.noBuild.text}
-            action={BUILDS_TEXTS.backToWorkspace}
-            onAction={onBackToChat}
-          />
+        {!loaded ? (
+          <div className="builds-page__main">
+            <Skeleton label={BUILDS_TEXTS.loading} shape="card" count={2} />
+          </div>
+        ) : tasks === null || facts === null ? (
+          // A read that failed has not told us there is no build, so only the banner or the failed line shows (L2).
+          failure === null ? (
+            <EmptyState
+              heading={BUILDS_TEXTS.noBuild.heading}
+              text={BUILDS_TEXTS.noBuild.text}
+              action={BUILDS_TEXTS.backToWorkspace}
+              onAction={onBackToChat}
+            />
+          ) : null
         ) : (
           <section className="builds-page__main" aria-label="Build rows">
             {mainScreen ?? (main === null ? null : <BuildMainColumn main={main} />)}
@@ -323,9 +368,17 @@ export function BuildsPage({
     /** The build state for the Next bar (the same read the Workspace makes); null when it failed. */
     state: BuildStateResult | null;
     unreachable: boolean;
+    /** The reason of a failed read, or null (p9-states, G7). */
+    failure: string | null;
   } | null>(null);
   const [repo, setRepo] = useState<{ project: string; repo: string | null } | null>(null);
   const [refusal, setRefusal] = useState<{ key: string; text: string } | null>(null);
+  // Reconnect (G7): a running reconnect, its refusal for the feature in view, and a count that reads the documents again.
+  const [reconnecting, setReconnecting] = useState(false);
+  const [reconnectRefusal, setReconnectRefusal] = useState<{ key: string; text: string } | null>(
+    null,
+  );
+  const [reloads, setReloads] = useState(0);
   // The reader is open for one feature's key only, so a change of target closes it (as the refusal is kept per key).
   const [ledgerKey, setLedgerKey] = useState<string | null>(null);
   const key = projectId !== null && feature !== null ? `${projectId}/${feature}` : null;
@@ -348,6 +401,7 @@ export function BuildsPage({
             docs: result.ok ? result.docs : prev?.key === key ? prev.docs : null,
             state,
             unreachable: !result.ok,
+            failure: result.ok ? null : result.reason,
           }));
         },
         () => {
@@ -357,6 +411,7 @@ export function BuildsPage({
               docs: prev?.key === key ? prev.docs : null,
               state: null,
               unreachable: true,
+              failure: BUILDS_TEXTS.readFailed,
             }));
         },
       );
@@ -373,7 +428,31 @@ export function BuildsPage({
       offDocs();
       offBuild();
     };
-  }, [projectId, feature, key]);
+  }, [projectId, feature, key, reloads]);
+
+  // A change of the projects (a reconnect elsewhere, a project added or removed) reads the documents again (G7).
+  useEffect(() => window.harness.projects.onChanged(() => setReloads((count) => count + 1)), []);
+
+  /** Reconnect (G7): the project's action, then the documents are read again. A refusal is kept for the feature in view. */
+  async function reconnectProject() {
+    if (projectId === null || key === null) return;
+    setReconnecting(true);
+    setReconnectRefusal(null);
+    try {
+      const result = await window.harness.projects.action({
+        action: 'reconnect',
+        project: projectId,
+      });
+      const outcome = reconnectOutcomeOf(result);
+      if (outcome.reload) setReloads((count) => count + 1);
+      setReconnectRefusal(outcome.refusal === null ? null : { key, text: outcome.refusal });
+    } catch {
+      // The call itself failed: the busy flag still clears, and the banner says so (R1-3).
+      setReconnectRefusal({ key, text: ACTION_FAILED_TEXT });
+    } finally {
+      setReconnecting(false);
+    }
+  }
 
   // The project's repository, for the ticket chip (D56): it opens only an issue of that repository.
   useEffect(() => {
@@ -564,6 +643,12 @@ export function BuildsPage({
       }
       ledgerText={ledgerText}
       unreachable={current?.unreachable ?? false}
+      failure={current?.failure ?? null}
+      reconnecting={reconnecting}
+      reconnectRefusal={
+        reconnectRefusal !== null && reconnectRefusal.key === key ? reconnectRefusal.text : null
+      }
+      onReconnect={() => void reconnectProject()}
       loaded={current !== null}
       refusal={refusalText}
       ledgerOpen={ledgerKey !== null && ledgerKey === key}

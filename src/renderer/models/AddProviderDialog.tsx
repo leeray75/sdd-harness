@@ -233,7 +233,8 @@ export function AddProviderDialog({ onDone }: AddProviderDialogProps) {
           </Button>
           <Button
             variant="secondary"
-            disabled={key === '' || testing}
+            busy={testing}
+            disabled={key === ''}
             onClick={() => void testConnection()}
           >
             Test connection

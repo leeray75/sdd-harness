@@ -1,0 +1,259 @@
+/* The pointer states of the controls (p9-states, G1, design-notes §9). Every colour is a token, or a color-mix of a token, as
+   Button.css does. This file holds the one rule for each control that has one: a component's own file keeps no hover or press rule
+   for these classes.
+
+   Live controls only: a button or a field ends with :not(:disabled) and :not([aria-disabled='true']). A label row (a label that
+   holds a radio or a checkbox) ends with :not(:has(:disabled)), so a row whose input is disabled never changes.
+
+   The surface decides the row's colours: a row on bg/raised takes bg/chip on hover and bg/raised on press; a row on any other
+   surface takes bg/raised on hover and bg/chip on press. A selected control keeps its own fill: 6% lighter on hover and 6%
+   darker on press. Text fields and selects: the border goes from border/control to border/strong on hover; they have no press. */
+
+/* ---- Transparent buttons, tabs and filters: bg/chip on hover, bg/raised on press. ---- */
+
+.activity-log__filter:hover:not(:disabled):not([aria-disabled='true']):not([aria-pressed='true']),
+.projects__filter:hover:not(:disabled):not([aria-disabled='true']):not([aria-pressed='true']),
+.tasks-rows__choice:hover:not(:disabled):not([aria-disabled='true']):not([aria-pressed='true']),
+.docs-tab:hover:not(:disabled):not([aria-disabled='true']):not(.docs-tab--selected),
+.docs-button:hover:not(:disabled):not([aria-disabled='true']),
+.message-box__attach:hover:not(:disabled):not([aria-disabled='true']),
+.review-card__edit-button:hover:not(:disabled):not([aria-disabled='true']),
+.project-menu__trigger:hover:not(:disabled):not([aria-disabled='true']),
+.nav-rail__item:hover:not(:disabled):not([aria-disabled='true']):not(.nav-rail__item--current),
+.ws-foot:hover:not(:disabled):not([aria-disabled='true']),
+.ws-switcher__trigger:hover:not(:disabled):not([aria-disabled='true']),
+.models-button:not(.models-button--offline):hover:not(:disabled):not([aria-disabled='true']),
+.header-chip--button:hover:not(:disabled):not([aria-disabled='true']),
+.titlebar__caption-button:not(.titlebar__caption-button--close):hover:not(:disabled):not(
+    [aria-disabled='true']
+  ),
+.models__tab--other:hover:not(:disabled):not([aria-disabled='true']),
+.start__link:hover:not(:disabled):not([aria-disabled='true']) {
+  background: var(--bg-chip);
+}
+
+.activity-log__filter:active:not(:disabled):not([aria-disabled='true']):not([aria-pressed='true']),
+.projects__filter:active:not(:disabled):not([aria-disabled='true']):not([aria-pressed='true']),
+.tasks-rows__choice:active:not(:disabled):not([aria-disabled='true']):not([aria-pressed='true']),
+.docs-tab:active:not(:disabled):not([aria-disabled='true']):not(.docs-tab--selected),
+.docs-button:active:not(:disabled):not([aria-disabled='true']),
+.message-box__attach:active:not(:disabled):not([aria-disabled='true']),
+.review-card__edit-button:active:not(:disabled):not([aria-disabled='true']),
+.project-menu__trigger:active:not(:disabled):not([aria-disabled='true']),
+.nav-rail__item:active:not(:disabled):not([aria-disabled='true']):not(.nav-rail__item--current),
+.ws-foot:active:not(:disabled):not([aria-disabled='true']),
+.ws-switcher__trigger:active:not(:disabled):not([aria-disabled='true']),
+.models-button:not(.models-button--offline):active:not(:disabled):not([aria-disabled='true']),
+.header-chip--button:active:not(:disabled):not([aria-disabled='true']),
+.titlebar__caption-button:not(.titlebar__caption-button--close):active:not(:disabled):not(
+    [aria-disabled='true']
+  ),
+.models__tab--other:active:not(:disabled):not([aria-disabled='true']),
+.start__link:active:not(:disabled):not([aria-disabled='true']) {
+  background: var(--bg-raised);
+}
+
+/* ---- The text colour of a hovered control (the colour its own file used before this file took its background). ---- */
+
+.projects__filter:hover:not(:disabled):not([aria-disabled='true']):not([aria-pressed='true']),
+.project-menu__trigger:hover:not(:disabled):not([aria-disabled='true']),
+.models__tab--other:hover:not(:disabled):not([aria-disabled='true']),
+.ws-foot:hover:not(:disabled):not([aria-disabled='true']) {
+  color: var(--text-primary);
+}
+
+.activity-log__filter:hover:not(:disabled):not([aria-disabled='true']):not([aria-pressed='true']) {
+  color: var(--text-secondary);
+}
+
+.titlebar__caption-button--close:hover:not(:disabled):not([aria-disabled='true']) {
+  color: var(--titlebar-close-hover-on);
+}
+
+/* ---- Offline Models button: red on hover, 6% darker on press. ---- */
+
+.models-button--offline:hover:not(:disabled):not([aria-disabled='true']) {
+  background: var(--red-chip);
+}
+
+.models-button--offline:active:not(:disabled):not([aria-disabled='true']) {
+  background: color-mix(in srgb, var(--red-chip) 94%, black);
+}
+
+/* ---- Selected buttons keep their fill: 6% lighter on hover, 6% darker on press. ---- */
+
+.activity-log__filter[aria-pressed='true']:hover:not(:disabled):not([aria-disabled='true']),
+.projects__filter[aria-pressed='true']:hover:not(:disabled):not([aria-disabled='true']),
+.tasks-rows__choice[aria-pressed='true']:hover:not(:disabled):not([aria-disabled='true']),
+.nav-rail__item--current:hover:not(:disabled):not([aria-disabled='true']) {
+  background: color-mix(in srgb, var(--accent-selected) 94%, white);
+}
+
+.activity-log__filter[aria-pressed='true']:active:not(:disabled):not([aria-disabled='true']),
+.projects__filter[aria-pressed='true']:active:not(:disabled):not([aria-disabled='true']),
+.tasks-rows__choice[aria-pressed='true']:active:not(:disabled):not([aria-disabled='true']),
+.nav-rail__item--current:active:not(:disabled):not([aria-disabled='true']) {
+  background: color-mix(in srgb, var(--accent-selected) 94%, black);
+}
+
+.docs-tab--selected:hover:not(:disabled):not([aria-disabled='true']) {
+  background: color-mix(in srgb, var(--accent-active-card) 94%, white);
+}
+
+.docs-tab--selected:active:not(:disabled):not([aria-disabled='true']) {
+  background: color-mix(in srgb, var(--accent-active-card) 94%, black);
+}
+
+.ws-item--active:hover:not(:disabled):not([aria-disabled='true']),
+.ws-history__item--active:hover:not(:disabled):not([aria-disabled='true']) {
+  background: color-mix(in srgb, var(--accent-soft) 94%, white);
+}
+
+.ws-item--active:active:not(:disabled):not([aria-disabled='true']),
+.ws-history__item--active:active:not(:disabled):not([aria-disabled='true']) {
+  background: color-mix(in srgb, var(--accent-soft) 94%, black);
+}
+
+/* The open tab of Models and agents: the other tab (models__tab--other) takes its own rules above, so only the open one is here. */
+.models__tab:not(.models__tab--other):hover:not(:disabled):not([aria-disabled='true']) {
+  background: color-mix(in srgb, var(--bg-chip) 94%, white);
+}
+
+.models__tab:not(.models__tab--other):active:not(:disabled):not([aria-disabled='true']) {
+  background: color-mix(in srgb, var(--bg-chip) 94%, black);
+}
+
+/* A selected card: its accent-soft fill and border stay; the fill is 6% lighter on hover and darker on press. */
+.add-card--selected:hover:not(:has(:disabled)),
+.add-server__card--chosen:hover:not(:has(:disabled)) {
+  background: color-mix(in srgb, var(--accent-soft) 94%, white);
+}
+
+.add-card--selected:active:not(:has(:disabled)),
+.add-server__card--chosen:active:not(:has(:disabled)) {
+  background: color-mix(in srgb, var(--accent-soft) 94%, black);
+}
+
+/* ---- List rows on a bg/rail or bg/surface: bg/raised on hover, bg/chip on press. Label rows (radio or checkbox) also need
+   their input enabled. A row that is not selected and not unavailable takes the plain rule. ---- */
+
+.ws-item:hover:not(:disabled):not([aria-disabled='true']):not(.ws-item--active),
+.ws-history__item:hover:not(:disabled):not([aria-disabled='true']):not(.ws-history__item--active),
+.models-add-card:hover:not(:disabled):not([aria-disabled='true']),
+.start-card:hover:not(:disabled):not([aria-disabled='true']) {
+  background: var(--bg-raised);
+}
+
+.start-card:hover:not(:disabled):not([aria-disabled='true']) {
+  border-color: var(--accent);
+}
+
+.ws-item:active:not(:disabled):not([aria-disabled='true']):not(.ws-item--active),
+.ws-history__item:active:not(:disabled):not([aria-disabled='true']):not(.ws-history__item--active),
+.models-add-card:active:not(:disabled):not([aria-disabled='true']),
+.start-card:active:not(:disabled):not([aria-disabled='true']) {
+  background: var(--bg-chip);
+}
+
+.choice-card:hover:not(:has(:disabled)),
+.models-dialog__choice:hover:not(:has(:disabled)),
+.add-server__card:not(.add-server__card--chosen):hover:not(:has(:disabled)),
+.add-server__choice:hover:not(:has(:disabled)),
+.test-assign__job:hover:not(:has(:disabled)),
+.test-assign__pick-label:hover:not(:has(:disabled)),
+.add-rule:hover:not(:has(:disabled)),
+.add-card:not(.add-card--selected):not(.add-card--unavailable):hover:not(:has(:disabled)),
+.server-dialog__choice:hover:not(:has(:disabled)),
+.picker__row:hover:not(:has(:disabled)),
+.question-card__option:hover:not(:has(:disabled)) {
+  background: var(--bg-raised);
+}
+
+.choice-card:active:not(:has(:disabled)),
+.models-dialog__choice:active:not(:has(:disabled)),
+.add-server__card:not(.add-server__card--chosen):active:not(:has(:disabled)),
+.add-server__choice:active:not(:has(:disabled)),
+.test-assign__job:active:not(:has(:disabled)),
+.test-assign__pick-label:active:not(:has(:disabled)),
+.add-rule:active:not(:has(:disabled)),
+.add-card:not(.add-card--selected):not(.add-card--unavailable):active:not(:has(:disabled)),
+.server-dialog__choice:active:not(:has(:disabled)),
+.picker__row:active:not(:has(:disabled)),
+.question-card__option:active:not(:has(:disabled)) {
+  background: var(--bg-chip);
+}
+
+/* ---- Rows on a bg/raised surface (the project menu, the switcher's popup): bg/chip on hover, bg/raised on press. ---- */
+
+.project-menu__item:hover:not(:disabled):not([aria-disabled='true']) {
+  background: var(--bg-chip);
+}
+
+.project-menu__item:active:not(:disabled):not([aria-disabled='true']) {
+  background: var(--bg-raised);
+}
+
+.ws-switcher__option:not(.ws-switcher__option--active):hover {
+  background: var(--bg-chip);
+}
+
+.ws-switcher__option:not(.ws-switcher__option--active):active {
+  background: var(--bg-raised);
+}
+
+/* The selected option (the current project) keeps its fill: 6% lighter on hover and 6% darker on press (R1-1). */
+.ws-switcher__option--active:hover {
+  background: color-mix(in srgb, var(--bg-chip) 94%, white);
+}
+
+.ws-switcher__option--active:active {
+  background: color-mix(in srgb, var(--bg-chip) 94%, black);
+}
+
+/* ---- Filled controls: the accent fill, 6% lighter on hover and 6% darker on press, as Button.css does. ---- */
+
+.message-box__send:hover:not(:disabled):not([aria-disabled='true']),
+.picker__confirm:hover:not(:disabled):not([aria-disabled='true']) {
+  background: color-mix(in srgb, var(--accent) 94%, white);
+}
+
+.message-box__send:active:not(:disabled):not([aria-disabled='true']),
+.picker__confirm:active:not(:disabled):not([aria-disabled='true']) {
+  background: color-mix(in srgb, var(--accent) 94%, black);
+}
+
+/* The Close caption button keeps its red on hover, and 6% darker on press. */
+.titlebar__caption-button--close:hover:not(:disabled):not([aria-disabled='true']) {
+  background: var(--titlebar-close-hover);
+}
+
+.titlebar__caption-button--close:active:not(:disabled):not([aria-disabled='true']) {
+  background: color-mix(in srgb, var(--titlebar-close-hover) 94%, black);
+}
+
+/* ---- Text fields, selects and text areas: the border goes to border/strong on hover, unless the field has focus. A field
+   inside a wrapper that holds the border (the sidebar's search and the message box) puts the hover on the wrapper. ---- */
+
+.add-input:hover:not(:disabled):not([aria-disabled='true']),
+.add-input--mono:hover:not(:disabled):not([aria-disabled='true']),
+.add-input--commit:hover:not(:disabled):not([aria-disabled='true']),
+.add-rule__select:hover:not(:disabled):not([aria-disabled='true']),
+.add-server__input:hover:not(:disabled):not([aria-disabled='true']),
+.add-server__input--mono:hover:not(:disabled):not([aria-disabled='true']),
+.dialog__input:hover:not(:disabled):not([aria-disabled='true']),
+.dialog__input--mono:hover:not(:disabled):not([aria-disabled='true']),
+.usage__select:hover:not(:disabled):not([aria-disabled='true']),
+.picker__input:hover:not(:disabled):not([aria-disabled='true']),
+.review-card__input:hover:not(:disabled):not([aria-disabled='true']),
+.review-card__textarea:hover:not(:disabled):not([aria-disabled='true']),
+.start-view__textarea:hover:not(:disabled):not([aria-disabled='true']) {
+  border-color: var(--border-strong);
+}
+
+.ws-search:hover:not(:focus-within):has(.ws-search__input:not(:disabled)) {
+  border-color: var(--border-strong);
+}
+
+.message-box__inner:hover:not(:focus-within):has(.message-box__input:not(:disabled)) {
+  border-color: var(--border-strong);
+}

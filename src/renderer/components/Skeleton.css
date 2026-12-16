@@ -1,0 +1,51 @@
+/* The skeleton (p9-states, G2): still bars in bg/chip. Every colour is a token from styles/tokens.css.
+
+   The bars appear 200 ms after they are drawn, so a fast load never flashes them. The wait is one animation with a delay and no
+   duration: the bar's opacity goes from 0 to 1 and stays there (fill-mode forwards). It does not move, and the reduced-motion
+   setting does not turn it off, because nothing moves (AC5). Only opacity changes here. */
+
+.skeleton {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  width: 100%;
+  min-width: 0;
+}
+
+.skeleton__bars {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  width: 100%;
+  opacity: 0;
+  animation: skeleton-show 0s linear 200ms forwards;
+}
+
+.skeleton__bar {
+  display: block;
+  width: 100%;
+  background: var(--bg-chip);
+  border-radius: var(--radius-chip);
+}
+
+.skeleton__bar--line {
+  height: var(--space-12);
+  width: 60%;
+}
+
+.skeleton__bar--row {
+  height: var(--height-list-item-min);
+  border-radius: var(--radius-control);
+}
+
+.skeleton__bar--card {
+  height: 96px;
+  border-radius: var(--radius-card);
+}
+
+@keyframes skeleton-show {
+  to {
+    opacity: 1;
+  }
+}

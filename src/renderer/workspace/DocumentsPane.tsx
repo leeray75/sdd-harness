@@ -14,6 +14,8 @@ import {
   type DocId,
   type DocTab,
   DOC_TEXTS,
+  DOCS_LOADING_TEXT,
+  docsLoadingOf,
   PANE_MIN_BODY,
   type PaneBody,
   STORY_NOTE,
@@ -29,6 +31,7 @@ import {
 import { buildTasksOfDocs } from '../../shared/build-tasks';
 import { parseSummary, type SummaryFile } from '../../shared/spec-docs';
 import { Chip } from '../components/Chip';
+import { Skeleton } from '../components/Skeleton';
 import type { FeatureDocName, FeatureDocs, FeatureStory } from '../../shared/bridge';
 import type { PathId } from '../../shared/workflow';
 import { DocReader } from './DocReader';
@@ -78,7 +81,7 @@ const CHROME_FALLBACK = 200;
 const KEY_STEP = 16;
 /** Below this window height the pane starts collapsed (Design §11). */
 const COLLAPSE_BELOW = 800;
-const PULSE_MS = 1200;
+const PULSE_MS = 600;
 const COPIED_MS = 2000;
 
 /** The file each file tab previews. The Story and the New item have none. */
@@ -528,6 +531,8 @@ export function DocumentsPane({
   const docsCurrent = pairKey !== '' && docsState?.key === pairKey ? docsState : null;
   const docs = docsCurrent?.docs ?? null;
   const readError = docsCurrent?.error ?? null;
+  // The feature's documents are not read yet (p9-states, G4): a skeleton, not the empty text. The tab row keeps its place.
+  const docsLoading = docsLoadingOf(pairKey, docsCurrent);
   const storyNow: FeatureStory =
     storyKey !== '' && storyState?.key === storyKey ? storyState.story : { kind: 'none' };
   const storyError = storyKey !== '' && storyState?.key === storyKey ? storyState.error : null;
@@ -603,14 +608,18 @@ export function DocumentsPane({
   const changed = marks[markKey]?.changed ?? NO_LINES;
   const shownFile = fileName === undefined || docs === null ? null : docs.files[fileName];
 
-  const title = tab.id === 'story' ? storyLabelOf(storyNow) : tab.name;
+  // Before the first read ends (G4) the head and the facts show no text. Their lines keep their height, so nothing jumps.
+  const BLANK = ' ';
+  const title = docsLoading ? BLANK : tab.id === 'story' ? storyLabelOf(storyNow) : tab.name;
   const path =
-    tab.id !== 'story' && featureName !== null && fileName !== undefined
+    !docsLoading && tab.id !== 'story' && featureName !== null && fileName !== undefined
       ? `docs/specs/${featureName}/${fileName}`
       : '';
 
   // The facts column (Design §5).
-  const facts: Fact[] = factsOf(tab, storyNow, docs, shownText);
+  const facts: Fact[] = docsLoading
+    ? factsOf(tab, storyNow, docs, shownText).map(() => ({ label: BLANK, value: BLANK }))
+    : factsOf(tab, storyNow, docs, shownText);
 
   /** Chooses a tab: it is kept until the stage's tab changes. */
   function choose(id: DocId): void {
@@ -794,7 +803,7 @@ export function DocumentsPane({
                 ref={openRef}
                 type="button"
                 className="docs-button"
-                disabled={shownText === null}
+                disabled={docsLoading || shownText === null}
                 onClick={() => setReading(true)}
               >
                 Open full
@@ -812,7 +821,9 @@ export function DocumentsPane({
                   {text}
                 </p>
               ))}
-              {taskPanel !== null ? (
+              {docsLoading ? (
+                <Skeleton label={DOCS_LOADING_TEXT} shape="line" count={3} />
+              ) : taskPanel !== null ? (
                 <TasksRows tasks={taskPanel} />
               ) : noText ? (
                 <p className="docs-empty">{DOC_TEXTS.noDocs}</p>
@@ -845,8 +856,9 @@ export function DocumentsPane({
             </div>
           </div>
           <dl className="docs-facts">
-            {facts.map((fact) => (
-              <div key={fact.label} className="docs-fact">
+            {facts.map((fact, index) => (
+              // The key holds the position too: the placeholder rows share one label, and their keys must still differ (L1).
+              <div key={`${index}-${fact.label}`} className="docs-fact">
                 <dt className="docs-fact__label">{fact.label}</dt>
                 <dd className="docs-fact__value">{fact.value}</dd>
               </div>

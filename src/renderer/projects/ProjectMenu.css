@@ -20,11 +20,6 @@
   cursor: pointer;
 }
 
-.project-menu__trigger:hover {
-  background: var(--bg-chip);
-  color: var(--text-primary);
-}
-
 .project-menu__panel {
   position: absolute;
   top: calc(100% + var(--space-4));
@@ -52,10 +47,6 @@
   font-size: var(--size-control);
   text-align: left;
   cursor: pointer;
-}
-
-.project-menu__item:hover:not(:disabled) {
-  background: var(--bg-chip);
 }
 
 .project-menu__item:disabled {
