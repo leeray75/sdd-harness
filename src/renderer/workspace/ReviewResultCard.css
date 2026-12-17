@@ -114,7 +114,7 @@
   flex: 1 1 auto;
   min-width: 0;
   padding: var(--space-6) var(--space-8);
-  border: 1px solid var(--border-control);
+  border: 1px solid var(--border-field);
   border-radius: var(--radius-control);
   background: var(--bg-chip);
   color: var(--text-primary);

@@ -1,0 +1,110 @@
+/* The action menu (p9-accessibility, G3): a native modal dialog near the top of the window. Every value is a token. The option and
+   the field have their pointer rules in styles/controls.css, and the field's border is border/field (G8). */
+
+/* Centred across the window, near its top. Open, it is a column of at most 70vh: the search field stays at its top and the list
+   under it scrolls (the panel below takes the height left). */
+.action-menu {
+  box-sizing: border-box;
+  top: 12vh;
+  bottom: auto;
+  left: 0;
+  right: 0;
+  width: min(560px, 90vw);
+  max-height: 70vh;
+  margin: 0 auto;
+  padding: 0;
+  background: var(--bg-raised);
+  color: var(--text-primary);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-panel);
+}
+
+.action-menu[open] {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.action-menu::backdrop {
+  background: color-mix(in srgb, var(--bg-titlebar) 70%, transparent);
+}
+
+.action-menu__panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-16);
+  min-height: 0;
+  flex: 1 1 auto;
+  box-sizing: border-box;
+}
+
+/* The field and the status line keep their height; the list takes what is left and scrolls. */
+.action-menu__label,
+.action-menu__input,
+.action-menu__status {
+  flex: none;
+}
+
+.action-menu__label {
+  font-size: var(--size-meta);
+  color: var(--text-muted);
+}
+
+.action-menu__input {
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--height-input);
+  padding: 0 var(--space-12);
+  background: var(--bg-app);
+  color: var(--text-primary);
+  border: 1px solid var(--border-field);
+  border-radius: var(--radius-control);
+  font-family: var(--font-ui);
+  font-size: var(--size-control);
+}
+
+.action-menu__status {
+  margin: 0;
+  font-size: var(--size-meta);
+  color: var(--text-muted);
+}
+
+.action-menu__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.action-menu__option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  min-height: var(--height-list-item-min);
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-chip);
+  color: var(--text-primary);
+  font-size: var(--size-control);
+  cursor: pointer;
+}
+
+/* The active option is the one the keys and the pointer point at. Its ring is the focus ring of the search field's list (G1). */
+.action-menu__option--active {
+  background: var(--bg-chip);
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.action-menu__shortcut {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: var(--size-label);
+  color: var(--text-muted);
+}

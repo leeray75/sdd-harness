@@ -22,6 +22,9 @@ import {
 
 const FAILED_REASON = 'the action failed';
 
+/** The line of the host-key panel while its probe runs (the status region reads it too). */
+const CHECKING_HOST_KEY = 'Checking the host key…';
+
 /** Runs one bridge call. Resolves its answer, or null when the call throws. */
 async function guarded<T>(call: () => Promise<T>): Promise<T | null> {
   try {
@@ -196,6 +199,9 @@ export function ServerDialog({ server, onDone }: ServerDialogProps) {
       : panel === 'result'
         ? 'Sign-in check'
         : `Host key of ${serverName}`;
+  // The dialog's own status region (p9-accessibility, G5): it is in the dialog from the moment it opens, so the page behind is
+  // not needed to read it. The visible line of each panel is hidden from screen readers, so it is read once.
+  const liveText = panel === 'probing' ? CHECKING_HOST_KEY : panel === 'result' ? signIn : '';
 
   return (
     <dialog
@@ -204,6 +210,9 @@ export function ServerDialog({ server, onDone }: ServerDialogProps) {
       aria-labelledby={titleId}
       onClose={handleClose}
     >
+      <p role="status" className="sr-only">
+        {liveText}
+      </p>
       {panel === 'details' ? (
         <form className="dialog__form" onSubmit={(event) => void save(event)}>
           <h2 id={titleId} className="dialog__title">
@@ -394,8 +403,8 @@ export function ServerDialog({ server, onDone }: ServerDialogProps) {
           <h2 id={titleId} className="dialog__title">
             {title}
           </h2>
-          <p className="server-dialog__text" role="status">
-            Checking the host key…
+          <p className="server-dialog__text" aria-hidden="true">
+            {CHECKING_HOST_KEY}
           </p>
         </div>
       ) : null}
@@ -479,7 +488,7 @@ export function ServerDialog({ server, onDone }: ServerDialogProps) {
           <h2 id={titleId} className="dialog__title">
             {title}
           </h2>
-          <p role="status">{signIn}</p>
+          <p aria-hidden="true">{signIn}</p>
           <div className="dialog__actions">
             <Button variant="primary" onClick={close}>
               Done

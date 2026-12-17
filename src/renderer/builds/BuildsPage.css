@@ -1,17 +1,29 @@
 /* The Builds page (p7-tasks-panel, Design Build.dc.html). Tokens only: no hex value here. */
 
-/* Two columns, as the design draws them: the header and the main column, and the side panel beside them at full height. */
+/* Two columns, as the design draws them: the header and the main column, and the side panel beside them at full height.
+
+   The root cancels the main area's padding (22 px top and bottom, 28 px at the sides), as Projects does, so the side panel reaches
+   the top and bottom of the main area and the window's right edge (p9-accessibility, G10). The header and the main column keep
+   their own 28 px from the rail. A bar above the page sits in the main area's padding, at the page's own 28 px. */
 .builds-page {
   display: flex;
   flex-direction: row;
   flex-wrap: wrap;
   align-items: stretch;
+  box-sizing: border-box;
+  margin: calc(var(--space-22) * -1) calc(var(--space-28) * -1);
   /* The page fills what is left under a bar above it, so its side panel stays full height and no scroll bar is added (p9-states, P1).
      A long build still scrolls: the main column scrolls, and the page grows with its content. */
   flex: 1 0 auto;
   min-width: 0;
   color: var(--text-primary);
   font-family: var(--font-ui);
+}
+
+/* With a bar above (No providers or the budget bar), the page starts below it instead of pulling over it (G10). */
+.no-providers ~ .builds-page,
+.usage-bar ~ .builds-page {
+  margin-top: 0;
 }
 
 .builds-page__column {

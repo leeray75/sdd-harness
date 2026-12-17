@@ -32,6 +32,7 @@ import { buildTasksOfDocs } from '../../shared/build-tasks';
 import { parseSummary, type SummaryFile } from '../../shared/spec-docs';
 import { Chip } from '../components/Chip';
 import { Skeleton } from '../components/Skeleton';
+import { StatusLine } from '../shell/StatusLine';
 import type { FeatureDocName, FeatureDocs, FeatureStory } from '../../shared/bridge';
 import type { PathId } from '../../shared/workflow';
 import { DocReader } from './DocReader';
@@ -812,14 +813,13 @@ export function DocumentsPane({
             <div
               ref={bodyRef}
               className="docs-preview__body"
+              role="region"
               style={{ height: bodyHeight }}
               tabIndex={0}
               aria-label={`${tab.name} preview`}
             >
               {banners.map((text) => (
-                <p key={text} role="status" className="docs-banner">
-                  {text}
-                </p>
+                <StatusLine key={text} text={text} className="docs-banner" />
               ))}
               {docsLoading ? (
                 <Skeleton label={DOCS_LOADING_TEXT} shape="line" count={3} />

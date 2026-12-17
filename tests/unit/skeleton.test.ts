@@ -16,9 +16,9 @@ describe('the skeleton markup (AC5)', () => {
     expect(html.match(/skeleton__bar skeleton__bar--card/g)).toHaveLength(3);
   });
 
-  it('keeps one role="status" line with the loading text, visually hidden', () => {
-    expect(html.match(/role="status"/g)).toHaveLength(1);
-    expect(html).toMatch(/<p role="status" class="sr-only">Loading the projects…<\/p>/);
+  it('keeps the loading text visually hidden, with no live region of its own (G5)', () => {
+    expect(html).not.toMatch(/role="status"/);
+    expect(html).toMatch(/<p class="sr-only">Loading the projects…<\/p>/);
   });
 
   it('draws one bar by default, in the line shape', () => {

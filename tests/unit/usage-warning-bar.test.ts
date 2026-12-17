@@ -31,12 +31,6 @@ function warning(over: Partial<BudgetWarning> = {}): BudgetWarning {
   };
 }
 
-/** The text inside the live region (its span), so a check reads the announcement and not the visible sentence. */
-function liveText(markup: string): string {
-  const match = /<span role="status" class="sr-only">([^<]*)<\/span>/.exec(markup);
-  return match === null ? '' : (match[1] ?? '');
-}
-
 describe("the bar's texts (p9 G8)", () => {
   it('reads one provider at 80% with its amounts, and the two buttons', () => {
     const markup = renderToStaticMarkup(
@@ -49,7 +43,8 @@ describe("the bar's texts (p9 G8)", () => {
     expect(markup).toContain('Claude has used 84% of this month&#x27;s budget ($42.10 of $50.00).');
     expect(markup).toContain('Open Usage and budgets');
     expect(markup).toContain('>Dismiss<');
-    expect(markup).toContain('role="status"');
+    // The bar has no live region; the announcer reads its sentence once when it appears (p9 G5).
+    expect(markup).not.toContain('role="status"');
   });
 
   it('reads one provider over budget, with the red panel and the word', () => {
@@ -85,9 +80,14 @@ describe("the bar's texts (p9 G8)", () => {
         onDismiss: () => undefined,
       }),
     );
-    expect(liveText(before)).toBe(liveText(after));
-    expect(liveText(before)).not.toContain('$');
-    expect(liveText(before)).toContain('has used 80% or more of this month');
+    // The bar has no live region; the sentence the announcer reads keeps the level in words only (G5).
+    expect(before).not.toContain('role="status"');
+    expect(after).not.toContain('role="status"');
+    expect(announceTextOf([warning()])).toBe(
+      announceTextOf([warning({ percent: 90, spentDollars: '$45.00' })]),
+    );
+    expect(announceTextOf([warning()])).not.toContain('$');
+    expect(announceTextOf([warning()])).toContain('has used 80% or more of this month');
   });
 
   it('announces a change of level, and a change in the number of providers', () => {

@@ -298,7 +298,8 @@ test('chat: the bubble, the card, the labels, the avatar, the separator and the 
     expect(before.avatarBg).toBe(rgbOf(tokens.color['accent/selected']));
     expect(before.separator).toBe(rgbOf(tokens.color['text/faint']));
     expect(before.composerBg).toBe(rgbOf(tokens.color['bg/surface']));
-    expect(before.composerBorder).toBe(rgbOf(tokens.color['border/strong']));
+    // The message box is a field, so its border is border/field (p9-accessibility, G8).
+    expect(before.composerBorder).toBe(rgbOf(tokens.color['border/field']));
     // The send button is disabled while the box is empty (accent/selected with faint text).
     expect(before.sendBg).toBe(rgbOf(tokens.color['accent/selected']));
 

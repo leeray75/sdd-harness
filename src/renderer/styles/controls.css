@@ -7,7 +7,7 @@
 
    The surface decides the row's colours: a row on bg/raised takes bg/chip on hover and bg/raised on press; a row on any other
    surface takes bg/raised on hover and bg/chip on press. A selected control keeps its own fill: 6% lighter on hover and 6%
-   darker on press. Text fields and selects: the border goes from border/control to border/strong on hover; they have no press. */
+   darker on press. Text fields and selects: the border is border/field and goes to text/muted on hover; they have no press. */
 
 /* ---- Transparent buttons, tabs and filters: bg/chip on hover, bg/raised on press. ---- */
 
@@ -183,6 +183,25 @@
   background: var(--bg-chip);
 }
 
+/* ---- The action menu's options (p9-accessibility, G3): a row on bg/raised, like the switcher's; the active one keeps its fill and
+   goes 6% lighter on hover and darker on press. ---- */
+
+.action-menu__option:not(.action-menu__option--active):hover {
+  background: var(--bg-chip);
+}
+
+.action-menu__option:not(.action-menu__option--active):active {
+  background: var(--bg-raised);
+}
+
+.action-menu__option--active:hover {
+  background: color-mix(in srgb, var(--bg-chip) 94%, white);
+}
+
+.action-menu__option--active:active {
+  background: color-mix(in srgb, var(--bg-chip) 94%, black);
+}
+
 /* ---- Rows on a bg/raised surface (the project menu, the switcher's popup): bg/chip on hover, bg/raised on press. ---- */
 
 .project-menu__item:hover:not(:disabled):not([aria-disabled='true']) {
@@ -231,9 +250,11 @@
   background: color-mix(in srgb, var(--titlebar-close-hover) 94%, black);
 }
 
-/* ---- Text fields, selects and text areas: the border goes to border/strong on hover, unless the field has focus. A field
-   inside a wrapper that holds the border (the sidebar's search and the message box) puts the hover on the wrapper. ---- */
+/* ---- Text fields, selects and text areas: the border is border/field (3:1 on every surface, G8) and goes to text/muted on hover,
+   unless the field has focus. A field inside a wrapper that holds the border (the sidebar's search and the message box) puts the
+   hover on the wrapper. ---- */
 
+.action-menu__input:hover:not(:disabled):not([aria-disabled='true']),
 .add-input:hover:not(:disabled):not([aria-disabled='true']),
 .add-input--mono:hover:not(:disabled):not([aria-disabled='true']),
 .add-input--commit:hover:not(:disabled):not([aria-disabled='true']),
@@ -247,13 +268,13 @@
 .review-card__input:hover:not(:disabled):not([aria-disabled='true']),
 .review-card__textarea:hover:not(:disabled):not([aria-disabled='true']),
 .start-view__textarea:hover:not(:disabled):not([aria-disabled='true']) {
-  border-color: var(--border-strong);
+  border-color: var(--text-muted);
 }
 
 .ws-search:hover:not(:focus-within):has(.ws-search__input:not(:disabled)) {
-  border-color: var(--border-strong);
+  border-color: var(--text-muted);
 }
 
-.message-box__inner:hover:not(:focus-within):has(.message-box__input:not(:disabled)) {
-  border-color: var(--border-strong);
+.message-box__composer:hover:not(:focus-within):has(.message-box__input:not(:disabled)) {
+  border-color: var(--text-muted);
 }

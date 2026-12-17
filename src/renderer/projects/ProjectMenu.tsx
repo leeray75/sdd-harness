@@ -95,7 +95,7 @@ export function ProjectMenu({
         aria-label={`More actions for ${project.name}`}
         aria-haspopup="true"
         aria-expanded={open}
-        aria-controls={panelId}
+        aria-controls={open ? panelId : undefined}
         onClick={() => onOpenChange(!open)}
       >
         <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">

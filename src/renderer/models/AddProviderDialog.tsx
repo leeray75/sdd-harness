@@ -136,6 +136,12 @@ export function AddProviderDialog({ onDone }: AddProviderDialogProps) {
 
   const problem = hostedFormProblem(name, key);
   const stale = run !== null && !hostedTestMatches(run.tested, vendor, key);
+  // The text the dialog's status region reads: the testing line, or the listed-models line (G5, R1-1).
+  const liveText = testing
+    ? 'Testing the connection…'
+    : run !== null && run.answer.ok
+      ? `The server listed ${modelCountText(run.answer.models.length)}.`
+      : '';
 
   return (
     <dialog
@@ -196,18 +202,25 @@ export function AddProviderDialog({ onDone }: AddProviderDialogProps) {
           {KEY_HINT}
         </span>
 
+        {/* The dialog's own status region (p9-accessibility, G5): it is in the dialog from the moment it opens, so its text is read.
+            It is visually hidden, so it adds no space to the form's gap (R1-1); the visible lines are hidden from screen readers,
+            so each text is read once. */}
+        <p role="status" className="sr-only">
+          {liveText}
+        </p>
         {testing ? (
-          <p role="status" className="models-dialog__text">
+          <p className="models-dialog__text" aria-hidden="true">
             Testing the connection…
+          </p>
+        ) : null}
+        {run !== null && !testing && run.answer.ok ? (
+          <p className="models-dialog__text" aria-hidden="true">
+            {`The server listed ${modelCountText(run.answer.models.length)}.`}
           </p>
         ) : null}
         {run !== null && !testing ? (
           <div className="models-dialog__result">
-            {run.answer.ok ? (
-              <p role="status" className="models-dialog__text">
-                {`The server listed ${modelCountText(run.answer.models.length)}.`}
-              </p>
-            ) : (
+            {run.answer.ok ? null : (
               <p role="alert" className="dialog__alert">
                 {run.answer.reason}
               </p>

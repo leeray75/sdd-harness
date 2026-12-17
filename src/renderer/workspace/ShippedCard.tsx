@@ -1,5 +1,6 @@
 import { useId, useState, type ReactNode } from 'react';
 import { Button } from '../components/Button';
+import { StatusLine } from '../shell/StatusLine';
 import type { NextBarOutcome } from './NextBar';
 import './ShippedCard.css';
 
@@ -91,16 +92,12 @@ export function ShippedCard({
         <Button variant="secondary" size="small" onClick={() => void copy()}>
           Copy ticket
         </Button>
-        {copied ? (
-          <span role="status" className="shipped-card__status">
-            Copied
-          </span>
-        ) : null}
-        {opened ? (
-          <span role="status" className="shipped-card__status">
-            Opened in your browser
-          </span>
-        ) : null}
+        <StatusLine text={copied ? 'Copied' : null} tag="span" className="shipped-card__status" />
+        <StatusLine
+          text={opened ? 'Opened in your browser' : null}
+          tag="span"
+          className="shipped-card__status"
+        />
       </div>
       {refusal === null ? null : (
         <p role="alert" className="shipped-card__alert">

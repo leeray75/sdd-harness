@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import { Button } from '../components/Button';
+import { StatusLine } from '../shell/StatusLine';
 import {
   connectionRequestOf,
   connectPrefill,
@@ -97,9 +98,10 @@ function TestResult({ run, stale }: { run: TestRun; stale: boolean }) {
     <div className="add-server__result">
       {answer.ok ? (
         <>
-          <p role="status" className="add-server__text">
-            {`The server listed ${modelCountText(answer.models.length)}.`}
-          </p>
+          <StatusLine
+            text={`The server listed ${modelCountText(answer.models.length)}.`}
+            className="add-server__text"
+          />
           <ul className="add-server__models" aria-label="Models the server listed">
             {answer.models.map((model) => (
               <li key={model.id} className="add-server__model">
@@ -431,11 +433,7 @@ export function AddServerWizard({ onDone, onSaved }: AddServerWizardProps) {
               Treat this server as private: projects set to &quot;self-hosted only&quot; may use it
             </label>
 
-            {problem === null ? null : (
-              <p id={problemId} role="status" className="add-server__problem">
-                {problem}
-              </p>
-            )}
+            <StatusLine id={problemId} text={problem} className="add-server__problem" />
           </section>
 
           <div role="region" aria-label="Next action" className="add-server__next">
@@ -479,11 +477,10 @@ export function AddServerWizard({ onDone, onSaved }: AddServerWizardProps) {
             </span>
           </div>
 
-          {testing ? (
-            <p role="status" className="add-server__text">
-              Testing the connection…
-            </p>
-          ) : null}
+          <StatusLine
+            text={testing ? 'Testing the connection…' : null}
+            className="add-server__text"
+          />
           {run !== null && !testing ? <TestResult run={run} stale={stale} /> : null}
           {refusal === null ? null : (
             <p id={refusalId} role="alert" className="add-server__alert">

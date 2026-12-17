@@ -134,7 +134,8 @@ describe('the states (p9 G10)', () => {
   it('draws the loading text until the first figures come', () => {
     const markup = panel(stateWith(null));
     expect(markup).toContain(USAGE_TEXTS.loading);
-    expect(markup).toContain('role="status"');
+    // The loading text is read by the announcer after the skeleton's wait, not by a live region of its own (p9 G5).
+    expect(markup).not.toContain('role="status"');
     expect(markup).not.toContain('Monthly budgets');
   });
 

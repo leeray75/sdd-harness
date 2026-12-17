@@ -74,6 +74,8 @@ describe('the Add provider and Remove dialogs (p8-add-server, G3, G4)', () => {
     expect(html).toContain('>Test connection<');
     expect(html).toContain('>Save<');
     expect(html).toContain('>Cancel<');
+    // The dialog's own status region is in the dialog from its opening, empty, and visually hidden, so it adds no space (G5, R1-1).
+    expect(html).toContain('<p role="status" class="sr-only"></p>');
   });
 
   it('the Remove confirmation asks the question with the provider name', () => {

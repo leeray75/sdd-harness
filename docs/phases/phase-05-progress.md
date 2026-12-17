@@ -49,7 +49,7 @@ Still open, for `p5-chat-sessions`: chat state management (main owns the session
     - Ctrl/Cmd+N switches to the Workspace even when New feature is disabled. The spec says it "does nothing"; the reviewer accepted this reading, and D50 records it.
     - The New feature item stays selected when its project turns unreachable.
     - Not compared by eye: the sidebar against `Flow0Empty.png` at 1440×900, and the focus ring in `pnpm dev`.
-  - **Earlier notes, row 1:** the sidebar's Chat-only History items and the Ctrl/Cmd+K action menu are not built; they are later work (D50). The sidebar's width below 1024 px is not checked in e2e, because the window's minimum width is 1024 px. The Workspace's selection is not remembered across restarts (D50).
+  - **Earlier notes, row 1:** the sidebar's Chat-only History items are not built; they are later work (D50). The Ctrl/Cmd+K action menu was later work too, and is built in p9-accessibility (D72). The sidebar's width below 1024 px is not checked in e2e, because the window's minimum width is 1024 px. The Workspace's selection is not remembered across restarts (D50).
 
 - From `p5-chat-sessions` (row 2, D51):
   - **Merged:** `24999b3` (PR #43), with the work (`39743f8`), the close (`be10c08`) and a CI fix (`6fead88`). The PR's CI passed on every job before the merge.
