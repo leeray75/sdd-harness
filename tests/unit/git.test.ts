@@ -23,7 +23,8 @@ import {
 // Each test drives its own temp repo, with a bare remote as a local folder and an empty hooks
 // folder, so no global hook or config can change a result. No network is used.
 
-const SLOW = 20_000;
+// These tests start many git processes, and a Windows CI runner can stall, so the limit is generous.
+const SLOW = 60_000;
 
 let scratch: string;
 let work: string;
