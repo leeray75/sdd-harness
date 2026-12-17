@@ -84,15 +84,6 @@
   cursor: default;
 }
 
-.titlebar__caption-button:hover {
-  background: var(--bg-chip);
-}
-
-.titlebar__caption-button--close:hover {
-  background: var(--titlebar-close-hover);
-  color: var(--titlebar-close-hover-on);
-}
-
 /* Caption buttons use an inset focus ring so it is not clipped at the window edge.
    The ring itself is the global :focus-visible rule in styles/base.css. */
 .titlebar .titlebar__caption-button:focus-visible {

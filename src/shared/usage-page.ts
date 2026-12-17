@@ -77,7 +77,7 @@ export type BudgetLevel = 'none' | 'on-track' | 'warning' | 'over';
 /** The word of each level (G3, G5). A level is always told in words, never by colour alone. */
 export const LEVEL_WORDS: Readonly<Record<Exclude<BudgetLevel, 'none'>, string>> = {
   'on-track': 'On track',
-  warning: '80% used',
+  warning: 'Near the limit',
   over: 'Over budget',
 };
 

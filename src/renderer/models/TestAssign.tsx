@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { Button } from '../components/Button';
+import { Skeleton } from '../components/Skeleton';
 import type { JobId } from '../../shared/agent-protocol';
 import {
   JOB_TITLES,
@@ -41,6 +42,9 @@ import {
   type ResultRow,
 } from './test-assign-view';
 import './TestAssign.css';
+
+/** The loading line of step 3's list, read by a screen reader beside its skeleton (p9-states, G4). */
+export const TEST_LISTING_TEXT = 'Listing the models…';
 
 // The Test and assign step (p8-test-and-assign, G7, design Models3Test.dc.html). It lists a saved provider's models, tests
 // the ticked ones one after another (each through models.probe, two runs per probe, in main), shows the results, and
@@ -267,11 +271,7 @@ export function TestAssignView(props: TestAssignViewProps) {
 
       {fromWizard ? <StepPills step="test" /> : null}
 
-      {listing === null ? (
-        <p role="status" className="test-assign__text">
-          Listing the models…
-        </p>
-      ) : null}
+      {listing === null ? <Skeleton label={TEST_LISTING_TEXT} shape="row" count={3} /> : null}
 
       {listing !== null && !listing.ok ? (
         <div className="test-assign__failure">
@@ -320,10 +320,11 @@ export function TestAssignView(props: TestAssignViewProps) {
           <div>
             <Button
               variant="primary"
-              disabled={running || ticked.length === 0}
+              busy={running}
+              disabled={ticked.length === 0}
               onClick={props.onTest}
             >
-              {running ? 'Testing…' : 'Test'}
+              Test
             </Button>
           </div>
         </section>

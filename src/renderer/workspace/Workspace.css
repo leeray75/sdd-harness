@@ -2,12 +2,13 @@
    The sidebar's sizes are Flow0Empty's own: 248 to 272 px wide, padding 14 and 12, gap 14, items padded 10 with an
    8 px radius. Below 1024 px the sidebar hides and the rail (NavRail.css) shows in its place. */
 
+/* The Workspace takes what the page wrapper has left under a bar above it (the No providers or budget bar), so it stretches to
+   that height instead of asking for 100% of it, which would push the bottom of the column out of view (p9-states, G10). */
 .workspace {
   display: flex;
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
-  height: 100%;
 }
 
 .workspace-sidebar {
@@ -89,10 +90,6 @@
   font-family: var(--font-ui);
   text-align: left;
   cursor: pointer;
-}
-
-.ws-switcher__trigger:hover {
-  background: var(--bg-chip);
 }
 
 .ws-switcher__tile {
@@ -244,11 +241,6 @@
   padding: var(--space-10);
 }
 
-.ws-item:hover,
-.ws-history__item:hover {
-  background: var(--bg-chip);
-}
-
 .ws-item--active {
   background: var(--accent-soft);
   border-color: var(--accent-active-card-border);
@@ -336,10 +328,6 @@
   cursor: pointer;
 }
 
-.ws-foot:hover {
-  color: var(--text-primary);
-}
-
 /* The main column */
 
 .workspace__main {
@@ -352,33 +340,6 @@
   gap: var(--space-14);
   padding: var(--space-22) var(--space-28);
   overflow: auto;
-}
-
-.workspace__banner {
-  box-sizing: border-box;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-12);
-  padding: var(--space-12) var(--space-16);
-  border: 1px solid var(--red-panel-border);
-  border-radius: var(--radius-panel);
-  background: var(--red-panel);
-  color: var(--red-text);
-  font-family: var(--font-ui);
-  font-size: var(--size-control);
-}
-
-.workspace__banner-text {
-  flex: 1 1 auto;
-  margin: 0;
-}
-
-.workspace__alert {
-  flex-basis: 100%;
-  margin: 0;
-  font-size: var(--size-meta);
-  color: var(--red-text);
 }
 
 /* The header: the title row (the name, the ticket chip, the lock chip) over the stage stepper (p6-stepper-and-header). */
@@ -414,10 +375,6 @@
   cursor: pointer;
 }
 
-.models-button:hover {
-  background: var(--bg-chip);
-}
-
 .models-button__dot {
   width: 8px;
   height: 8px;
@@ -433,10 +390,6 @@
   border-color: var(--red-panel-border);
   background: var(--red-panel);
   color: var(--red-text);
-}
-
-.models-button--offline:hover {
-  background: var(--red-chip);
 }
 
 .models-button--offline .models-button__dot {
@@ -502,10 +455,6 @@
 
 .header-chip--button {
   cursor: pointer;
-}
-
-.header-chip--button:hover {
-  background: var(--bg-chip);
 }
 
 /* The stage stepper (Design §6): six items, a dot, a label and a status line each, joined by short lines. */
@@ -611,18 +560,4 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-}
-
-.workspace__empty {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-12);
-  font-family: var(--font-ui);
-}
-
-.workspace__empty-text {
-  margin: 0;
-  font-size: var(--size-body);
-  color: var(--text-muted);
 }

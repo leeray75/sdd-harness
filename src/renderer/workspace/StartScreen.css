@@ -73,10 +73,6 @@
   cursor: pointer;
 }
 
-.start-card:hover:not(:disabled) {
-  border-color: var(--accent);
-}
-
 .start-card:disabled {
   color: var(--text-faint);
   cursor: default;

@@ -1,6 +1,8 @@
 import { useId, type ReactNode } from 'react';
 import { Button } from '../components/Button';
+import { Skeleton } from '../components/Skeleton';
 import type { ProjectOverview } from '../../shared/project-overview';
+import { PROJECTS_LOAD_TEXTS, type ProjectsLoad } from '../../shared/projects-load';
 import {
   filterByName,
   NEW_FEATURE_READ_ONLY_REASON,
@@ -27,6 +29,10 @@ export interface SidebarProps {
   onSwitcherOpenChange: (open: boolean) => void;
   onPickProject: (projectId: string) => void;
   onReconnect: () => void;
+  /** A reconnect is running (p9-states, G5). */
+  reconnecting?: boolean;
+  /** The project list's first-load state (p9-states, G3). Read when the project is null. */
+  projectsLoad?: ProjectsLoad;
   onAllProjects: () => void;
   onAddProject: () => void;
   onModels: () => void;
@@ -106,12 +112,17 @@ export function Sidebar(props: SidebarProps) {
   return (
     <aside className="workspace-sidebar" aria-label="Features">
       {project === null ? (
-        <div className="ws-no-projects">
-          <p className="ws-no-projects__text">No projects yet</p>
-          <Button variant="secondary" onClick={props.onAddProject}>
-            Add project
-          </Button>
-        </div>
+        // Not read yet: skeleton rows. A failed first read shows the alert in the main column, so nothing here (G3).
+        props.projectsLoad === 'waiting' ? (
+          <Skeleton label={PROJECTS_LOAD_TEXTS.waiting} shape="row" count={2} />
+        ) : props.projectsLoad === 'failed' ? null : (
+          <div className="ws-no-projects">
+            <p className="ws-no-projects__text">No projects yet</p>
+            <Button variant="secondary" onClick={props.onAddProject}>
+              Add project
+            </Button>
+          </div>
+        )
       ) : (
         <>
           <ProjectSwitcher
@@ -121,6 +132,7 @@ export function Sidebar(props: SidebarProps) {
             onOpenChange={props.onSwitcherOpenChange}
             onPick={props.onPickProject}
             onReconnect={props.onReconnect}
+            reconnecting={props.reconnecting}
             onAllProjects={props.onAllProjects}
           />
           <Button

@@ -1,0 +1,21 @@
+/* A failed read (p9-states, G3, G4): a red panel with its sentence and Try again. Every value is a token from styles/tokens.css. */
+
+.load-failed {
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-16);
+  border: 1px solid var(--red-panel-border);
+  border-radius: var(--radius-panel);
+  background: var(--red-panel);
+  color: var(--red-text);
+  font-family: var(--font-ui);
+  font-size: var(--size-control);
+}
+
+.load-failed__text {
+  flex: 1 1 auto;
+  margin: 0;
+}

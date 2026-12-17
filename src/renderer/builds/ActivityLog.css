@@ -44,10 +44,6 @@
   cursor: pointer;
 }
 
-.activity-log__filter:hover {
-  color: var(--text-secondary);
-}
-
 .activity-log__filter[aria-pressed='true'] {
   background: var(--accent-selected);
   color: var(--accent-selected-text);

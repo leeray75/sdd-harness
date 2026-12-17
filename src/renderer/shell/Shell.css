@@ -19,12 +19,6 @@
   display: none;
 }
 
-/* The Workspace fills the main column: its sidebar and column carry their own padding (D50). */
-.app-main--flush {
-  padding: 0;
-  overflow: hidden;
-}
-
 /* position: relative makes the scroll area the containing block of its absolutely positioned parts, such as the visually hidden
    captions (.sr-only). Without it they are placed against the window, and a long page scrolls the whole document beside the
    title bar (O2-1). Every popover and menu inside the column has its own positioned wrapper, so none moves. */
@@ -40,19 +34,51 @@
   padding: var(--space-22) var(--space-28);
 }
 
-/* The "No providers" banner above every page (D52): the amber panel of a warning, laid out like the read-only banner. */
+/* The Workspace fills the main column: its sidebar and column carry their own padding (D50). This rule comes after .app-main,
+   so its no-padding and hidden overflow win over the main's padding (p9-states, G10). */
+.app-main--flush {
+  padding: 0;
+  overflow: hidden;
+}
+
+/* The "No providers" banner above every page (D52): the amber panel of a warning, laid out like the read-only banner. The
+   budget bar (UsageWarningBar.css) takes the same margins. On the pages with padding the bars sit inside that padding, so they
+   have no side margin and line up with the page's content (p9-states, G10). The Workspace keeps 16 px from the edges, and the
+   Builds page's head has its own 28 px, so its bars take that too. Each bar has 12 px above and below. */
 .no-providers {
   box-sizing: border-box;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-12);
-  margin: var(--space-12) var(--space-16) 0;
+  margin: 0;
   padding: var(--space-12) var(--space-16);
   border: 1px solid var(--amber-panel-border);
   border-radius: var(--radius-panel);
   background: var(--amber-panel);
   color: var(--amber-text);
+}
+
+/* Padded pages: the page's 22 px top padding is cancelled by -10 px, so the bar sits 12 px below the title bar and 12 px above the
+   next element. The Workspace and Builds rules after this one set their own sides. */
+.app-main > .no-providers,
+.app-main > .usage-bar {
+  margin: calc(var(--space-12) - var(--space-22)) 0 var(--space-12);
+}
+
+.app-main--flush > .no-providers,
+.app-main--flush > .usage-bar {
+  margin: var(--space-12) var(--space-16);
+}
+
+.app-main--builds > .no-providers,
+.app-main--builds > .usage-bar {
+  margin: calc(var(--space-12) - var(--space-22)) var(--space-28) var(--space-12);
+}
+
+/* With both bars shown, the second one starts 12 px below the first, not 24 (p9-states, G10). */
+.app-main > .no-providers + .usage-bar {
+  margin-top: 0;
 }
 
 .no-providers__text {

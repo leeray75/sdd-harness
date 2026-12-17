@@ -8,6 +8,7 @@ import {
   type RefObject,
 } from 'react';
 import { Button } from '../components/Button';
+import { Skeleton } from '../components/Skeleton';
 import { createLatestGate } from '../projects/view';
 import { TrackerDialog } from '../projects/TrackerDialog';
 import { MAX_MESSAGE_CHARS, type SessionSummary } from '../../shared/chat-sessions';
@@ -27,6 +28,25 @@ import {
 import type { SidebarItem } from '../../shared/workspace-sidebar';
 import './ChatBlocks.css';
 import './StartScreen.css';
+
+/** The loading lines of the start screen's three reads (p9-states, G4): a screen reader hears them beside the skeletons. */
+export const START_TEXTS = {
+  readingIssues: 'Reading your issues…',
+  readingFiles: 'Reading the files…',
+  checkingGitHub: 'Checking GitHub…',
+} as const;
+
+/** The ticket list's first-load state (p9-states, G4): a skeleton until its first read ends, then a note while a refresh runs. */
+export function IssueListLoading({ loading, settled }: { loading: boolean; settled: boolean }) {
+  if (!loading) return null;
+  if (!settled) return <Skeleton label={START_TEXTS.readingIssues} shape="row" count={3} />;
+  return <p className="start-view__note">{START_TEXTS.readingIssues}</p>;
+}
+
+/** The file list's first load: a skeleton while the files are read (p9-states, G4). */
+export function FileListLoading({ reading }: { reading: boolean }) {
+  return reading ? <Skeleton label={START_TEXTS.readingFiles} shape="row" count={2} /> : null;
+}
 
 // The New feature start screen (p5-new-feature-flow, D55, Design §8; Flow0Empty and Flow1Start): the heading, the
 // readiness chips, the three ways in as cards, and Or continue. The ticket view lists the project's open GitHub issues
@@ -98,6 +118,8 @@ function TicketView({ projectId, version, onBack, onConnect, onStarted, carry }:
   const [issues, setIssues] = useState<IssueListItem[]>([]);
   const [error, setError] = useState<TrackerText | null>(null);
   const [loading, setLoading] = useState(true);
+  // False until the first read of the list has ended: the first load shows a skeleton, a refresh keeps the list (G4).
+  const [settled, setSettled] = useState(false);
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<number | null>(null);
   const [starting, setStarting] = useState(false);
@@ -115,6 +137,7 @@ function TicketView({ projectId, version, onBack, onConnect, onStarted, carry }:
       (result) => {
         if (!gate.current.isLatest(request)) return;
         setLoading(false);
+        setSettled(true);
         if (result.ok) {
           // A good answer replaces an earlier error, so a reload after Connect GitHub clears the alert (R1-1).
           setError(null);
@@ -127,6 +150,7 @@ function TicketView({ projectId, version, onBack, onConnect, onStarted, carry }:
       () => {
         if (!gate.current.isLatest(request)) return;
         setLoading(false);
+        setSettled(true);
         setError(TRACKER_TEXTS.unexpected);
       },
     );
@@ -172,7 +196,7 @@ function TicketView({ projectId, version, onBack, onConnect, onStarted, carry }:
         <h2 id={headingId} className="start-view__title">
           Start from a ticket
         </h2>
-        <Button variant="secondary" size="small" disabled={loading} onClick={refresh}>
+        <Button variant="secondary" size="small" busy={loading} onClick={refresh}>
           Refresh
         </Button>
       </div>
@@ -186,7 +210,7 @@ function TicketView({ projectId, version, onBack, onConnect, onStarted, carry }:
           onChange={(event) => setQuery(event.target.value)}
         />
       </label>
-      {loading ? <p className="start-view__note">Reading your issues…</p> : null}
+      <IssueListLoading loading={loading} settled={settled} />
       {error === null ? null : (
         <p role="alert" className="start-view__alert">
           {error}
@@ -360,7 +384,7 @@ function SpecView({ projectId, onBack, onStarted, carry }: SpecViewProps) {
               onChange={(event) => setQuery(event.target.value)}
             />
           </label>
-          {files === null ? <p className="start-view__note">Reading the files…</p> : null}
+          <FileListLoading reading={files === null} />
           {files !== null && !files.ok ? (
             <p role="alert" className="start-view__alert">
               {files.reason}
@@ -580,7 +604,7 @@ export function StartScreen({
       </p>
       {tracker === null ? (
         // The cards wait for the tracker status, so a card is never read as "not connected" before main answers.
-        <p className="start__note">Checking GitHub…</p>
+        <Skeleton label={START_TEXTS.checkingGitHub} shape="row" count={2} />
       ) : (
         <>
           <ul className="start__chips" aria-label="Readiness">

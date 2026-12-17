@@ -16,9 +16,13 @@ export const DEV_PROJECT_REASON = 'This project comes from the dev settings';
 /** The reason an unreachable project's Rename is disabled (Design §7). */
 export const RECONNECT_FIRST_REASON = 'Reconnect first';
 
-/** A filter tab's text: its label and its count, for example "This computer 2". */
-export function filterLabel(filter: ProjectFilter, count: number): string {
-  return `${FILTER_LABELS[filter]} ${count}`;
+/** The refusal shown when a reconnect call itself fails (it did not answer), in the models' own wording (p9-states, R1-3). */
+export const ACTION_FAILED_TEXT = 'The action failed.';
+
+/** A filter tab's text: its label and its count, for example "This computer 2". With no count (the list is not read yet) the
+    label alone, so no zero shows (p9-states, G3). */
+export function filterLabel(filter: ProjectFilter, count: number | null): string {
+  return count === null ? FILTER_LABELS[filter] : `${FILTER_LABELS[filter]} ${count}`;
 }
 
 /** A side panel heading: its title and its count, for example "Needs you · 2". */

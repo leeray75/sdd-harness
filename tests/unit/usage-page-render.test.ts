@@ -207,7 +207,7 @@ describe('the sections (p9 G5, G6)', () => {
       ],
     });
     const markup = panel(stateWith(page));
-    expect(markup).toContain('80% used');
+    expect(markup).toContain('Near the limit');
     expect(markup).toContain('Change');
     expect(markup).toContain('Remove');
     expect(markup).not.toContain('Set budget for Lab box');

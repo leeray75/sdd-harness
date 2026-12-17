@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '../components/Button';
+import { Skeleton } from '../components/Skeleton';
 import { createLatestGate } from '../projects/view';
 import { AddServerWizard } from './AddServerWizard';
 import { UsagePage } from './UsagePage';
@@ -306,9 +307,7 @@ export function ModelsView({
             </div>
             {snapshot === null ? (
               failed ? null : (
-                <p role="status" className="models__loading">
-                  {MODELS_TEXTS.loading}
-                </p>
+                <Skeleton label={MODELS_TEXTS.loading} shape="row" count={2} />
               )
             ) : (
               <div className="models__table-wrap">

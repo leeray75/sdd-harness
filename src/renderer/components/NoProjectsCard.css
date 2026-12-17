@@ -1,0 +1,31 @@
+/* The No projects card (p9-states, G6): one card for Projects and the Workspace. Every value is a token from styles/tokens.css.
+   margin: auto centres the card in the free space of its flex column, both ways. */
+
+.no-projects {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-8);
+  width: 100%;
+  max-width: 520px;
+  margin: auto;
+  padding: var(--space-32);
+  text-align: center;
+  background: var(--bg-surface);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-panel);
+  font-family: var(--font-ui);
+  color: var(--text-primary);
+}
+
+.no-projects__title {
+  margin: 0;
+  font-size: var(--size-section-title);
+  font-weight: var(--weight-semibold);
+}
+
+.no-projects__text {
+  margin: 0;
+  color: var(--text-muted);
+}

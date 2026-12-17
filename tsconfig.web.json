@@ -33,6 +33,12 @@
     "tests/unit/usage-cards-render.test.ts",
     "tests/unit/usage-page-render.test.ts",
     "tests/unit/usage-dialogs.test.ts",
-    "tests/unit/usage-warning-bar.test.ts"
+    "tests/unit/usage-warning-bar.test.ts",
+    "tests/unit/button-busy.test.ts",
+    "tests/unit/skeleton.test.ts",
+    "tests/unit/shared-card-banner-render.test.ts",
+    "tests/unit/projects-load-render.test.ts",
+    "tests/unit/first-loads-render.test.ts",
+    "tests/unit/gallery-states-render.test.ts"
   ]
 }

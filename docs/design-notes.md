@@ -252,6 +252,15 @@ The Builds page draws two screens in place of its main column, from `src/rendere
 - **Round limit** (`RoundLimitScreen.tsx`, Build3Limit): the round cards, then an amber banner "n of n rounds used · k issues left" with the line "The app stops automatic fixing after n rounds so a build can't loop forever.", then "The open issue" (or "The open issues") as a table with the columns Issue, Severity and Location, the failing criteria under it, and "Your options" as the three review actions.
 - **The choices** are one radio group each (a fieldset with its legend), every card a real input with its label. The recommended card is outlined in `--accent` and selected first. A disabled card shows its reason under its text, and is linked to its input. One Confirm button runs the selected choice; a refusal shows its reason under the button. With the project unreachable, every input is disabled.
 
+### Shared states (p9-states, D71)
+
+- **Busy button:** `Button` with `busy` keeps its label, shows a spinner before it, sets `aria-busy` and `aria-disabled`, and takes no click or submit. The spinner stops turning under `prefers-reduced-motion`. Source: `src/renderer/components/Button.tsx`, `Button.css`.
+- **Skeleton:** `src/renderer/components/Skeleton.tsx`. Still bars in `bg/chip` in three shapes (line, row, card), hidden from screen readers, with one visually hidden `role="status"` line for them. The bars appear 200 ms after they are drawn and do not move.
+- **No projects card:** `src/renderer/components/NoProjectsCard.tsx`. The heading, the environments line and Add project, centred in the free space of its column. Shared by Projects and the Workspace's main column.
+- **Unreachable banner:** `src/renderer/components/UnreachableBanner.tsx`. The red panel, the read-only text, Reconnect, and the reason if Reconnect is refused. Shared by the Workspace and Builds.
+- **Failed load:** `src/renderer/components/LoadFailed.tsx`. The red panel with its sentence and Try again, for a first read that failed (Projects, the Workspace and the chat).
+- **Pointer states:** `src/renderer/styles/controls.css` holds the hover and pressed rules of the controls that had none. A selected control keeps its fill on hover and press. A test lists the controls (`tests/unit/control-states.test.ts`).
+
 ### Forms
 
 Labels above fields (12px, `text/muted`). Inputs 38–40px, `bg/app` fill, `border/control`. URLs, keys and model ids in mono. Secrets in password fields, stored in the OS keychain (Electron `safeStorage`), never in project files. Toggles are `input type="checkbox" role="switch"`; rules the app requires are shown on and disabled.
@@ -415,7 +424,7 @@ The overview is built: the title and subtitle, the Add provider button and the A
 
 ### The Usage and budgets tab (p9-usage-page-and-budgets, D70)
 
-The design does not draw this tab: `Providers.png` and `Providers.dc.html` name "Usage and budgets" among the tabs and nothing more. The tab is built from the Models and providers page it sits beside, so it takes that page's look: the same title and subtitle, the same tab row (the open tab is the chip, the other tab is a plain button, both real buttons, the open one `aria-current="page"`), the same section headings, the same 37 px table rows and table rules, the same buttons and the same dialog style (`ModelsDialogs.css`). Every colour is a token; a level is told by its word as well as its colour ("On track" in the green text, "80% used" in amber, "Over budget" in red).
+The design does not draw this tab: `Providers.png` and `Providers.dc.html` name "Usage and budgets" among the tabs and nothing more. The tab is built from the Models and providers page it sits beside, so it takes that page's look: the same title and subtitle, the same tab row (the open tab is the chip, the other tab is a plain button, both real buttons, the open one `aria-current="page"`), the same section headings, the same 37 px table rows and table rules, the same buttons and the same dialog style (`ModelsDialogs.css`). Every colour is a token; a level is told by its word as well as its colour ("On track" in the green text, "Near the limit" in amber, "Over budget" in red).
 
 From top to bottom, at 1440 by 900 with the Models and providers page's column:
 
@@ -430,7 +439,7 @@ The states are the Models page's: "Loading the usage…" until the first figures
 
 - **Matches:** the left margin (92 px at this width), the title and subtitle, the tab row (the open chip and the plain second tab), the section headings and their hints, the table frame, header row and rules, and the Prices list's column rhythm.
 - **Fixed in this comparison:** row-header names were centred and bold by default, so they sat in the middle of their cells, unlike the Models page's job names. They now take the Models page's cell padding (10 px), are left-aligned and top-aligned, and sit on the same line as their figures.
-- **Kept differences:** the budget level is written as text in the mono font with its colour (for example "80% · 80% used" in amber), not as a pill chip as the design draws connected and online; the level is told by its words, so no colour carries it alone. The period picker and its total line, and the note under them, are not drawn in the design. The table rows are taller than the 37 px rule where a cell has a second line (a provider's unpriced tokens, a feature's project).
+- **Kept differences:** the budget level is written as text in the mono font with its colour (for example "80% · Near the limit" in amber), not as a pill chip as the design draws connected and online; the level is told by its words, so no colour carries it alone. The period picker and its total line, and the note under them, are not drawn in the design. The table rows are taller than the 37 px rule where a cell has a second line (a provider's unpriced tokens, a feature's project).
 
 ### Built and kept differences (p8-add-server, G9)
 
@@ -651,6 +660,10 @@ The walk (`tests/e2e/full-walk.spec.ts`) captures the five moments of the design
 **Built so far (p8-backup-switch-over, D68).** The Provider offline row is built: the job moves to its backup after one retry and says so in the activity log (and in a saved chat line), and the agent card, the Models button in the header and the provider card turn red with their word. See "Built and kept differences (p8-backup-switch-over)" above.
 
 **Built so far (p5-planner-chat, D52).** The No providers row is built as a banner (`src/renderer/shell/NoProvidersBanner.tsx`): a `role="status"` line in the amber tokens, with the sentence "No model is connected. The chat can't reply until one is." and an "Open models and agents" button that goes to the Models page. It shows above the pages while no model is connected, and it is read once at start. A packaged app shows it, because it has no model until phase 8.
+
+**Built so far (p9-states, D71).** The states of this table are built: pointer states on every live control (`src/renderer/styles/controls.css`), one skeleton (`src/renderer/components/Skeleton.tsx`) for the first load of Projects, the Workspace, Builds, both tabs of Models and agents, step 3, the start screen and the chat, a failed read with Try again on Projects, the Workspace and the chat, the shared No projects card and the unreachable banner (on Builds too, with Reconnect), the busy button, the pulse once with its ring, dark scroll bars (`color-scheme: dark` in `base.css`), and the bars and the Workspace's gap in `Shell.css`. The budget level word is "Near the limit" from 80%. The states are read in the design notes' own terms: the design does not draw them, so their look is this section's. The Focus row, tab order and the Ctrl/Cmd+K menu are row 4 (`p9-accessibility`).
+
+**Kept different (p9-states, D71).** Section 9 says what each state is, not how it looks, so the look is this row's own, and these parts are not as the design draws them. (1) The Builds page's side panel sits inside the page's padding: it floats 22 px from the top and bottom and 28 px from the right edge, where the design draws it at full height. This is row 4's to fix, as the progress file says. (2) The No providers and budget bars sit 12 px below the title bar on the padded pages and 12 px above the next element, and the Workspace keeps 16 px from its edges; these are the spacing rules of this row, not the design's. (3) The skeleton's still bars and the 200 ms wait, the busy button's spinner beside its label, and the red banner on Builds are this row's own looks; the design draws none of them.
 
 ## 10. Accessibility
 

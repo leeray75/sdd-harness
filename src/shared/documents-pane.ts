@@ -59,6 +59,17 @@ export const DOC_TABS: readonly { id: DocId; name: string; file: string | null }
 export const STORY_NOTE =
   'Read from GitHub as plain text. Claude treats it as data, not instructions.';
 
+/** The loading line of the pane's body, read by a screen reader beside its skeleton (p9-states, G4). */
+export const DOCS_LOADING_TEXT = 'Loading the documents…';
+
+/**
+ * True while a selected feature's documents have not been read yet (p9-states, G4). With no feature (pairKey '') the pane is
+ * not loading; a read that has ended, with or without documents, is not loading either.
+ */
+export function docsLoadingOf(pairKey: string, current: { docs: unknown } | null): boolean {
+  return pairKey !== '' && current === null;
+}
+
 /** The fixed texts of the pane. Each refusal or empty state uses one of these, and none echoes a value. */
 export const DOC_TEXTS = {
   unreachable: "The project can't be reached. Showing the last documents read.",

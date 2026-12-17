@@ -209,7 +209,7 @@ test.describe('the Usage and budgets tab with the fake model server', () => {
       );
       await expect(page.locator('.usage-bar')).toHaveCount(0);
 
-      // 3. A chat reply takes the server to 80.05%: the bar appears with the sentence, and the row says "80% used".
+      // 3. A chat reply takes the server to 80.05%: the bar appears with the sentence, and the row says "Near the limit".
       await page
         .getByRole('navigation', { name: 'Main' })
         .getByRole('button', { name: 'Workspace', exact: true })
@@ -231,13 +231,13 @@ test.describe('the Usage and budgets tab with the fake model server', () => {
       // The bar above the Workspace, with the page's own column and no padding (O2-2).
       await shot(app, page, 'workspace-warning-bar');
 
-      // 4. The bar's link opens the tab; the row reads "80% used".
+      // 4. The bar's link opens the tab; the row reads "Near the limit".
       await bar.getByRole('button', { name: 'Open Usage and budgets' }).click();
       await expect(
         page.getByRole('button', { name: 'Usage and budgets', exact: true }),
       ).toHaveAttribute('aria-current', 'page');
       await expect(budgetsTable(page).getByRole('row', { name: /Local box/ })).toContainText(
-        '80% · 80% used',
+        '80% · Near the limit',
       );
 
       // The window does not scroll: only the page's own column does (O2-1). The sr-only captions must not extend the document.
@@ -290,7 +290,7 @@ test.describe('the Usage and budgets tab with the fake model server', () => {
       );
       await expect(pricesTable(page).getByRole('row', { name: /^gpt-4o/ })).toContainText('$1.00');
       await expect(budgetsTable(page).getByRole('row', { name: /Local box/ })).toContainText(
-        '80% used',
+        'Near the limit',
       );
 
       // 7. Removing the budget acts at once and takes the bar away.

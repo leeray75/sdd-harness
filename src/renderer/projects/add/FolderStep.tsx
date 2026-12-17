@@ -63,11 +63,8 @@ export function FolderStep({
   rules,
 }: FolderStepProps) {
   const checkAgainReasonId = useId();
-  const checkAgainReason = checking
-    ? 'The checks are running'
-    : folder === ''
-      ? 'Enter the folder first'
-      : null;
+  // While the checks run the button is busy (it keeps its label and takes no click), so only an empty folder is a reason here.
+  const checkAgainReason = folder === '' ? 'Enter the folder first' : null;
   const browsable = canBrowse(environment);
   return (
     <div className="add-folder">
@@ -108,6 +105,7 @@ export function FolderStep({
               variant="ghost"
               size="small"
               onClick={onCheckAgain}
+              busy={checking}
               disabled={checkAgainReason !== null}
               title={checkAgainReason ?? undefined}
               aria-describedby={checkAgainReason === null ? undefined : checkAgainReasonId}
