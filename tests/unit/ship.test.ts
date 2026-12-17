@@ -37,7 +37,8 @@ import { recordingEnvironment } from '../support/recording-env';
 // folder, and an empty hooks folder. No network is used. The fixture is a feature folder at
 // build-done with an approved lock, so the ship steps run on real files.
 
-const SLOW = 20_000;
+// These tests start many git processes, and a Windows CI runner can stall, so the limit is generous.
+const SLOW = 60_000;
 const FEATURE = 'feat-one';
 const BRANCH = 'feature/feat-one';
 const SPECS_REL = `docs/specs/${FEATURE}/SPECS.md`;

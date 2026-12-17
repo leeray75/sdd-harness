@@ -343,6 +343,8 @@ All notable changes to SDD Harness are recorded here. The format follows [Keep a
 
 ### Fixed
 
+- **Git tests allow for a slow Windows runner** (`p9-fix-git-test-limit`): the 20-second limit of the unit tests that run real git in `tests/unit/ship.test.ts` and `tests/unit/git.test.ts` is now 60 seconds. A stalled CI runner failed one ship test at 20 seconds; no app code or test check changed.
+
 - **Approve result, Mark as done and Start build wait their turn** (`p9-fix-approve-start-race`): they now take part in the feature's call in flight that Continue, Stop, Revise and Ask for changes already wait for (`p9-fix-pause-race`). No failure was seen; this closes three gaps found by reading the code.
   - After a change round the build reads done a moment before `SUMMARY.md` is written, so Approve result in that gap could commit the new code with the previous round's report. Approve result and Mark as done now run through a new `shipStep` of the build calls, wired into the two ship handlers: they wait until nothing is in flight, then run as the call in flight, so two ship steps of a feature run one after the other. With a build running, the step still runs at once and is refused as before ("a build is still running").
   - Start build accepted while a finished build was still writing its files, and two starts made together could create two controllers on the same files. Start build now waits for the call in flight, checks again that no build is live, and takes the place with no wait between; the second of two starts gets "A build is already running for this feature" and creates no controller, usage record or chat line. A start that is refused or fails gives the place back.
