@@ -233,13 +233,21 @@ async function expectSameLeft(page: Page, selector: string): Promise<void> {
 /**
  * The bar sits `inset` from the main column on each side, 12 px below the title bar and 12 px above the next element. The main
  * column's padding top is 22 px, so the bar's top is 12 px from the main column's top edge less the 10 px it is pulled up.
+ * The right inset is measured from the column's scroll bar, when it has one: a page taller than the window, such as Models and
+ * agents, takes a scroll bar, and the bar and the content below it both end before it. The page's skeletons must be gone first,
+ * because the scroll bar comes with the loaded content.
  */
 async function expectBarAt(page: Page, inset: number, next: string): Promise<void> {
+  await expect(page.locator('.app-main .skeleton')).toHaveCount(0);
   const main = await boxOf(page, '.app-main');
+  const innerWidth = await page
+    .locator('.app-main')
+    .first()
+    .evaluate((el) => (el as unknown as { clientWidth: number }).clientWidth);
   const bar = await boxOf(page, '.no-providers');
   const below = await boxOf(page, next);
   expect(Math.round(bar.x - main.x)).toBe(inset);
-  expect(Math.round(main.x + main.width - (bar.x + bar.width))).toBe(inset);
+  expect(Math.round(main.x + innerWidth - (bar.x + bar.width))).toBe(inset);
   expect(Math.round(bar.y - main.y)).toBe(12);
   expect(Math.round(below.y - (bar.y + bar.height))).toBe(12);
 }
