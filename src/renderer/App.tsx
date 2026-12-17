@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ModelState } from '../shared/chat-run';
 import { bannerShown, jobRowOf, modelReasonOf, projectOf } from '../shared/model-view';
 import { barShown, seenAfterDismiss, seenKeptFor, type BudgetWarning } from '../shared/usage-page';
@@ -9,6 +9,10 @@ import { ProjectsScreen } from './projects/ProjectsScreen';
 import { BuildsPage, type BuildsTarget } from './builds/BuildsPage';
 import { NavRail, type Page } from './shell/NavRail';
 import { NoProvidersBanner } from './shell/NoProvidersBanner';
+import { AnnouncerRegion } from './shell/AnnouncerRegion';
+import { ActionMenu } from './shell/ActionMenu';
+import { modalIsOpen } from './shell/modal-open';
+import type { ActionEntry } from '../shared/action-menu';
 import { ModelsPage, type ModelsTab } from './models/ModelsPage';
 import { UsageWarningBar } from './shell/UsageWarningBar';
 import { TitleBar } from './TitleBar';
@@ -31,10 +35,10 @@ const PAGE_LOCATION: Readonly<Record<Exclude<Page, 'projects' | 'workspace'>, re
     models: ['Settings', 'Models and agents'],
   };
 
-/** The main column's classes per page (p9-states, G10). The Workspace has no padding; the Builds page's bars take its header's inset. */
+/** The main column's classes per page (p9-states, G10). The Workspace has no padding. The Builds page cancels its own padding in
+   BuildsPage.css, and its bars sit in the main column's 28 px like the other pages' (p9-accessibility, G10). */
 export function mainClassOf(page: Page): string {
   if (page === 'workspace') return 'app-main app-main--flush';
-  if (page === 'builds') return 'app-main app-main--builds';
   return 'app-main';
 }
 
@@ -126,15 +130,48 @@ export function App() {
     };
   }, []);
 
+  // A page change can take the focus away (the Workspace is hidden, not removed, and its rail and sidebar buttons go with it).
+  // After the new page has drawn, the focus stays where it is if that element still shows; otherwise it goes to the main
+  // area (p9-accessibility, G2). This effect runs after the child effects, so a control that focuses itself on mount wins.
+  // The first run is the app's start, which leaves the focus alone.
+  const mainRef = useRef<HTMLElement>(null);
+  const shownRef = useRef<string | null>(null);
+  useEffect(() => {
+    const shown = `${page}/${projectsView}`;
+    const previous = shownRef.current;
+    shownRef.current = shown;
+    if (previous === null || previous === shown) return;
+    const active = document.activeElement;
+    if (active !== null && active !== document.body && active.checkVisibility()) return;
+    mainRef.current?.focus();
+  }, [page, projectsView]);
+
+  // The action menu (p9-accessibility, G3) is open. A ref so the one window listener reads the current value.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuOpenRef = useRef(false);
+  useEffect(() => {
+    menuOpenRef.current = menuOpen;
+  }, [menuOpen]);
+
   // One keydown listener on the window (Design §7). Ctrl, or Cmd on macOS, with no Alt or Shift: P opens the
   // project switcher, N starts a New feature. Both switch to the Workspace from any page. A key pressed in a text
-  // field still works, since both combinations type nothing.
+  // field still works, since both combinations type nothing. Ctrl/Cmd+K opens the action menu (G3); in its own menu it
+  // closes it. None of the three acts while a modal dialog or the reader is open (G4).
   useEffect(() => {
     const modifier = window.harness.platform === 'darwin' ? 'metaKey' : 'ctrlKey';
     function onKeyDown(event: KeyboardEvent) {
       if (!event[modifier] || event.altKey || event.shiftKey) return;
       const key = event.key.toLowerCase();
-      if (key !== 'p' && key !== 'n') return;
+      if (key !== 'p' && key !== 'n' && key !== 'k') return;
+      if (key === 'k') {
+        // K toggles the menu. While another modal is open (not the menu), it does nothing. A menu the state still shows as
+        // open, with no dialog open, is not in the way: K opens it again.
+        if (modalIsOpen() && !menuOpenRef.current) return;
+        event.preventDefault();
+        setMenuOpen(!(menuOpenRef.current && modalIsOpen()));
+        return;
+      }
+      if (modalIsOpen()) return;
       event.preventDefault();
       setPage('workspace');
       setCommand(key === 'p' ? { kind: 'switcher' } : { kind: 'new-feature' });
@@ -142,6 +179,35 @@ export function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
+
+  /**
+   * Runs an action-menu entry with the functions the app already has (G3). The menu closes first; the entry runs after it, so
+   * the target's own focus (the switcher's list, the New feature screen) wins.
+   */
+  function runEntry(entry: ActionEntry) {
+    setMenuOpen(false);
+    const run = entry.run;
+    switch (run.kind) {
+      case 'page':
+        if (run.tab !== undefined) setModelsTab(run.tab);
+        setPage(run.page);
+        return;
+      case 'switcher':
+        setPage('workspace');
+        setCommand({ kind: 'switcher' });
+        return;
+      case 'new-feature':
+        setPage('workspace');
+        setCommand({ kind: 'new-feature' });
+        return;
+      case 'add-project':
+        openWizard();
+        return;
+      case 'open':
+        openWorkspace(run.projectId, run.feature);
+        return;
+    }
+  }
 
   /** Opens the Add project wizard on the Projects page (Add project in the Workspace). */
   function openWizard() {
@@ -185,7 +251,7 @@ export function App() {
       <TitleBar location={location} />
       <div className="app-shell">
         <NavRail current={page} onNavigate={setPage} version={version} />
-        <main className={mainClassOf(page)}>
+        <main ref={mainRef} tabIndex={-1} className={mainClassOf(page)}>
           {bannerShown(modelState) ? (
             <NoProvidersBanner onOpenModels={() => setPage('models')} />
           ) : null}
@@ -238,6 +304,15 @@ export function App() {
             />
           ) : null}
         </main>
+        <AnnouncerRegion />
+        {menuOpen ? (
+          <ActionMenu
+            projectId={projectId}
+            mac={window.harness.platform === 'darwin'}
+            onClose={() => setMenuOpen(false)}
+            onRun={runEntry}
+          />
+        ) : null}
       </div>
     </>
   );

@@ -175,7 +175,7 @@
   padding: 0 var(--space-12);
   background: var(--bg-app);
   color: var(--text-primary);
-  border: 1px solid var(--border-control);
+  border: 1px solid var(--border-field);
   border-radius: var(--radius-control);
   font-family: var(--font-ui);
   font-size: var(--size-control);

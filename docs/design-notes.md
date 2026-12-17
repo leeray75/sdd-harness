@@ -43,11 +43,12 @@ Dark theme only in v1. Every text and background pair below meets WCAG AA (4.5:1
 
 ### Borders
 
-| Token            | Hex       | Use                                       |
-| ---------------- | --------- | ----------------------------------------- |
-| `border/subtle`  | `#23272E` | Panel dividers, card outlines, table rows |
-| `border/control` | `#2A2F37` | Buttons, inputs, selects                  |
-| `border/strong`  | `#2F3540` | Composer outline, dashed "future" cards   |
+| Token            | Hex       | Use                                                                                                                                                                             |
+| ---------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `border/subtle`  | `#23272E` | Panel dividers, card outlines, table rows                                                                                                                                       |
+| `border/control` | `#2A2F37` | Buttons, inputs, selects                                                                                                                                                        |
+| `border/strong`  | `#2F3540` | Composer outline, dashed "future" cards                                                                                                                                         |
+| `border/field`   | `#667080` | Text fields, text areas, selects, and the sidebar search and the message box (3:1 on each surface, WCAG 1.4.11); `text/muted` on hover. Buttons and cards keep `border/control` |
 
 ### Text
 
@@ -255,7 +256,7 @@ The Builds page draws two screens in place of its main column, from `src/rendere
 ### Shared states (p9-states, D71)
 
 - **Busy button:** `Button` with `busy` keeps its label, shows a spinner before it, sets `aria-busy` and `aria-disabled`, and takes no click or submit. The spinner stops turning under `prefers-reduced-motion`. Source: `src/renderer/components/Button.tsx`, `Button.css`.
-- **Skeleton:** `src/renderer/components/Skeleton.tsx`. Still bars in `bg/chip` in three shapes (line, row, card), hidden from screen readers, with one visually hidden `role="status"` line for them. The bars appear 200 ms after they are drawn and do not move.
+- **Skeleton:** `src/renderer/components/Skeleton.tsx`. Still bars in `bg/chip` in three shapes (line, row, card), hidden from screen readers, with one visually hidden line for them, read through the announcer after the 200 ms wait (D72). The bars appear 200 ms after they are drawn and do not move.
 - **No projects card:** `src/renderer/components/NoProjectsCard.tsx`. The heading, the environments line and Add project, centred in the free space of its column. Shared by Projects and the Workspace's main column.
 - **Unreachable banner:** `src/renderer/components/UnreachableBanner.tsx`. The red panel, the read-only text, Reconnect, and the reason if Reconnect is refused. Shared by the Workspace and Builds.
 - **Failed load:** `src/renderer/components/LoadFailed.tsx`. The red panel with its sentence and Try again, for a first read that failed (Projects, the Workspace and the chat).
@@ -263,7 +264,12 @@ The Builds page draws two screens in place of its main column, from `src/rendere
 
 ### Forms
 
-Labels above fields (12px, `text/muted`). Inputs 38–40px, `bg/app` fill, `border/control`. URLs, keys and model ids in mono. Secrets in password fields, stored in the OS keychain (Electron `safeStorage`), never in project files. Toggles are `input type="checkbox" role="switch"`; rules the app requires are shown on and disabled.
+Labels above fields (12px, `text/muted`). Inputs 38–40px, `bg/app` fill, `border/field` (D72; the field's edge is 3:1 against its surface, and it goes to `text/muted` on hover). URLs, keys and model ids in mono.
+
+### Action menu
+
+Ctrl+K, or ⌘K on macOS, opens the action menu from any page, also from a text field (D72). It is a native modal dialog named "Actions", with a search field and a list under it. The field is a combobox over the list; the active option is named by `aria-activedescendant`, and the first one is active when it opens and after each change of the search. Up and Down move and stop at the ends, Home and End go to the first and the last, Enter runs the active entry, and a click runs the one clicked. Esc, a click outside and Ctrl/Cmd+K close it, and the focus goes back where it was. With no match it says "No actions match". It has no button of its own. Its entries are the five pages, New feature (Ctrl+N, ⌘N), Switch project (Ctrl+P, ⌘P), Add project and one "Open <feature>" for each open feature of the project in view. It holds no human-only action (D3), and typing only filters the list.
+Secrets in password fields, stored in the OS keychain (Electron `safeStorage`), never in project files. Toggles are `input type="checkbox" role="switch"`; rules the app requires are shown on and disabled.
 
 ### Icons
 
@@ -539,7 +545,7 @@ The sidebar was compared with `docs/design/screens/Flow0Empty.dc.html` and `docs
 - **The switcher's initial tile** uses `accent/selected` (`#22324D`) with `accent/soft-text`, not the design's `#1F3150`. The design's value is not a token, and a new token is not allowed in this subtask.
 - **The header had the feature's name only at p5.** Its chips and stage stepper came in p6-stepper-and-header (D56); the documents pane came in p6-documents-pane (D57); the Next bar came in p6-next-bar (D58), and the Models button came in p8-backup-switch-over (D68).
 - **The main column's chat region is filled by `p5-chat-sessions`** (see below). The documents pane above it came in p6-documents-pane (D57).
-- **No Chat-only History items and no Ctrl/Cmd+K action menu.** Both are later work (D50).
+- **No Chat-only History items.** It is later work (D50). The Ctrl/Cmd+K action menu was later work too, and is built in p9-accessibility (D72, section 6).
 - **The Workspace is not the page the app opens on.** Projects stays first, as the phase plan has it (D50).
 
 ### Kept differences from the chat design (p5-chat-sessions, AC5)
@@ -659,19 +665,26 @@ The walk (`tests/e2e/full-walk.spec.ts`) captures the five moments of the design
 
 **Built so far (p8-backup-switch-over, D68).** The Provider offline row is built: the job moves to its backup after one retry and says so in the activity log (and in a saved chat line), and the agent card, the Models button in the header and the provider card turn red with their word. See "Built and kept differences (p8-backup-switch-over)" above.
 
-**Built so far (p5-planner-chat, D52).** The No providers row is built as a banner (`src/renderer/shell/NoProvidersBanner.tsx`): a `role="status"` line in the amber tokens, with the sentence "No model is connected. The chat can't reply until one is." and an "Open models and agents" button that goes to the Models page. It shows above the pages while no model is connected, and it is read once at start. A packaged app shows it, because it has no model until phase 8.
+**Built so far (p5-planner-chat, D52).** The No providers row is built as a banner (`src/renderer/shell/NoProvidersBanner.tsx`): a line in the amber tokens, read once through the announcer when it appears (D72), with the sentence "No model is connected. The chat can't reply until one is." and an "Open models and agents" button that goes to the Models page. It shows above the pages while no model is connected, and it is read once at start. A packaged app shows it, because it has no model until phase 8.
 
 **Built so far (p9-states, D71).** The states of this table are built: pointer states on every live control (`src/renderer/styles/controls.css`), one skeleton (`src/renderer/components/Skeleton.tsx`) for the first load of Projects, the Workspace, Builds, both tabs of Models and agents, step 3, the start screen and the chat, a failed read with Try again on Projects, the Workspace and the chat, the shared No projects card and the unreachable banner (on Builds too, with Reconnect), the busy button, the pulse once with its ring, dark scroll bars (`color-scheme: dark` in `base.css`), and the bars and the Workspace's gap in `Shell.css`. The budget level word is "Near the limit" from 80%. The states are read in the design notes' own terms: the design does not draw them, so their look is this section's. The Focus row, tab order and the Ctrl/Cmd+K menu are row 4 (`p9-accessibility`).
 
-**Kept different (p9-states, D71).** Section 9 says what each state is, not how it looks, so the look is this row's own, and these parts are not as the design draws them. (1) The Builds page's side panel sits inside the page's padding: it floats 22 px from the top and bottom and 28 px from the right edge, where the design draws it at full height. This is row 4's to fix, as the progress file says. (2) The No providers and budget bars sit 12 px below the title bar on the padded pages and 12 px above the next element, and the Workspace keeps 16 px from its edges; these are the spacing rules of this row, not the design's. (3) The skeleton's still bars and the 200 ms wait, the busy button's spinner beside its label, and the red banner on Builds are this row's own looks; the design draws none of them.
+**Kept different (p9-states, D71).** Section 9 says what each state is, not how it looks, so the look is this row's own, and these parts are not as the design draws them. (1) The No providers and budget bars sit 12 px below the title bar on the padded pages and 12 px above the next element, and the Workspace keeps 16 px from its edges; these are the spacing rules of this row, not the design's. (2) The skeleton's still bars and the 200 ms wait, the busy button's spinner beside its label, and the red banner on Builds are this row's own looks; the design draws none of them. The Builds page's side panel was on this list until p9-accessibility (D72) drew it at full height, as the design does.
+
+**Built so far (p9-accessibility, D72), the Focus row.** The ring is 2 px `accent`, 2 px out, on every focusable element (`base.css`). Two places had their outline removed and now show a ring of their own: the switcher's active option, while its list has the focus (the ring sits inside the option's edge), and the sidebar's search box, while its field has the focus (the box carries the ring). After a page change the focus stays on its control if that control still shows; otherwise it goes to the main area, which shows its ring inside its edge.
+**Built so far (p9-accessibility, D72), the Ctrl/Cmd+K row.** The action menu of section 6 is built in `src/renderer/shell/ActionMenu.tsx`, from the pure entries in `src/shared/action-menu.ts`. No shortcut acts while a dialog or the reader is open.
 
 ## 10. Accessibility
 
 - Real `button`, `a`, `input`, `select`, `label` and `table` elements, as drawn.
 - All text pairs in section 2 pass 4.5:1; status is never color alone.
 - Keyboard: full tab order; Ctrl/Cmd+K action menu, Ctrl/Cmd+P project switch, Ctrl/Cmd+N new feature, Esc closes popovers.
-- Activity log and streaming chat use `aria-live="polite"`; the Next bar takes focus when it changes to a human-only action.
-- `prefers-reduced-motion` turns off spinners' rotation and the tab pulse.
+- Status lines and the bars are read through one polite announcer (D72); the Activity log is a `log` region, and the streaming chat's list is a polite live region that reads only what arrives while it is shown. The Next bar takes focus when it changes to a human-only action.
+- `prefers-reduced-motion` turns off every spinner's rotation and the tab pulse.
+
+**Kept different (p9-accessibility, D72).** Three looks are this row's own, and the design does not draw them. (1) The border of every text field is `border/field` (`#667080`), lighter than the design's `border/control`, on purpose: WCAG 1.4.11 asks 3:1 for the edge of a field, and `border/control` is 1.3 to 1.4:1. Buttons, cards and panels keep the design's border. (2) The action menu (Ctrl/Cmd+K) is not in the design; its dialog, its active option and its search field are this row's own look, from the tokens. (3) The two rings the Focus row asks for were missing on the switcher's active option and on the sidebar's search box (their outline had been removed); they are added here, the option's ring inside its edge and the search box's 2 px outside its edge. The Builds page was compared with `design/png/Build.png` at 1440 by 900 (the side panel is full height and flush right, as drawn), so the Builds side panel is not a kept difference.
+
+**Built so far (p9-accessibility, D72), section 10.** The scan of `tests/e2e/accessibility.spec.ts` (axe-core, WCAG 2.0 to 2.2 A and AA, target size included) finds no violation on the pages and dialogs it names, and the three names and references of its findings are fixed. The announcer is `src/renderer/shell/announcer.ts`, drawn once by `AnnouncerRegion.tsx`. A message is read when it is added to that region, so a bar or a status line that arrives with its text is read; a dialog has its own region from its opening. The reader of a page's history is not read: the Activity log and the chat's list draw a new region when the history arrives. Reading a live streamed reply aloud is left out: it is read once, when finished. Nobody has listened to the app with a screen reader yet; `docs/accessibility-checks.md` says how a person checks it with Narrator, NVDA or VoiceOver.
 
 ## 11. Open questions
 

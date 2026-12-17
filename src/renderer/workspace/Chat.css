@@ -217,7 +217,7 @@
   align-items: flex-end;
   gap: var(--space-8);
   padding: 10px 10px 10px 12px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-field);
   border-radius: var(--radius-panel);
   background: var(--bg-surface);
 }
@@ -278,7 +278,7 @@
 
 .message-box__send:disabled {
   background: var(--accent-selected);
-  color: var(--text-faint);
+  color: var(--text-muted);
   cursor: not-allowed;
 }
 

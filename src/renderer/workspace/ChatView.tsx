@@ -328,9 +328,7 @@ function LiveCard({ live }: { live: LiveReply }) {
         <div className="chat-msg__head">
           <span className="chat-msg__name">Claude</span>{' '}
           <span className="chat-msg__time">· {timeText(live.startedAt)}</span>{' '}
-          <span className="chat-msg__pill" aria-label="writing">
-            writing…
-          </span>
+          <span className="chat-msg__pill">writing…</span>
         </div>
         {live.switched === undefined ? null : <EventLine text={chatSwitchText(live.switched)} />}
         <ProgressSteps steps={live.steps} live />
@@ -590,8 +588,12 @@ export function ChatView({
 
   return (
     <div className="chat">
+      {/* The scroll area takes the focus and has a name, so the keyboard can scroll it (p9-accessibility, G9). */}
       <div
         className="chat__scroll"
+        role="region"
+        aria-label="Chat messages"
+        tabIndex={0}
         ref={scrollRef}
         onScroll={(event) => {
           const el = event.currentTarget;
@@ -604,7 +606,14 @@ export function ChatView({
               Some lines of this chat could not be read and were skipped.
             </p>
           ) : null}
-          <ol className="chat__list" aria-live="polite" aria-label="Messages">
+          {/* The list is a live region that reads only what arrives while it is shown (p9-accessibility, G6). A new chat, or the
+              end of a chat's first load, draws a new list, so its history is not read; a message added later is read once. */}
+          <ol
+            key={`${sessionKey ?? ''}|${loading ? 'loading' : 'loaded'}`}
+            className="chat__list"
+            aria-live="polite"
+            aria-label="Messages"
+          >
             {rows}
           </ol>
           {live === null ? null : <LiveCard live={live} />}

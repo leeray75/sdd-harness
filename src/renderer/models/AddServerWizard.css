@@ -158,7 +158,7 @@
   height: var(--height-input);
   padding: 0 var(--space-12);
   border-radius: var(--radius-control);
-  border: 1px solid var(--border-control);
+  border: 1px solid var(--border-field);
   background: var(--bg-app);
   color: var(--text-primary);
   font-family: var(--font-ui);

@@ -20,6 +20,7 @@ export const tokens = {
     'border/subtle': '#23272E',
     'border/control': '#2A2F37',
     'border/strong': '#2F3540',
+    'border/field': '#667080',
 
     'text/primary': '#E8EAED',
     'text/secondary': '#C9CED6',

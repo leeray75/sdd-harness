@@ -224,7 +224,13 @@ export function TrackerDialog({ project, onDone }: TrackerDialogProps) {
               value={repoText}
               placeholder={status.originRepo ?? 'owner/name'}
               aria-invalid={repoError !== null}
-              aria-describedby={repoError === null ? repoHintId : repoAlertId}
+              aria-describedby={
+                repoError !== null
+                  ? repoAlertId
+                  : repoSourceText() === null
+                    ? undefined
+                    : repoHintId
+              }
               onChange={(event) => setRepoText(event.target.value)}
             />
             {repoSourceText() === null ? null : (

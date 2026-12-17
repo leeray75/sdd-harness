@@ -20,6 +20,7 @@ const expected = {
     'border/subtle': '#23272E',
     'border/control': '#2A2F37',
     'border/strong': '#2F3540',
+    'border/field': '#667080',
     'text/primary': '#E8EAED',
     'text/secondary': '#C9CED6',
     'text/muted': '#A0A8B3',
@@ -231,8 +232,8 @@ describe('AC2: tokens.css matches the TypeScript module', () => {
     }
   });
 
-  it('declares 87 properties, the count AC1 implies', () => {
-    expect(fromTs.size).toBe(87);
+  it('declares 88 properties, the count AC1 implies and border/field adds one to', () => {
+    expect(fromTs.size).toBe(88);
   });
 });
 

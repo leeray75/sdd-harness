@@ -72,7 +72,12 @@ export function DocReader({ title, path, text, changed, onClose }: DocReaderProp
             Close
           </button>
         </div>
-        <div className="docs-reader__body" tabIndex={0} aria-label={`${title} full text`}>
+        <div
+          className="docs-reader__body"
+          role="region"
+          tabIndex={0}
+          aria-label={`${title} full text`}
+        >
           <MarkdownView text={text} changed={changed} />
         </div>
       </div>

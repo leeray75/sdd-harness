@@ -129,9 +129,10 @@ test.describe('planner chat with the fake model server', () => {
       let page = await openWorkspace(app);
       await sendInNewChat(page, 'Say hello.');
       await expect(page.locator('.chat-msg--user', { hasText: 'Say hello.' })).toBeVisible();
-      await expect(page.getByLabel('writing')).toBeVisible();
+      // The pill has no aria-label any more (p9-accessibility, G9): its text is the name.
+      await expect(page.locator('.chat-msg__pill', { hasText: 'writing' })).toBeVisible();
       await expect(page.locator('.chat-msg--live .chat-msg__card')).toHaveText('Hello there.');
-      await expect(page.getByLabel('writing')).toHaveCount(0);
+      await expect(page.locator('.chat-msg__pill', { hasText: 'writing' })).toHaveCount(0);
       const saved = page.locator('.chat-msg--assistant .chat-msg__card', {
         hasText: 'Hello there.',
       });
@@ -183,7 +184,8 @@ test.describe('planner chat with the fake model server', () => {
     try {
       const page = await app.firstWindow();
       await page.waitForLoadState('domcontentloaded');
-      const banner = page.getByRole('status').filter({ hasText: 'No model is connected.' });
+      // The bar has no live region of its own (p9-accessibility, G5): the announcer reads its sentence, the bar shows it.
+      const banner = page.locator('.no-providers').filter({ hasText: 'No model is connected.' });
       await expect(banner).toBeVisible();
 
       const rail = page.getByRole('navigation', { name: 'Main' });

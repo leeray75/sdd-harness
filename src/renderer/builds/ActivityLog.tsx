@@ -5,6 +5,7 @@ import {
   ACTIVITY_TEXTS,
   activityLinesOf,
   type ActivityFilter,
+  type ActivityLine,
   type ActivityRecord,
 } from '../../shared/build-activity';
 import './ActivityLog.css';
@@ -23,6 +24,11 @@ export interface ActivityLogProps {
   records: readonly ActivityRecord[];
   /** The filter the panel opens with. Unset means All. Only the first render uses it; the buttons change it after. */
   initialFilter?: ActivityFilter;
+  /**
+   * True once the page has read the log for the first time (O4). Until then the region waits; when this turns true, the region
+   * is drawn anew with what it holds, so that history is not read, and lines added after it are read once. Unset means true.
+   */
+  read?: boolean;
 }
 
 /** The text of the empty state: none at all, or none in the filter in view. */
@@ -30,12 +36,40 @@ export function activityEmptyText(recordCount: number): string {
   return recordCount === 0 ? ACTIVITY_TEXTS.empty : ACTIVITY_TEXTS.emptyFilter;
 }
 
-export function ActivityLog({ records, initialFilter = 'all' }: ActivityLogProps): ReactNode {
+/**
+ * The lines in view, each with a key from its record (p9-accessibility, G6): the record's JSON, and the count of the same
+ * record before it. A line keeps its key when lines before it drop off, so only a new line is new to the list.
+ */
+export function keyedLines(
+  records: readonly ActivityRecord[],
+  filter: ActivityFilter,
+): Array<{ key: string; line: ActivityLine }> {
+  const seen = new Map<string, number>();
+  const out: Array<{ key: string; line: ActivityLine }> = [];
+  for (const record of records) {
+    const base = JSON.stringify(record);
+    const count = seen.get(base) ?? 0;
+    seen.set(base, count + 1);
+    for (const line of activityLinesOf([record], filter)) {
+      out.push({ key: `${base}#${count}`, line });
+    }
+  }
+  return out;
+}
+
+export function ActivityLog({
+  records,
+  initialFilter = 'all',
+  read = true,
+}: ActivityLogProps): ReactNode {
   const [filter, setFilter] = useState<ActivityFilter>(initialFilter);
   const listRef = useRef<HTMLOListElement | null>(null);
   // True while the view is at the end. A scroll up turns it off; a return to the end turns it on again.
   const followRef = useRef(true);
-  const lines = activityLinesOf(records, filter);
+  // The region (p9-accessibility, G6, O4). A live region reads only what is added to it, so the history is drawn in a region
+  // that is new when the first read ends (the `read` key), and not read. The region is new again on a filter change. Lines added
+  // after that go into the same region and are read once, the first of them too.
+  const shown = keyedLines(records, filter);
 
   // Keep the view at the end while lines arrive, unless the user has scrolled up (G7).
   useEffect(() => {
@@ -71,27 +105,36 @@ export function ActivityLog({ records, initialFilter = 'all' }: ActivityLogProps
           ))}
         </div>
       </div>
-      {lines.length === 0 ? (
-        <p className="activity-log__empty">{activityEmptyText(records.length)}</p>
-      ) : (
-        <ol
-          ref={listRef}
-          className="activity-log__list"
-          aria-label={ACTIVITY_TEXTS.heading}
-          tabIndex={0}
-          onScroll={onScroll}
-        >
-          {lines.map((line, index) => (
-            <li key={index} className={`activity-log__line activity-log__line--${line.tone}`}>
-              <span className="activity-log__time">{line.time}</span>
-              <span className="activity-log__body">
-                <span className="activity-log__actor">{line.actor}</span>{' '}
-                <span className="activity-log__text">{line.text}</span>
-              </span>
-            </li>
-          ))}
-        </ol>
-      )}
+      {/* The log region is there before its lines, and holds the empty text or the list (G6). Its key is the filter and the read
+          state, so a new filter or the end of the first read draws a new region; lines added to it are read once. */}
+      <div
+        key={`${filter}|${read ? 'read' : 'waiting'}`}
+        role="log"
+        aria-label={ACTIVITY_TEXTS.heading}
+        className="activity-log__region"
+      >
+        {shown.length === 0 ? (
+          <p className="activity-log__empty">{activityEmptyText(records.length)}</p>
+        ) : (
+          <ol
+            ref={listRef}
+            className="activity-log__list"
+            aria-label={ACTIVITY_TEXTS.heading}
+            tabIndex={0}
+            onScroll={onScroll}
+          >
+            {shown.map(({ key, line }) => (
+              <li key={key} className={`activity-log__line activity-log__line--${line.tone}`}>
+                <span className="activity-log__time">{line.time}</span>
+                <span className="activity-log__body">
+                  <span className="activity-log__actor">{line.actor}</span>{' '}
+                  <span className="activity-log__text">{line.text}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
     </section>
   );
 }

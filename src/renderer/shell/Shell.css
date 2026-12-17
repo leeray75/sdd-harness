@@ -41,10 +41,15 @@
   overflow: hidden;
 }
 
+/* The main area takes the focus when a page change loses it (G2). Its ring sits inside its edge, so the scroll area does not clip it. */
+.app-main:focus-visible {
+  outline-offset: -2px;
+}
+
 /* The "No providers" banner above every page (D52): the amber panel of a warning, laid out like the read-only banner. The
    budget bar (UsageWarningBar.css) takes the same margins. On the pages with padding the bars sit inside that padding, so they
-   have no side margin and line up with the page's content (p9-states, G10). The Workspace keeps 16 px from the edges, and the
-   Builds page's head has its own 28 px, so its bars take that too. Each bar has 12 px above and below. */
+   have no side margin and line up with the page's content (p9-states, G10). The Workspace keeps 16 px from the edges; the
+   Builds page's bars sit in the main area's 28 px like the other pages (p9-accessibility, G10). Each bar has 12 px above and below. */
 .no-providers {
   box-sizing: border-box;
   display: flex;
@@ -69,11 +74,6 @@
 .app-main--flush > .no-providers,
 .app-main--flush > .usage-bar {
   margin: var(--space-12) var(--space-16);
-}
-
-.app-main--builds > .no-providers,
-.app-main--builds > .usage-bar {
-  margin: calc(var(--space-12) - var(--space-22)) var(--space-28) var(--space-12);
 }
 
 /* With both bars shown, the second one starts 12 px below the first, not 24 (p9-states, G10). */

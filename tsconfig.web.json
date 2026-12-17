@@ -39,6 +39,9 @@
     "tests/unit/shared-card-banner-render.test.ts",
     "tests/unit/projects-load-render.test.ts",
     "tests/unit/first-loads-render.test.ts",
-    "tests/unit/gallery-states-render.test.ts"
+    "tests/unit/gallery-states-render.test.ts",
+    "tests/unit/action-menu-render.test.ts",
+    "tests/unit/announcer.test.ts",
+    "tests/unit/log-regions.test.ts"
   ]
 }

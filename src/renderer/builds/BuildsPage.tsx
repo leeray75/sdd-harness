@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Button } from '../components/Button';
 import { Skeleton } from '../components/Skeleton';
+import { StatusLine } from '../shell/StatusLine';
 import { UnreachableBanner } from '../components/UnreachableBanner';
 import { reconnectOutcomeOf, unreachableBannerOf } from '../../shared/builds-reconnect';
 import { ACTION_FAILED_TEXT } from '../projects/view';
@@ -266,11 +267,7 @@ export function BuildsView({
               </Button>
             )}
           </div>
-          {refusal === null ? null : (
-            <p role="status" className="builds-page__status">
-              {refusal}
-            </p>
-          )}
+          <StatusLine text={refusal} className="builds-page__status" />
           {unreachableBannerOf(unreachable, failure) ? (
             <UnreachableBanner
               className="builds-page__banner"
@@ -279,10 +276,8 @@ export function BuildsView({
               refusal={reconnectRefusal}
               onReconnect={onReconnect}
             />
-          ) : failure === null ? null : (
-            <p role="status" className="builds-page__status">
-              {failure}
-            </p>
+          ) : (
+            <StatusLine text={failure} className="builds-page__status" />
           )}
           {stepper === null ? null : <StageStepper items={stepper} />}
         </header>
@@ -496,6 +491,8 @@ export function BuildsPage({
       off();
     };
   }, [projectId, feature, key]);
+  // The first read of this build's log has ended (O4): until then the log is drawn empty, and its region waits.
+  const activityRead = activity !== null && activity.key === key;
   const activityRecords = activity !== null && activity.key === key ? activity.records : [];
 
   // The build's time and cost (p9-usage-tracking, G7), counted up once a second while a step runs.
@@ -635,7 +632,7 @@ export function BuildsPage({
       nextBar={nextBar}
       mainScreen={screen}
       sideSuggestion={sideSuggestion}
-      activity={<ActivityLog records={activityRecords} />}
+      activity={<ActivityLog records={activityRecords} read={activityRead} />}
       usage={
         usageFigures === null
           ? null

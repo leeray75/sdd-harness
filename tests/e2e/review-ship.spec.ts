@@ -325,7 +325,8 @@ test.describe('the review result and the ship step with the fake model server', 
         };
       })()`);
       await shipped.getByRole('button', { name: 'Copy ticket', exact: true }).click();
-      await expect(shipped.getByRole('status')).toHaveText('Copied', LONG);
+      // The status line is read through the announcer and has no live region of its own (p9-accessibility, G5).
+      await expect(shipped.locator('.shipped-card__status')).toHaveText('Copied', LONG);
       const copied: string[] = await page.evaluate('window.copiedTexts');
       expect(copied.join('\n')).toContain('Add the review demo');
       await shot(app, page, 'shipped');

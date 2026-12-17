@@ -36,6 +36,7 @@ import { parseSummary, type SummaryFile } from '../../shared/spec-docs';
 import { reviewHeadlines } from '../../shared/documents-pane';
 import { LockChip, TicketChip } from './HeaderChips';
 import { ModelsButton } from './ModelsButton';
+import { StatusLine } from '../shell/StatusLine';
 import { MessageBox, type MessageBoxHandle, type SendOutcome } from './MessageBox';
 import { NextBarView, type NextBarOutcome } from './NextBar';
 import {
@@ -1187,11 +1188,7 @@ export function WorkspaceScreen({
                 {stepperInput === null ? null : <LockChip state={lockState} />}
                 <ModelsButton modelState={modelState} onOpen={() => onNavigate('models')} />
               </div>
-              {refusalText === null ? null : (
-                <p role="status" className="workspace__ticket-status">
-                  {refusalText}
-                </p>
-              )}
+              <StatusLine text={refusalText} className="workspace__ticket-status" />
               {stepperInput === null ? null : <StageStepper items={stepperOf(stepperInput)} />}
             </header>
             <DocumentsPane

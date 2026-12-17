@@ -418,7 +418,10 @@ test('the wizard refuses a reserved header such as Authorization inline, and sav
       await page.getByLabel('Header 1 value', { exact: true }).fill('Bearer e2e-only-HEADER-3310');
 
       // The refusal shows with its fixed reason, and Next is not enabled.
-      await expect(page.getByText(FORM_REASONS.headerRule, { exact: true })).toBeVisible();
+      // The problem line is also read by the announcer, so the check is scoped to the wizard's line.
+      await expect(
+        page.locator('.add-server__problem').getByText(FORM_REASONS.headerRule, { exact: true }),
+      ).toBeVisible();
       await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeDisabled();
 
       // Cancel returns to the overview with nothing saved.

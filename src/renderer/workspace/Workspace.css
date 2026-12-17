@@ -141,11 +141,17 @@
   background: var(--bg-raised);
 }
 
+/* The list takes the focus itself. Its own outline is off; the ring is on its active option, inside the option's edge (G1). */
 .ws-switcher__list {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   outline: none;
+}
+
+.ws-switcher__list:focus .ws-switcher__option--active {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .ws-switcher__option {
@@ -199,10 +205,16 @@
   gap: var(--space-8);
   min-height: var(--height-input);
   padding: 0 var(--space-10);
-  border: 1px solid var(--border-control);
+  border: 1px solid var(--border-field);
   border-radius: var(--radius-control);
   background: var(--bg-surface);
   color: var(--text-faint);
+}
+
+/* The field has no ring of its own; the box shows the ring with the 2 px offset while the field has the focus (G1). */
+.ws-search:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .ws-search__input {
@@ -308,6 +320,11 @@
   flex: 0 0 auto;
   font-size: var(--size-label);
   color: var(--text-faint);
+}
+
+/* A selected row sits on accent/soft; its date and time take text/muted to pass 4.5:1 when hovered too (G8). */
+.ws-history__item--active .ws-history__meta {
+  color: var(--text-muted);
 }
 
 /* The foot: Models & settings, after a spacer */

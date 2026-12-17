@@ -65,13 +65,12 @@ describe('the bars line up with the page (G10)', () => {
     expect(shell).toMatch(/\.app-main > \.no-providers \+ \.usage-bar \{\s*margin-top:\s*0;/);
   });
 
-  it('keeps 16 px from the edges on the Workspace and takes the header inset on Builds', () => {
+  it('keeps 16 px from the edges on the Workspace and leaves the Builds bars on the main area 28 px', () => {
     expect(shell).toMatch(
       /\.app-main--flush > \.no-providers,\s*\.app-main--flush > \.usage-bar \{\s*margin:\s*var\(--space-12\) var\(--space-16\);/,
     );
-    expect(shell).toMatch(
-      /\.app-main--builds > \.no-providers,\s*\.app-main--builds > \.usage-bar \{\s*margin:\s*calc\(var\(--space-12\) - var\(--space-22\)\) var\(--space-28\) var\(--space-12\);/,
-    );
+    // Builds has no rule of its own any more (p9-accessibility, G10): its bars take the main area's 28 px, as Projects does.
+    expect(shell).not.toMatch(/app-main--builds/);
   });
 
   it('does not pull the Projects page over a bar above it', () => {

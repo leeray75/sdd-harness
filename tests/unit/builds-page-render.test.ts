@@ -87,7 +87,8 @@ describe('the Builds page header (G1)', () => {
         failure: DOC_TEXTS.unreachable,
       }),
     );
-    expect(markup).toContain('role="status"');
+    // The refusal is a visible line; the announcer reads it, so the line has no live region of its own (p9 G5).
+    expect(markup).not.toContain('role="status"');
     expect(markup).toContain('The ticket could not be opened.');
     expect(markup).toContain('unreachable-banner');
     expect(markup).toContain('>Reconnect</button>');

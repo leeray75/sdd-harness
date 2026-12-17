@@ -362,10 +362,11 @@ test('with no model the No providers bar lines up with the page content, with 12
     await expectBarAt(page, 28, '.models');
     await expectSameLeft(page, '.models__title');
 
-    // Builds: the header's own 28 px, so the bar sits on the same edge as the empty state's heading.
+    // Builds: the main area's 28 px like the other pages (the page cancels its own padding, p9-accessibility G10), so the bar
+    // sits on the same edge as the empty state's heading.
     await railButton(page, 'Builds').click();
     await expect(page.locator('.builds-page__empty-heading')).toBeVisible();
-    await expectBarAt(page, 56, '.builds-page');
+    await expectBarAt(page, 28, '.builds-page');
     await expectSameLeft(page, '.builds-page__empty-heading');
   } finally {
     await app.close();

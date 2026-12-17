@@ -107,6 +107,13 @@
   }
 }
 
+/* The spinner stops turning under prefers-reduced-motion; the ring still shows the wait (p9-accessibility, G7). */
+@media (prefers-reduced-motion: reduce) {
+  .progress-steps__spinner {
+    animation: none;
+  }
+}
+
 .question-card,
 .picker {
   margin: var(--space-8) 0 0;
@@ -195,7 +202,7 @@
 .picker__input {
   font: inherit;
   padding: var(--space-6) var(--space-8);
-  border: 1px solid var(--border-control);
+  border: 1px solid var(--border-field);
   border-radius: var(--radius-control);
   background: var(--bg-chip);
   color: var(--text-primary);
