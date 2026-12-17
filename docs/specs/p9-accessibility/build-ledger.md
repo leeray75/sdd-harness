@@ -62,6 +62,12 @@ No findings. The orchestrator checked O15 and R1-1 in the running app: a selecti
 
 Before it, the orchestrator found O16: the scan left out the Projects and Workspace dialogs (AC9). The implementor added two tests and changed no app code; the run had 28 of 28 passed. The review had no findings. Its optional note, to assert that the repository field has no description in that state, was not taken up.
 
+## After the push: CI
+
+The first CI run of pull request 73 (50158948871) passed on Windows, Linux and `check`, the two clipboard tests included, and failed on macOS in two new e2e tests. The runner's screen caps the window at 680 px high, and the tests assumed 900: the documents pane starts collapsed on a short window, and the Builds page scrolls there, as it should. The capture from macOS shows the app is right. Only `tests/e2e/accessibility.spec.ts` changed: it opens the pane first, and it measures the side panel against the content at any height. Run locally with the window capped at 680 px: 28 of 28 passed. At 900 px: 27 passed, and one test stopped when the Playwright worker process crashed (code 3221226505).
+
+That crash was seen twice on this computer, in two different tests, with no failed check. It did not come back in 72 repeats of those tests, and it is in none of the last five CI runs. Its cause is not known.
+
 ## Spec problems
 
 none
