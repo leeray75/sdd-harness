@@ -181,7 +181,7 @@ jobs:
           path: ${{ runner.temp }}/signing-${{ matrix.name }}.json
           if-no-files-found: error
 
-      - name: Keep the installers as workflow artifacts (dry run only)
+      - name: Keep the installers and the update files as workflow artifacts (dry run only)
         if: ${{ inputs.dry_run }}
         uses: actions/upload-artifact@v7
         with:
@@ -192,6 +192,8 @@ jobs:
             release/*.zip
             release/*.AppImage
             release/*.deb
+            release/*.yml
+            release/*.blockmap
           if-no-files-found: error
 
   # After all three builds succeed (AC6). On a tag it adds SHA256SUMS.txt and the signing lines to the draft release,

@@ -36,7 +36,11 @@ linux:
     - target: deb
       arch: [x64]
 # Publishing happens only when the release workflow passes `--publish always` on a tag (D74). The release is a draft
-# on GitHub; the user publishes it by hand.
+# on GitHub; the user publishes it by hand. The owner and repo are named here, so the packaged app's update feed
+# (app-update.yml) and the release page link do not depend on the git remote (D75). Installed apps see only a
+# published, non-prerelease release.
 publish:
   provider: github
+  owner: leeray75
+  repo: sdd-harness
   releaseType: draft

@@ -51,6 +51,14 @@ Found while orienting:
 
 ## Follow-ups
 
+- **From row 7 (`p9-auto-update`, D75):**
+  - The first real update, from one published release to the next, is not run by CI: it needs two published releases. It is step 5 of `docs/pilot-checklist.md`, done by the user after the merge on Windows and the AppImage; its result (the two versions and the OS) goes here.
+  - The e2e walk (`tests/e2e/updates.spec.ts`) and the axe scan of the bar and What's new (`tests/e2e/accessibility.spec.ts`) run in CI with the e2e suite, on all three OSes. They use the fake updater only; no test reaches GitHub.
+  - The macOS signing state is read with `codesign` through the environment's process part. A build that cannot be read, or one that is ad-hoc signed with no team identifier, is `notify`. Signing the macOS builds later changes the mode with no code change, but the first signed release must be checked with step 6 of the checklist.
+  - The release notes are the GitHub release body with its HTML turned to text by a small rule: tags are dropped, block ends become line breaks, entities are decoded, and the text is capped at 20,000 characters. A release body that is not a string, or is a list, shows "No release notes.". A richer rendering is not part of this row.
+  - An installed app is offered a version only once the draft is published (D75, `docs/releasing.md`). A draft that is published without its update files (`latest*.yml` and the blockmaps) is not found by the updater; the dry run keeps them as artifacts so this is seen before a tag.
+  - Check for updates from the menu and the Updates section both use the snapshot's last-check time to show a finished result. A check that is already running is not repeated.
+
 - **From row 1 (`p9-usage-tracking`):**
   - Row 2 reads `UsageStore.read()` and the pure totals in `src/shared/usage.ts` (`groupTotals`, `featureTotal`, `buildTotal`, `sessionTotal`); the price table is `src/shared/model-prices.ts`. It is shipped data with its date and two source addresses, so price editing there overrides it; past records keep the cost they were given.
   - A cost is the vendor's list price. A gateway's own price, a fast, batch or regional price and a discount are not seen.

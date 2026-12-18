@@ -22,6 +22,7 @@ import type {
 } from './chat-sessions';
 import type { HumanActionResult, HumanRequest } from './human-actions';
 import type { PilotView } from './pilot-metrics';
+import type { UpdateResult, UpdateSnapshot, UpdateStateAnswer } from './app-update';
 import type { SpecFileList, StartRequest, StartResult } from './start-flow';
 import type {
   ProjectActionRequest,
@@ -234,6 +235,11 @@ export const IPC_CHANNELS = {
   pilotFirstShipAsked: 'harness:pilot-first-ship-asked',
   pilotFirstShipAnswer: 'harness:pilot-first-ship-answer',
   pilotExport: 'harness:pilot-export',
+  updateState: 'harness:update-state',
+  updateCheck: 'harness:update-check',
+  updateRestart: 'harness:update-restart',
+  updateOpenRelease: 'harness:update-open-release',
+  updateSetAutoCheck: 'harness:update-set-auto-check',
   featureDocs: 'harness:feature-docs',
   featureDocsWatch: 'harness:feature-docs-watch',
   storySource: 'harness:story-source',
@@ -267,6 +273,7 @@ export const EVENT_CHANNELS = {
   usageWarningsChanged: 'harness:usage-warnings-changed',
   pilotChanged: 'harness:pilot-changed',
   modelsChanged: 'harness:models-changed',
+  updateChanged: 'harness:update-changed',
 } as const;
 
 /** A pilot save or mark: ok, or the fixed reason with nothing changed (p9-pilot-metrics). */
@@ -352,6 +359,24 @@ export interface HarnessBridge {
     ): Promise<PilotResult>;
     /** Saves the pilot report through the save dialog (AC10). */
     exportReport(): Promise<PilotExportResult>;
+  };
+  /**
+   * The app updates (p9-auto-update, D75). Main checks the sender and each request; a refusal is a fixed text and nothing
+   * changes. Only a ready update can be installed, and the release page opens only for the version on offer.
+   */
+  update: {
+    /** The snapshot the Updates section and the bar show (AC5, AC7). */
+    state(): Promise<UpdateStateAnswer>;
+    /** Calls `cb` after each change of the snapshot. Returns a remover. */
+    onChanged(cb: (snapshot: UpdateSnapshot) => void): () => void;
+    /** Checks now, on demand (AC7). */
+    check(): Promise<UpdateResult>;
+    /** Quits and installs a ready update (AC6). */
+    restart(): Promise<UpdateResult>;
+    /** Opens the release page of the version on offer (AC6). */
+    openReleasePage(): Promise<UpdateResult>;
+    /** Saves the automatic-check switch (G5). */
+    setAutoCheck(autoCheck: boolean): Promise<UpdateResult>;
   };
   /**
    * The usage figures of a feature (p9-usage-tracking, G7): its latest build's total, its own total and the start of the

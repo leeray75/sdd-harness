@@ -53,6 +53,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.10.0",
+    "electron-updater": "^6.8.11",
     "openai": "^7.59.0",
     "ssh2": "^1.17.0"
   }

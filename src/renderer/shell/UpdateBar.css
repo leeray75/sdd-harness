@@ -1,0 +1,42 @@
+/* The update bar (p9-auto-update, AC6). It is styled like the usage warning bar: the same margins, padding, gap and radius. The
+   panel is the green one, since an update is good news, and every colour is a token. The words carry the meaning. */
+
+.update-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-12);
+  margin: var(--space-12) 0;
+  padding: var(--space-12) var(--space-16);
+  border: 1px solid var(--green-panel-border);
+  border-radius: var(--radius-panel);
+  background: var(--green-panel);
+  color: var(--text-primary);
+}
+
+.update-bar__text {
+  flex: 1 1 260px;
+  margin: 0;
+  font-size: var(--size-control);
+  color: var(--text-primary);
+}
+
+.update-bar__actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+}
+
+.update-bar__alert {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: var(--size-meta);
+  color: var(--text-secondary);
+}
+
+/* The result of Check for updates in the menu (AC7), a line below the bar's place. */
+.update-status {
+  margin: var(--space-6) 0;
+  font-size: var(--size-meta);
+  color: var(--text-secondary);
+}

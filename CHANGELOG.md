@@ -6,6 +6,14 @@ All notable changes to SDD Harness are recorded here. The format follows [Keep a
 
 ### Added
 
+- **App updates** (`p9-auto-update`, row 7 of Phase 9, D75): an installed app learns that a newer published version exists, and the Usage and budgets tab, the action menu and a bar above the pages show it.
+  - A packaged app checks the public GitHub Releases of `leeray75/sdd-harness` 10 seconds after it opens, every 6 hours, and on demand from the Ctrl/Cmd+K menu's "Check for updates". No token is needed. Only a published, non-prerelease release is seen; a draft is never offered.
+  - Windows NSIS and the Linux AppImage download the update in the background, and the bar offers "Restart to update"; the update also installs on quit. Unsigned macOS, a deb and any other Linux install say "Version `<v>` is available." and open its release page. A signed macOS build updates in place by itself.
+  - "What's new" opens the release notes as plain text in a scroll area; no HTML from the notes is rendered. Dismiss hides the bar until a newer version is offered.
+  - The Usage and budgets tab has an "Updates" section: the current version, the time of the last check or "Not checked yet", a "Check for updates automatically" checkbox (on by default, saved in `update-settings.json` in app data) and Check now.
+  - `docs/pilot-checklist.md` lists the steps to run the pilot end to end, including the first real update from one published release to the next.
+  - The release workflow's dry run keeps the update files (`*.yml` and `*.blockmap`) with the installers; `SHA256SUMS.txt` still lists installers only.
+
 - **Installers and a release workflow** (`p9-signed-builds`, row 6 of Phase 9, D74): a pushed `v<version>` tag builds Windows NSIS x64, macOS dmg and zip (arm64 and x64) and Linux AppImage and deb x64 into a draft GitHub Release, with `SHA256SUMS.txt` and notes that say which builds are signed. A manual dry run builds the same installers as workflow artifacts without a release.
   - The builds are unsigned until the signing accounts exist. Signing turns on by adding electron-builder's standard secrets to the repository, with no code change: `CSC_LINK`, `CSC_KEY_PASSWORD` and the three Apple API values for macOS (notarized only with all of them), and `WIN_CSC_LINK` and `WIN_CSC_KEY_PASSWORD` for Windows. Linux is always unsigned, so its checksum is the check.
   - A tag that is not exactly `v` plus the `package.json` version stops the run before any build.

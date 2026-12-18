@@ -41,8 +41,8 @@ describe('the action menu markup (G3, AC3)', () => {
     expect(html).toMatch(new RegExp(`<ul id="${controls}" role="listbox" aria-label="Actions"`));
     expect(active).toMatch(/-option-0$/);
     expect(html).toMatch(new RegExp(`<li id="${active}" role="option" aria-selected="true"`));
-    // Nine entries with no project and no read yet: the five pages, New feature, Switch project, Add project and Export pilot report.
-    expect(html.match(/role="option"/g)).toHaveLength(9);
+    // Ten entries with no project and no read yet: the five pages, New feature, Switch project, Add project, Export pilot report and Check for updates.
+    expect(html.match(/role="option"/g)).toHaveLength(10);
   });
 
   it('draws the status region in the dialog, empty while there is a match', () => {
@@ -70,6 +70,7 @@ describe('the action menu markup (G3, AC3)', () => {
       'Switch project',
       'Add project',
       'Export pilot report',
+      'Check for updates',
     ]);
   });
 

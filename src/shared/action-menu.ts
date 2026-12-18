@@ -22,6 +22,7 @@ export type ActionRun =
   | { kind: 'new-feature' }
   | { kind: 'add-project' }
   | { kind: 'export-pilot-report' }
+  | { kind: 'check-updates' }
   | { kind: 'open'; projectId: string; feature: string };
 
 export interface ActionEntry {
@@ -131,6 +132,13 @@ export function actionEntries(facts: ActionMenuFacts): ActionEntry[] {
     label: 'Export pilot report',
     shortcut: null,
     run: { kind: 'export-pilot-report' },
+  });
+  // The on-demand update check (p9-auto-update, AC7): its result shows in the status line.
+  entries.push({
+    id: 'check-updates',
+    label: 'Check for updates',
+    shortcut: null,
+    run: { kind: 'check-updates' },
   });
   if (inView !== null) {
     for (const open of inView.open) {

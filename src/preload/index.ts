@@ -15,6 +15,7 @@ import {
   type StorySourceResult,
 } from '../shared/bridge';
 import type { ActivityRecord } from '../shared/build-activity';
+import type { UpdateResult, UpdateSnapshot, UpdateStateAnswer } from '../shared/app-update';
 import type { PilotExportResult, PilotReadAnswer, PilotResult } from '../shared/bridge';
 import type { UsageChanged, UsageFigures } from '../shared/usage';
 import type { BudgetWarning, UsagePageAnswer } from '../shared/usage-page';
@@ -277,6 +278,25 @@ const harness: HarnessBridge = {
         answer,
       }) as Promise<PilotResult>,
     exportReport: () => ipcRenderer.invoke(IPC_CHANNELS.pilotExport) as Promise<PilotExportResult>,
+  },
+  // The app updates (p9-auto-update, D75). Each call passes only its own fields; main checks the sender and the request.
+  update: {
+    state: () => ipcRenderer.invoke(IPC_CHANNELS.updateState) as Promise<UpdateStateAnswer>,
+    onChanged: (cb: (snapshot: UpdateSnapshot) => void) => {
+      const listener = (_event: IpcRendererEvent, payload: UpdateSnapshot) => {
+        cb(payload);
+      };
+      ipcRenderer.on(EVENT_CHANNELS.updateChanged, listener);
+      return () => {
+        ipcRenderer.removeListener(EVENT_CHANNELS.updateChanged, listener);
+      };
+    },
+    check: () => ipcRenderer.invoke(IPC_CHANNELS.updateCheck) as Promise<UpdateResult>,
+    restart: () => ipcRenderer.invoke(IPC_CHANNELS.updateRestart) as Promise<UpdateResult>,
+    openReleasePage: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.updateOpenRelease) as Promise<UpdateResult>,
+    setAutoCheck: (autoCheck: boolean) =>
+      ipcRenderer.invoke(IPC_CHANNELS.updateSetAutoCheck, { autoCheck }) as Promise<UpdateResult>,
   },
   // The chat sessions (D51). Each call passes only its own fields; main checks the sender and the request.
   sessions: {
