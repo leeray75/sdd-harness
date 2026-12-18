@@ -84,6 +84,11 @@ Found while orienting:
   - The Activity panel's mark is drawn only with a build's ledger (`build-ledger.md`) and tasks, as the Builds page shows a build; the e2e seeds both. The mark survives a restart through the pilot record.
   - The baseline is the user's own two-week measure (`docs/pilot-metrics.md`), taken after row 5 is merged. Nothing in the app computes it.
 
+- **From row 6 (`p9-signed-builds`, D74):**
+  - macOS auto-update limit for row 7: an unsigned macOS build cannot be updated in place, so row 7 can update macOS only once the four macOS signing secrets are set (`docs/releasing.md`). Windows and Linux are not limited this way.
+  - The workflow file is new, so a manual dry run is available only from the default branch until the merge. The dry run on the feature branch is started by the orchestrator (AC8); if it cannot be started before the merge, the first run after the merge is the check.
+  - The first real tag (`v0.1.0` or the next version) is the check of the draft release, the checksums and the signing lines on all three OSes. Until then the build of the three OSes is confirmed only by the dry run.
+
 ## Phase summary
 
 (written when the phase is done)

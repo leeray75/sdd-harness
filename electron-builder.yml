@@ -10,11 +10,33 @@ asar: true
 # No native module of the app's own needs a rebuild. ssh2's optional native cpu-features is not built (D43, pnpm
 # allowBuilds), and electron-builder's rebuild step would try to build it, so the rebuild is off.
 npmRebuild: false
-# Unsigned builds: no certificate is configured, so electron-builder skips signing.
-# `pnpm package` builds an unpacked app for the current OS only.
+# File names hold the product name, the version and the arch, for example `SDD Harness-0.1.0-x64.exe`.
+artifactName: '${productName}-${version}-${arch}.${ext}'
+# The installers the release workflow (.github/workflows/release.yml) builds: Windows NSIS x64; macOS dmg and zip for
+# arm64 and x64; Linux AppImage and deb x64. Signing is not configured here (D74): electron-builder signs only when its
+# standard secrets are set in the workflow's environment (CSC_LINK for macOS, WIN_CSC_LINK for Windows), and builds
+# unsigned otherwise. `pnpm package` and CI's `electron-builder --dir` build an unsigned unpacked app.
 win:
-  target: nsis
+  target:
+    - target: nsis
+      arch: [x64]
 mac:
-  target: dmg
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+    - target: zip
+      arch: [arm64, x64]
+# The deb target (fpm) refuses to build without a maintainer address, and package.json has no author. This is a
+# project address, not a person's.
 linux:
-  target: AppImage
+  maintainer: SDD Harness <sdd-harness@users.noreply.github.com>
+  target:
+    - target: AppImage
+      arch: [x64]
+    - target: deb
+      arch: [x64]
+# Publishing happens only when the release workflow passes `--publish always` on a tag (D74). The release is a draft
+# on GitHub; the user publishes it by hand.
+publish:
+  provider: github
+  releaseType: draft
