@@ -6,6 +6,11 @@ All notable changes to SDD Harness are recorded here. The format follows [Keep a
 
 ### Added
 
+- **Installers and a release workflow** (`p9-signed-builds`, row 6 of Phase 9, D74): a pushed `v<version>` tag builds Windows NSIS x64, macOS dmg and zip (arm64 and x64) and Linux AppImage and deb x64 into a draft GitHub Release, with `SHA256SUMS.txt` and notes that say which builds are signed. A manual dry run builds the same installers as workflow artifacts without a release.
+  - The builds are unsigned until the signing accounts exist. Signing turns on by adding electron-builder's standard secrets to the repository, with no code change: `CSC_LINK`, `CSC_KEY_PASSWORD` and the three Apple API values for macOS (notarized only with all of them), and `WIN_CSC_LINK` and `WIN_CSC_KEY_PASSWORD` for Windows. Linux is always unsigned, so its checksum is the check.
+  - A tag that is not exactly `v` plus the `package.json` version stops the run before any build.
+  - `docs/releasing.md` says how to cut a release, run a dry run, turn signing on, open an unsigned build on Windows, macOS and Linux, and check `SHA256SUMS.txt`.
+
 - **The pilot metrics** (`p9-pilot-metrics`, row 5 of Phase 9, D73): the app records, on this computer only, the events the PRD's five success metrics need, in `pilot-metrics.json` in app data for 13 months, with no telemetry and no upload.
   - The Usage and budgets tab ends with a "Pilot metrics" section: the first feature shipped without help (the one-time question on the first shipped card, Yes, No or Skip), the median time from spec ready to spec approved against a baseline the user types, the shipped features without a missed gate (two gate checks at Approve result), the refused tool calls marked as wrongly blocked, and the writes-code tokens on private servers. Each has its target and a word: On target, Not yet or No data. The period runs from the first record to now.
   - In the Builds page's Activity panel each refused line has "Mark as wrongly blocked", and Undo takes the mark back; the marks survive Start build, a close and a restart.

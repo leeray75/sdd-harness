@@ -227,4 +227,4 @@ Open questions:
 
 - [x] Who is on the pilot team, and when does the two-week baseline start? Answered in D73 (2026-12-18): the user alone for now, since each report is one computer's and more people means more files; the two-week baseline starts after `p9-pilot-metrics` is merged, and the user types the measured median into the app (`docs/pilot-metrics.md`).
 - [x] Default monthly budget per provider, if any? Answered in D70 (2026-12-14): none. A budget is set by the user, and until then nothing warns; the warnings at 80% and 100% are the only effect, and work is never stopped.
-- [ ] Code-signing accounts for Windows and macOS (needed for internal builds too).
+- [x] Code-signing accounts for Windows and macOS (needed for internal builds too). Answered in D74 (2026-12-18): none for now. Pilot builds are unsigned until the user has the accounts; signing comes only from electron-builder's standard secrets, with no code change, and the installers and `SHA256SUMS.txt` come from a draft release on each `v*` tag (`docs/releasing.md`).

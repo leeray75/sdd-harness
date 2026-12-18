@@ -1,0 +1,272 @@
+name: Release
+
+# A pushed tag `v<version>` builds the installers for all three OSes into a draft GitHub Release, adds SHA256SUMS.txt
+# and the signing lines to its notes (D74). A manual run with dry_run (the default) builds the same installers and
+# keeps them, the checksums and the notes as workflow artifacts, with no release. The user publishes a draft by hand.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Build all three OSes and keep the files as workflow artifacts, without a release'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# A second release run for the same ref waits for the first one; neither is cancelled half way through a publish.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Stops the workflow before any build unless the tag is `v` plus the package.json version (AC2). A manual dry run
+  # skips the check and needs no tag. On a manual run that is not a dry run, the ref must be the tag itself.
+  check-tag:
+    name: Check the tag against package.json
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node from .nvmrc
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Compare the tag with the package.json version
+        if: ${{ !inputs.dry_run }}
+        env:
+          REF_NAME: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: >
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-ts-resolve.mjs
+          scripts/release/cli.ts tag-check --ref-name "$REF_NAME"
+
+  # On a tag, makes the draft release once, before the three OS jobs run. electron-builder looks a release up by its tag
+  # and creates one only when none exists, so without this the parallel publishes could each create a draft and split
+  # the installers. A release already on the tag is reused. A dry run makes none.
+  create-draft:
+    name: Create the draft release
+    needs: check-tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Create the draft release for the tag (tag only)
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          existing="$(gh api "repos/$GH_REPO/releases" --paginate --jq ".[] | select(.tag_name == \"$GITHUB_REF_NAME\") | .id")"
+          if [ -n "$existing" ]; then
+            echo "A release for $GITHUB_REF_NAME already exists; the builds will reuse it."
+          else
+            gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" --notes ""
+          fi
+
+  # One job per OS (AC3). Each secret is passed only to the build steps' env (AC4), never echoed, and the signing state
+  # is recorded from the secret flags as booleans. Unsigned builds do not fail (D74).
+  build:
+    name: Build (${{ matrix.name }})
+    needs: [check-tag, create-draft]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows
+          - os: macos-latest
+            name: macos
+          - os: ubuntu-latest
+            name: linux
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Enable Corepack (provides the pinned pnpm)
+        run: corepack enable
+
+      - name: Set up Node from .nvmrc, with the pnpm store cache
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies from the lockfile
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the app
+        run: pnpm build
+
+      # Windows: signed only when WIN_CSC_LINK is set. An empty secret builds unsigned.
+      - name: Build the Windows installer
+        if: matrix.name == 'windows'
+        env:
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          HAS_WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK != '' }}
+          HAS_WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD != '' }}
+          PUBLISH: ${{ inputs.dry_run && 'never' || 'always' }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-ts-resolve.mjs \
+            scripts/release/cli.ts signing-record --os windows --out "$RUNNER_TEMP/signing-windows.json"
+          pnpm exec electron-builder --win --publish "$PUBLISH"
+
+      # macOS: signed when CSC_LINK is set, notarized when the three Apple API values are set too. With no
+      # certificate, auto-discovery is turned off so the build is unsigned and does not fail. APPLE_API_KEY_TEXT is the
+      # text of the .p8 key; the step writes it to a file in the runner's temp folder and points APPLE_API_KEY at it.
+      - name: Build the macOS installers
+        if: matrix.name == 'macos'
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.CSC_LINK == '' && 'false' || '' }}
+          APPLE_API_KEY_TEXT: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          HAS_CSC_LINK: ${{ secrets.CSC_LINK != '' }}
+          HAS_CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD != '' }}
+          HAS_APPLE_API_KEY: ${{ secrets.APPLE_API_KEY != '' }}
+          HAS_APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID != '' }}
+          HAS_APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER != '' }}
+          PUBLISH: ${{ inputs.dry_run && 'never' || 'always' }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ -n "${APPLE_API_KEY_TEXT:-}" ]; then
+            export APPLE_API_KEY="$RUNNER_TEMP/AuthKey.p8"
+            printf '%s' "$APPLE_API_KEY_TEXT" > "$APPLE_API_KEY"
+          fi
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-ts-resolve.mjs \
+            scripts/release/cli.ts signing-record --os macos --out "$RUNNER_TEMP/signing-macos.json"
+          pnpm exec electron-builder --mac --publish "$PUBLISH"
+
+      # Linux: always unsigned; the checksums are the check.
+      - name: Build the Linux installers
+        if: matrix.name == 'linux'
+        env:
+          PUBLISH: ${{ inputs.dry_run && 'never' || 'always' }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-ts-resolve.mjs \
+            scripts/release/cli.ts signing-record --os linux --out "$RUNNER_TEMP/signing-linux.json"
+          pnpm exec electron-builder --linux --publish "$PUBLISH"
+
+      - name: Keep the signing record for the checksums and notes job
+        uses: actions/upload-artifact@v7
+        with:
+          name: signing-${{ matrix.name }}
+          path: ${{ runner.temp }}/signing-${{ matrix.name }}.json
+          if-no-files-found: error
+
+      - name: Keep the installers as workflow artifacts (dry run only)
+        if: ${{ inputs.dry_run }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: installers-${{ matrix.name }}
+          path: |
+            release/*.exe
+            release/*.dmg
+            release/*.zip
+            release/*.AppImage
+            release/*.deb
+          if-no-files-found: error
+
+  # After all three builds succeed (AC6). On a tag it adds SHA256SUMS.txt and the signing lines to the draft release,
+  # using the installers already on the release. On a dry run it writes the same two files as a workflow artifact.
+  checksums-and-notes:
+    name: Checksums and release notes
+    needs: [check-tag, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node from .nvmrc
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Get the signing records of the three builds
+        uses: actions/download-artifact@v7
+        with:
+          pattern: signing-*
+          path: signing
+          merge-multiple: true
+
+      - name: Get the installers from the build artifacts (dry run)
+        if: ${{ inputs.dry_run }}
+        uses: actions/download-artifact@v7
+        with:
+          pattern: installers-*
+          path: installers
+          merge-multiple: true
+
+      - name: Get the installers from the draft release (tag)
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir -p installers
+          gh release download "$GITHUB_REF_NAME" --dir installers \
+            --pattern '*.exe' --pattern '*.dmg' --pattern '*.zip' --pattern '*.AppImage' --pattern '*.deb'
+
+      - name: Write SHA256SUMS.txt
+        run: |
+          mkdir -p "$RUNNER_TEMP/release-files"
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-ts-resolve.mjs \
+            scripts/release/cli.ts checksums --dir installers --out "$RUNNER_TEMP/release-files/SHA256SUMS.txt"
+
+      # On a tag the body already on the draft is kept, and the signing block is set or replaced in it.
+      - name: Write the release notes with the signing lines
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/release-files"
+          args=(--records signing --out "$out/release-notes.md")
+          if [ "${{ inputs.dry_run || 'false' }}" != "true" ]; then
+            gh release view "$GITHUB_REF_NAME" --json body --jq .body > "$out/body-before.md"
+            args+=(--body "$out/body-before.md")
+          fi
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-ts-resolve.mjs \
+            scripts/release/cli.ts notes "${args[@]}"
+
+      - name: Add SHA256SUMS.txt and the notes to the draft release (tag)
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/release-files/SHA256SUMS.txt" --clobber
+          gh release edit "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/release-files/release-notes.md"
+
+      - name: Keep SHA256SUMS.txt and the notes as a workflow artifact (dry run)
+        if: ${{ inputs.dry_run }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-dry-run
+          path: |
+            ${{ runner.temp }}/release-files/SHA256SUMS.txt
+            ${{ runner.temp }}/release-files/release-notes.md
+          if-no-files-found: error

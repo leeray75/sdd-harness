@@ -5,7 +5,8 @@
 node_modules/
 dist/
 out/
-release/
+# Root only: electron-builder's output. A bare `release/` would also match scripts/release/ (D74).
+/release/
 test-results/
 playwright-report/
 coverage/

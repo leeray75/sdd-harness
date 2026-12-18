@@ -1,7 +1,7 @@
 # Build output and tool state
 out/
 dist/
-release/
+/release/
 node_modules/
 test-results/
 playwright-report/

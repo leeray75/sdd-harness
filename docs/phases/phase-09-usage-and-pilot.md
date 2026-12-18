@@ -50,7 +50,7 @@ A starting point. Claude adjusts it in step 2 and you confirm.
 ## Definition of done
 
 - [ ] F7 acceptance criteria pass
-- [ ] Signed pilot builds install on all three OSes
+- [ ] Pilot builds install on all three OSes, signed when the accounts exist (D74)
 - [ ] The pilot can measure every metric in the PRD success table
 
 ## Instructions for Claude (follow these in order)
