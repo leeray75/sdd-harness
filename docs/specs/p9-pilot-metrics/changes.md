@@ -38,6 +38,7 @@
 | src/renderer/App.tsx | edited | runEntry maps the export-pilot-report kind onto exportPilotReport. | T8 |
 | tests/unit/action-menu.test.ts | edited | The expected entry list includes Export pilot report. | T8 |
 | tests/unit/action-menu-render.test.ts | edited | The expected entry count and list include Export pilot report. | T8 |
+| tests/e2e/smoke.spec.ts | edited | Round 2 (CI): `pilot` added to the expected window.harness members, and the comment names p9-pilot-metrics. Searched the unit and e2e lists of bridge members, channels and action-menu entries: none other needs the pilot members. | CI-1, round 2 |
 | tests/e2e/full-walk.spec.ts | edited | Round 1: after Mark as done, the walk answers the first-ship question Yes, checks it hides, and checks the pilot record holds one done event and one answer. | R1-2, round 1 |
 | tests/e2e/pilot-metrics.spec.ts | created | e2e: the section's rows, words, period and baseline; the export to a temp file, the cancel and the menu's export; the wrongly-blocked mark, its restart and Undo. Runs at 1280 by 680. | T9 |
 | tests/e2e/accessibility.spec.ts | edited | Two axe scans added: the Usage and budgets tab with the Pilot metrics section, and Builds with the Activity mark. | T9 |

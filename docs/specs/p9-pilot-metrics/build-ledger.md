@@ -27,6 +27,14 @@ Checks after the fixes (implementor): build, typecheck, lint, format:check pass;
 
 The reviewer checked the R1-1 order and the listener cleanup and stale-answer cases, found the R1-2 walk assertions state-based (no fixed sleeps), and confirmed R1-4. R1-3 stands as rejected.
 
+## After approval: CI round (user asked to check CI; not counted against the cap)
+PR 74 run 50304764582 failed on Windows and Linux (macOS cancelled: no hosted runner).
+| Finding | Severity | Location | Implementor decision | Reasoning | Action |
+| --- | --- | --- | --- | --- | --- |
+| CI-1 the smoke test's expected `window.harness` keys lack `pilot` | major | tests/e2e/smoke.spec.ts:63 | ACCEPT | Confirmed; the bridge now exposes `pilot` | Added `pilot` to the list; sweep found no other exhaustive list |
+
+Review (round 3): PASS, no findings; the reviewer's own sweep of `tests/` agreed.
+
 ## Spec problems
 none
 

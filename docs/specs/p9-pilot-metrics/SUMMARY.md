@@ -107,6 +107,9 @@ Workflow files (group 2):
 ### Revision 0, round 2  (PASS)
 No findings.
 
+### After approval: CI round (PASS)
+PR 74's first CI run failed on Windows and Linux in `tests/e2e/smoke.spec.ts`: its list of `window.harness` members lacked `pilot` (macOS was cancelled, no hosted runner). The fix adds `pilot`; no other exhaustive list needed it; the reviewer passed it. Committed in a follow-up commit.
+
 ## Spec revisions
 none
 

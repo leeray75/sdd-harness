@@ -56,7 +56,7 @@ test('shell boots with the bridge and no Node access in the renderer', async () 
     });
 
     // window.harness has exactly the declared members and nothing else (addProject: p4-add-project-wizard;
-    // featureDocs: p6-documents-pane; models: p8-providers-overview).
+    // featureDocs: p6-documents-pane; models: p8-providers-overview; pilot: p9-pilot-metrics).
     const harnessKeys = await page.evaluate(() =>
       Object.keys((globalThis as unknown as RendererGlobal).harness).sort(),
     );
@@ -70,6 +70,7 @@ test('shell boots with the bridge and no Node access in the renderer', async () 
       'humanAction',
       'models',
       'nextFeature',
+      'pilot',
       'platform',
       'projects',
       'servers',
