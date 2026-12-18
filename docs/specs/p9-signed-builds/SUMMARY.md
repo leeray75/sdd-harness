@@ -91,6 +91,10 @@ No findings. R1-1 and R1-2 are resolved, the dry-run path still runs, and the re
 
 CI-1 (major): the bare `release/` rule in `.gitignore` and `.prettierignore` also matched `scripts/release/`, so the first push left out the release module, and CI failed. The rule is now `/release/` in both files. The implementor accepted and fixed it, and the reviewer confirmed with `git check-ignore`. This round was requested after the result was approved, so it does not count toward the 3-round limit.
 
+### Dry-run fix after the merge (PASS)
+
+DR-1 (major): the first AC8 dry run on `main` ([run 50360966578](https://github.com/leeray75/sdd-harness/actions/runs/50360966578)) built Windows and Linux. macOS failed because an empty `CSC_LINK` was read as a certificate path. The macOS and Windows build steps now unset empty signing variables. The implementor accepted, and the reviewer passed it. A second dry run on the fix branch is the check, and it is recorded in the follow-up PR.
+
 ## Spec revisions
 
 none
