@@ -2,6 +2,7 @@ import { useId, useState, type ReactNode } from 'react';
 import { Button } from '../components/Button';
 import { StatusLine } from '../shell/StatusLine';
 import type { NextBarOutcome } from './NextBar';
+import { FirstShipQuestion } from './FirstShipQuestion';
 import './ShippedCard.css';
 
 // The shipped card (p6-review-and-ship, D60, Design §8): drawn under the "Marked as done" receipt. It names the feature, lists
@@ -21,6 +22,8 @@ export interface ShippedCardProps {
   onOpenPullRequest: () => Promise<NextBarOutcome>;
   /** The time and cost, "32 minutes from ticket to push · $0.58" (p9-usage-tracking, G7); null or absent shows no line. */
   usageText?: string | null;
+  /** The project the feature belongs to: the one-time first-ship question is asked for it (p9-pilot-metrics, AC4). */
+  project?: string | null;
 }
 
 export function ShippedCard({
@@ -31,6 +34,7 @@ export function ShippedCard({
   onStartNextFeature,
   onOpenPullRequest,
   usageText = null,
+  project = null,
 }: ShippedCardProps): ReactNode {
   const headingId = useId();
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -82,6 +86,7 @@ export function ShippedCard({
         When you start the next feature, I&apos;ll carry over a short summary of this one and drop
         the rest, so the conversation stays fast.
       </p>
+      {project === null ? null : <FirstShipQuestion project={project} feature={feature} />}
       <div className="shipped-card__actions">
         <Button variant="primary" size="small" onClick={() => void startNext()}>
           Start next feature

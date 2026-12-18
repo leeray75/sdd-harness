@@ -21,6 +21,7 @@ import type {
   WorkspaceView,
 } from './chat-sessions';
 import type { HumanActionResult, HumanRequest } from './human-actions';
+import type { PilotView } from './pilot-metrics';
 import type { SpecFileList, StartRequest, StartResult } from './start-flow';
 import type {
   ProjectActionRequest,
@@ -227,6 +228,12 @@ export const IPC_CHANNELS = {
   usageSaveBudget: 'harness:usage-save-budget',
   usageRemoveBudget: 'harness:usage-remove-budget',
   usageWarnings: 'harness:usage-warnings',
+  pilotRead: 'harness:pilot-read',
+  pilotSaveBaseline: 'harness:pilot-save-baseline',
+  pilotMark: 'harness:pilot-mark',
+  pilotFirstShipAsked: 'harness:pilot-first-ship-asked',
+  pilotFirstShipAnswer: 'harness:pilot-first-ship-answer',
+  pilotExport: 'harness:pilot-export',
   featureDocs: 'harness:feature-docs',
   featureDocsWatch: 'harness:feature-docs-watch',
   storySource: 'harness:story-source',
@@ -258,8 +265,19 @@ export const EVENT_CHANNELS = {
   usageChanged: 'harness:usage-changed',
   usagePageChanged: 'harness:usage-page-changed',
   usageWarningsChanged: 'harness:usage-warnings-changed',
+  pilotChanged: 'harness:pilot-changed',
   modelsChanged: 'harness:models-changed',
 } as const;
+
+/** A pilot save or mark: ok, or the fixed reason with nothing changed (p9-pilot-metrics). */
+export type PilotResult = { ok: true } | { ok: false; reason: string };
+
+/** The pilot section's read: the view, or a fixed reason. */
+export type PilotReadAnswer = { ok: true; view: PilotView } | { ok: false; reason: string };
+
+/** The pilot report's export: saved, cancelled (nothing written), or a fixed reason. */
+export type PilotExportResult =
+  { ok: true; saved: true } | { ok: true; saved: false } | { ok: false; reason: string };
 
 /** The result of a build call (D59): done, or the fixed reason it was refused. */
 export type BuildResult = { ok: true } | { ok: false; reason: string };
@@ -311,6 +329,30 @@ export interface HarnessWindowControls {
 
 /** Everything the renderer can call. Later subtasks add members here. */
 export interface HarnessBridge {
+  /**
+   * The pilot metrics (p9-pilot-metrics, D73). Main checks the sender and each request; a refusal is a fixed reason and
+   * nothing changes. The record is local: only the report export writes a file, and only after the save dialog.
+   */
+  pilot: {
+    /** The section's view: the five rows, the period, the baseline and the marked calls (AC9). */
+    read(): Promise<PilotReadAnswer>;
+    /** Calls `cb` when the record changed, so the section and the Activity panel read again. Returns a remover. */
+    onChanged(cb: () => void): () => void;
+    /** Saves the baseline median in hours, or clears it with null (AC5). */
+    saveBaseline(hours: number | null): Promise<PilotResult>;
+    /** Marks a refused call (by its activity time) as wrongly blocked, or undoes the mark (AC7). */
+    markBlocked(refusedAt: string, marked: boolean): Promise<PilotResult>;
+    /** True while the first-ship question is open for this feature (AC4). */
+    firstShipAsked(project: string, feature: string): Promise<boolean>;
+    /** Records the answer to the first-ship question (AC4). */
+    answerFirstShip(
+      project: string,
+      feature: string,
+      answer: 'yes' | 'no' | 'skip',
+    ): Promise<PilotResult>;
+    /** Saves the pilot report through the save dialog (AC10). */
+    exportReport(): Promise<PilotExportResult>;
+  };
   /**
    * The usage figures of a feature (p9-usage-tracking, G7): its latest build's total, its own total and the start of the
    * running step. Main checks the sender and the request; a refusal, an unknown project and a feature with no records read as

@@ -15,6 +15,7 @@ import {
   type StorySourceResult,
 } from '../shared/bridge';
 import type { ActivityRecord } from '../shared/build-activity';
+import type { PilotExportResult, PilotReadAnswer, PilotResult } from '../shared/bridge';
 import type { UsageChanged, UsageFigures } from '../shared/usage';
 import type { BudgetWarning, UsagePageAnswer } from '../shared/usage-page';
 import type { SettingsResult, UsagePriceRequest } from '../shared/usage-settings';
@@ -247,6 +248,35 @@ const harness: HarnessBridge = {
         ipcRenderer.removeListener(EVENT_CHANNELS.usageWarningsChanged, listener);
       };
     },
+  },
+  // The pilot metrics (p9-pilot-metrics, D73). Each call passes only its own fields; main checks the sender and the request.
+  pilot: {
+    read: () => ipcRenderer.invoke(IPC_CHANNELS.pilotRead) as Promise<PilotReadAnswer>,
+    onChanged: (cb: () => void) => {
+      const listener = () => {
+        cb();
+      };
+      ipcRenderer.on(EVENT_CHANNELS.pilotChanged, listener);
+      return () => {
+        ipcRenderer.removeListener(EVENT_CHANNELS.pilotChanged, listener);
+      };
+    },
+    saveBaseline: (hours: number | null) =>
+      ipcRenderer.invoke(IPC_CHANNELS.pilotSaveBaseline, { hours }) as Promise<PilotResult>,
+    markBlocked: (refusedAt: string, marked: boolean) =>
+      ipcRenderer.invoke(IPC_CHANNELS.pilotMark, { refusedAt, marked }) as Promise<PilotResult>,
+    firstShipAsked: (project: string, feature: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.pilotFirstShipAsked, {
+        project,
+        feature,
+      }) as Promise<boolean>,
+    answerFirstShip: (project: string, feature: string, answer: 'yes' | 'no' | 'skip') =>
+      ipcRenderer.invoke(IPC_CHANNELS.pilotFirstShipAnswer, {
+        project,
+        feature,
+        answer,
+      }) as Promise<PilotResult>,
+    exportReport: () => ipcRenderer.invoke(IPC_CHANNELS.pilotExport) as Promise<PilotExportResult>,
   },
   // The chat sessions (D51). Each call passes only its own fields; main checks the sender and the request.
   sessions: {

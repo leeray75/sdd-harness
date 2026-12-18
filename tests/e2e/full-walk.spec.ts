@@ -203,6 +203,15 @@ async function openedUrls(app: ElectronApplication): Promise<string[]> {
   return app.evaluate(() => (globalThis as unknown as { __opened?: string[] }).__opened ?? []);
 }
 
+/** The pilot record's events, read from the app-data file (p9-pilot-metrics, AC4). */
+function pilotEvents(userData: string): Array<Record<string, unknown>> {
+  const file = join(userData, 'pilot-metrics.json');
+  const record = JSON.parse(readFileSync(file, 'utf8')) as {
+    events: Array<Record<string, unknown>>;
+  };
+  return record.events;
+}
+
 /** The session file of the new chat that holds the carry line, read after the start (AC5, AC7). */
 function sessionWithCarry(userData: string): string[] | null {
   const folder = join(userData, 'sessions', ALPHA_ID);
@@ -283,6 +292,25 @@ test.describe('the whole feature by clicks, from New feature to Start next featu
       await expect(shipped).toBeVisible(LONG);
       await expect(nextBar(page)).toHaveClass(/next-bar--green/, LONG);
       await shot(app, page, 'flow6-closed');
+
+      // The first feature marked done on this computer asks the one-time question on its shipped card (p9-pilot-metrics,
+      // AC4). Yes closes it, and the pilot record holds the done event and the answer once.
+      const firstShip = shipped.getByRole('group', {
+        name: 'Did you need help or the docs to ship this?',
+        exact: true,
+      });
+      await expect(firstShip).toBeVisible(LONG);
+      await firstShip.getByRole('button', { name: 'Yes', exact: true }).click();
+      await expect(firstShip).toBeHidden(LONG);
+      await expect
+        .poll(
+          () => pilotEvents(fixture.userData).filter((e) => e['kind'] === 'first-ship').length,
+          LONG,
+        )
+        .toBe(1);
+      const pilot = pilotEvents(fixture.userData);
+      expect(pilot.filter((e) => e['kind'] === 'done')).toHaveLength(1);
+      expect(pilot.find((e) => e['kind'] === 'first-ship')).toMatchObject({ answer: 'yes' });
 
       // 10: Open pull request; the recorded URL ends with the pushed branch's page.
       await nextBar(page).getByRole('button', { name: 'Open pull request', exact: true }).click();

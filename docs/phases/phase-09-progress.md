@@ -23,6 +23,8 @@ Status: in progress · Started: 2026-12-13
 - **D72** (row 4, `p9-accessibility`): the accessibility pass: focus rings and the focus on a page change, the Ctrl/Cmd+K action menu, one announcer for the status lines, the log regions, reduced motion, the `border/field` token, the scan with axe-core, and the Builds side panel at full height.
 - **D71** (row 3, `p9-states`): the states section 9 leaves undrawn. Every live control reacts to the pointer (`src/renderer/styles/controls.css`), one skeleton for first loads, the No projects card and the unreachable banner shared by the pages, a busy button, a failed load with Try again, dark scroll bars, and "Near the limit" as the budget level word. The word changes D70's text, and D70 stays as it was written.
 
+- **D73** (row 5, `p9-pilot-metrics`): the pilot metrics on this computer only: the record file `pilot-metrics.json` kept 13 months, the events and the two gate checks at Approve result, the Pilot metrics section, the wrongly-blocked mark, the one-time first-ship question, and the export as one Markdown file with no names.
+
 ## Decide during planning
 
 Settled with the user at the phase start:
@@ -35,7 +37,7 @@ Settled with the user at the phase start:
 
 Still open, for the row that needs it:
 
-- **Row 5:** who is on the pilot team, and when the two-week baseline starts (PRD open question).
+- **Row 5:** who is on the pilot team, and when the two-week baseline starts (PRD open question). Settled in D73: the user alone for now, and the baseline starts after row 5 is merged.
 
 Found while orienting:
 
@@ -73,6 +75,14 @@ Found while orienting:
   - The settings file has a version of 1 and no migration. A file of another version is set aside, as `models.json` is.
   - A Prices list row is keyed by the normalized model name, so `vendor/name-2026-01-02` and `name` are one row and one price.
   - **For row 4 (`p9-accessibility`), from before row 3's work:** fixed by row 4 (D72). The Builds page cancels its padding as Projects does, so its side panel is full height and flush right.
+
+- **From row 5 (`p9-pilot-metrics`):**
+  - The first-ship question has no e2e test: its walk needs a closed feature with a marked-done receipt and a review result, a fixture the e2e suite does not seed yet. Its rules are unit tested (`tests/unit/pilot-calls.test.ts`, `tests/unit/pilot-metrics.test.ts`), and the card's render test shows no question before the app says it is open. Add the walk to `tests/e2e/full-walk.spec.ts` or a fixture with the shipped card.
+  - Spec ready is recorded when the Projects overview scans a feature whose stage offers Approve spec. The overview recomputes on a watcher refresh, a connection change or an action, so a spec approved while the app was closed is recorded at the first scan after it, not at the moment it was written.
+  - Metric 3's head check reads the branch head at the moment of Approve result. A commit the user makes by hand after the approval counts as a missed gate, as `docs/pilot-metrics.md` says. The retry of a kept push takes no new check.
+  - Metric 2 with a median and no baseline reads "No data" with "Enter the baseline to compare"; no word is given without a comparison. Revisit if the pilot finds it unclear.
+  - The Activity panel's mark is drawn only with a build's ledger (`build-ledger.md`) and tasks, as the Builds page shows a build; the e2e seeds both. The mark survives a restart through the pilot record.
+  - The baseline is the user's own two-week measure (`docs/pilot-metrics.md`), taken after row 5 is merged. Nothing in the app computes it.
 
 ## Phase summary
 

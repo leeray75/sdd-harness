@@ -71,6 +71,7 @@ describe('the preload bridge', () => {
       'humanAction',
       'models',
       'nextFeature',
+      'pilot',
       'platform',
       'projects',
       'servers',

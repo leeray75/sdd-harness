@@ -639,6 +639,15 @@ The walk (`tests/e2e/full-walk.spec.ts`) captures the five moments of the design
 - **Flow5 Done (`flow5-done.png`).** The review card's line reads "Build finished" where the design reads "Build finished · all checks passed": the line text is a fixed event text (D60), and the outcome suffix needs a fact the spec does not define. The commit row has no ticket prefix in the walk (no ticket). The documents pane starts collapsed at 1440 by 900 (D57, phase 6 check 2); the design shows it open. The header omissions as above.
 - **Flow6 Closed (`flow6-closed.png`).** The closed bar's three buttons carry no icons (the design draws an external-link icon on Open pull request and a copy icon on Copy ticket). The shipped card's time and cost line ("32 minutes from ticket to push · $0.58") is built since p9-usage-tracking (D69); the design's "Session total" line is not (see "Built and kept differences (p9-usage-tracking)" below). The card's title and follow-ups come from the walk's feature, not the design's.
 
+### The pilot metrics (p9-pilot-metrics, D73)
+
+The design does not draw these; they are built from the Usage and budgets tab's classes and tokens, as that tab is. Built and kept:
+
+- **The section** ends the Usage and budgets tab under the price table, as an ordinary `models__section` with the heading "Pilot metrics" and the line "From <first day> to <today>". Its table has the five metrics (Metric, Value, Target, Result); each result is a word in the level colours (On target in green, Not yet in amber, No data plain), and the word is always written out. Under the table are the baseline field ("Baseline median (hours)" with Save baseline and Clear baseline), a status line, and Export pilot report. The status line is read through the announcer, and a cancelled export says nothing.
+- **The Activity panel** adds a ghost button "Mark as wrongly blocked" under each refused line; once marked, the line shows "Marked as wrongly blocked" and an Undo button. Each button has the call's time in its accessible name.
+- **The shipped card** asks "Did you need help or the docs to ship this?" with Yes, No and Skip, once, for the first feature marked done on this computer. The question is a group under the card's text, and it is not drawn until the app says it is open.
+- **Kept differences:** the section is not in the Usage and budgets design, so its heading and the word colours follow the tab; "Not used" and "No data" are plain text, not a colour; the report is a file, not a screen.
+
 ## 8. Rules the app enforces (and the UI must show)
 
 1. **Human-only actions** (approve spec, approve result, change an approved spec, decide after the round limit, mark as done, change project rules) exist only as buttons the app accepts from a click in its own window. No agent tool can trigger them.

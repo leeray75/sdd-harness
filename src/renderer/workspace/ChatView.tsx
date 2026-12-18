@@ -66,6 +66,8 @@ export interface LiveReply {
  */
 export interface ChatBuildView {
   feature: string;
+  /** The feature's project id, for the one-time first-ship question on the shipped card (p9-pilot-metrics, AC4). */
+  project?: string | null;
   /** The feature's node: spec-approved, paused, or another node that shows no card. */
   node: PathId | null;
   /** The build was cut off by a restart: no card shows its choices. */
@@ -517,6 +519,7 @@ export function ChatView({
                 onStartNextFeature={build.review.onStartNextFeature}
                 onOpenPullRequest={build.review.onOpenPullRequest}
                 usageText={shippedUsageText(items, build.featureTotal ?? null)}
+                project={build.project ?? null}
               />
             </li>,
           );

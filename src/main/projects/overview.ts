@@ -31,6 +31,8 @@ export interface ProjectsOverviewDeps {
   scan: (env: Environment, root: string) => Promise<{ folders: SpecFolder[] }>;
   /** The name of a saved SSH server, or null when it is not saved. */
   serverName: (serverId: string) => string | null;
+  /** Called after each scan of a connected project with its folders (p9-pilot-metrics, AC2). A throw is caught. */
+  onFolders?: (projectId: string, folders: readonly SpecFolder[]) => unknown;
   now: () => number;
   /** Called once after each finished recompute. A throw from it is caught. */
   onChanged: () => void;
@@ -112,6 +114,12 @@ export function createProjectsOverview(deps: ProjectsOverviewDeps): ProjectsOver
         try {
           const scanned = await deps.scan(env, project.root);
           facts.set(id, factsOf(scanned.folders, deps.now()));
+          // The pilot record's spec-ready hook reads the same folders (p9-pilot-metrics, AC2). A throw is caught.
+          try {
+            deps.onFolders?.(id, scanned.folders);
+          } catch {
+            // The record is best effort.
+          }
         } catch {
           // A scan that throws keeps the previous facts.
         }

@@ -45,6 +45,11 @@ export interface ShipOptions {
    * verbatim. Undefined takes the proposed message (D38).
    */
   message?: string;
+  /**
+   * Called before the commit of approve-result, with the two gate checks of the pilot record (p9-pilot-metrics, AC3, D73):
+   * whether the spec's approval still holds, and the branch head now. A throw is caught; the approval goes on.
+   */
+  onGate?: (checks: { specOk: boolean; head: string | null }) => unknown;
 }
 
 /** The text that marks a Git state line as approved and pushed. */
@@ -392,6 +397,19 @@ async function approveInner(
   );
   if (!changed.value.every((path) => isAllowed(path, feature, listed))) {
     return refuse(SHIP_REASONS.outside);
+  }
+
+  // The gate checks of the pilot record (AC3), before the commit: the approval held above, and the head now.
+  if (options.onGate !== undefined) {
+    const head = await env.git.headCommit(root);
+    try {
+      await options.onGate({
+        specOk: gated.value.approval === 'approved',
+        head: head.ok ? head.value : null,
+      });
+    } catch {
+      // The record is best effort; the approval goes on.
+    }
   }
 
   // The message the user approved is checked again here (D60); without one, the proposed message is used.

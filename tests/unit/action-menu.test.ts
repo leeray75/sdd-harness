@@ -66,6 +66,7 @@ describe('the entries and their order (G3, AC3)', () => {
       'New feature',
       'Switch project',
       'Add project',
+      'Export pilot report',
       'Open login',
       'Open billing',
     ]);

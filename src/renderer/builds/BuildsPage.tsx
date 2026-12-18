@@ -36,6 +36,7 @@ import { CHAT_REASONS } from '../../shared/chat-sessions';
 import { BuildMainColumn } from './BuildMain';
 import { buildsBarHandlers } from './builds-bar';
 import { ActivityLog } from './ActivityLog';
+import { usePilotMarks } from './pilot-marks';
 import { RoundLimitScreen } from './RoundLimitScreen';
 import { SpecProblemScreen, SuggestedChangeBlock } from './SpecProblemScreen';
 import type { ActivityRecord } from '../../shared/build-activity';
@@ -494,6 +495,8 @@ export function BuildsPage({
   // The first read of this build's log has ended (O4): until then the log is drawn empty, and its region waits.
   const activityRead = activity !== null && activity.key === key;
   const activityRecords = activity !== null && activity.key === key ? activity.records : [];
+  // The wrongly-blocked marks of the refused calls (p9-pilot-metrics, AC7). They live in the pilot record, not the log.
+  const pilotMarks = usePilotMarks();
 
   // The build's time and cost (p9-usage-tracking, G7), counted up once a second while a step runs.
   const usageFigures = useUsageFigures(projectId, feature);
@@ -632,7 +635,7 @@ export function BuildsPage({
       nextBar={nextBar}
       mainScreen={screen}
       sideSuggestion={sideSuggestion}
-      activity={<ActivityLog records={activityRecords} read={activityRead} />}
+      activity={<ActivityLog records={activityRecords} read={activityRead} marks={pilotMarks} />}
       usage={
         usageFigures === null
           ? null
