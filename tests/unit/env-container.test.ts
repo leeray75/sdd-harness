@@ -40,6 +40,8 @@ import {
 const FOLDER = '/home/dev/project';
 const OTHER = '/home/dev/other';
 
+// The test that starts real git runs many processes, and a Windows CI runner can stall, so the limit is generous (CI-2).
+const SLOW = 60_000;
 let base: string;
 let docker: FakeDocker;
 let containers: FakeContainer[];
@@ -739,31 +741,35 @@ describe('watching, git, connection and lost containers (AC6, AC7)', () => {
     expect(errors).toEqual([]);
   });
 
-  it('runs the git part through the same argument lists, and gives the local results', async () => {
-    containers.push(container('c1'));
-    docker = fakeDocker(containers);
-    const env = await connectedEnv(docker);
-    const root = rootOf(containers[0] as FakeContainer);
-    const work = join(root, 'work');
-    mkdirSync(work);
-    const git = (args: string[]): string =>
-      execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=t@example.com', ...args], {
-        cwd: work,
-        encoding: 'utf8',
-        windowsHide: true,
-      });
-    git(['init', '-q', '-b', 'main']);
-    writeFileSync(join(work, 'README.md'), '# x\n');
-    git(['add', '--', 'README.md']);
-    git(['commit', '-q', '-m', 'Initial']);
-    writeFileSync(join(work, 'new.txt'), 'y');
-    expect(await env.git.currentBranch('/work')).toEqual(await localGit.currentBranch(work));
-    expect(await env.git.currentBranch('/work')).toEqual({ ok: true, value: { branch: 'main' } });
-    expect(await env.git.changedPaths('/work')).toEqual({ ok: true, value: ['new.txt'] });
-    expect(await env.git.changedPaths('/work')).toEqual(await localGit.changedPaths(work));
-    expect(await env.git.defaultBranch('/work')).toEqual(await localGit.defaultBranch(work));
-    expect(docker.calls.some((call) => call.argv.includes(LAUNCHER))).toBe(true);
-  });
+  it(
+    'runs the git part through the same argument lists, and gives the local results',
+    async () => {
+      containers.push(container('c1'));
+      docker = fakeDocker(containers);
+      const env = await connectedEnv(docker);
+      const root = rootOf(containers[0] as FakeContainer);
+      const work = join(root, 'work');
+      mkdirSync(work);
+      const git = (args: string[]): string =>
+        execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=t@example.com', ...args], {
+          cwd: work,
+          encoding: 'utf8',
+          windowsHide: true,
+        });
+      git(['init', '-q', '-b', 'main']);
+      writeFileSync(join(work, 'README.md'), '# x\n');
+      git(['add', '--', 'README.md']);
+      git(['commit', '-q', '-m', 'Initial']);
+      writeFileSync(join(work, 'new.txt'), 'y');
+      expect(await env.git.currentBranch('/work')).toEqual(await localGit.currentBranch(work));
+      expect(await env.git.currentBranch('/work')).toEqual({ ok: true, value: { branch: 'main' } });
+      expect(await env.git.changedPaths('/work')).toEqual({ ok: true, value: ['new.txt'] });
+      expect(await env.git.changedPaths('/work')).toEqual(await localGit.changedPaths(work));
+      expect(await env.git.defaultBranch('/work')).toEqual(await localGit.defaultBranch(work));
+      expect(docker.calls.some((call) => call.argv.includes(LAUNCHER))).toBe(true);
+    },
+    SLOW,
+  );
 
   it('gives git-missing for exit code 127', async () => {
     containers.push(container('c1'));

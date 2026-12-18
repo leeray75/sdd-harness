@@ -110,6 +110,9 @@ No findings.
 ### After approval: CI round (PASS)
 PR 74's first CI run failed on Windows and Linux in `tests/e2e/smoke.spec.ts`: its list of `window.harness` members lacked `pilot` (macOS was cancelled, no hosted runner). The fix adds `pilot`; no other exhaustive list needed it; the reviewer passed it. Committed in a follow-up commit.
 
+### After approval: second CI round (PASS)
+The second run failed only on Windows: a unit test in `tests/unit/env-ssh.test.ts` that runs real git hit the 5-second default limit on a stalled runner, the cause row 3a fixed elsewhere. The git-starting tests of `env-ssh`, `command-protect`, `command-acceptance` and `env-container` now have the 60-second limit, with a CHANGELOG Fixed line; no assertion or app code changed; the reviewer passed it.
+
 ## Spec revisions
 none
 

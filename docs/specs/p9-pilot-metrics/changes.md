@@ -45,7 +45,11 @@
 | docs/decisions.md | edited | D73 added: the pilot metrics on this computer only, the record, the gate checks, the mark, the first-ship question and the report. | T10 |
 | docs/pilot-metrics.md | created | What each metric counts, how to take the two-week baseline by hand, what the report holds and never holds, and the limits. | T10 |
 | docs/PRD.md | edited | The open question on the pilot team and the baseline start is answered (D73). | T10 |
-| CHANGELOG.md | edited | An entry under Unreleased for the pilot metrics. | T10 |
+| CHANGELOG.md | edited | An entry under Unreleased for the pilot metrics. Round 3 (CI): a Fixed line for the 60-second limit of the git tests in four unit files. | T10, CI-2, round 3 |
+| tests/unit/env-ssh.test.ts | edited | Round 3 (CI): the git describe's five tests get a 60-second limit (SLOW), the timeout test keeps its own timeoutMs values. | CI-2, round 3 |
+| tests/unit/command-acceptance.test.ts | edited | Round 3 (CI): the test that starts real git gets the 60-second limit (SLOW). | CI-2, round 3 |
+| tests/unit/command-protect.test.ts | edited | Round 3 (CI): the three tests that start real git get the 60-second limit (SLOW). | CI-2, round 3 |
+| tests/unit/env-container.test.ts | edited | Round 3 (CI): the test that starts real git gets the 60-second limit (SLOW). | CI-2, round 3 |
 | CLAUDE.md | edited | Settled decisions now D1–D73; item 8 names the pilot docs and files. | T10 |
 | README.md | edited | Status names the pilot metrics; decisions D1–D73; a row for docs/pilot-metrics.md. | T10 |
 | docs/design-notes.md | edited | A part on the pilot metrics section, the Activity mark and the first-ship question, with the kept differences. | T10 |

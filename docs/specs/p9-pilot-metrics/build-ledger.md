@@ -35,6 +35,14 @@ PR 74 run 50304764582 failed on Windows and Linux (macOS cancelled: no hosted ru
 
 Review (round 3): PASS, no findings; the reviewer's own sweep of `tests/` agreed.
 
+## After approval: second CI round (not counted against the cap)
+PR 74 run 50318385695: check, Linux and macOS green; Windows failed a unit test that runs real git (5 s default limit on a stalled runner).
+| Finding | Severity | Location | Implementor decision | Reasoning | Action |
+| --- | --- | --- | --- | --- | --- |
+| CI-2 env-ssh git test timed out at 5 s on Windows | major | tests/unit/env-ssh.test.ts:782-877 | ACCEPT | Real git, default limit; same cause as row 3a | 60 s limit on the git tests of env-ssh, command-protect, command-acceptance and env-container; CHANGELOG Fixed line |
+
+Review (round 4): PASS, no findings; only limits changed, no missed git test.
+
 ## Spec problems
 none
 
