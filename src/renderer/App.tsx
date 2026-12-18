@@ -15,6 +15,7 @@ import { modalIsOpen } from './shell/modal-open';
 import type { ActionEntry } from '../shared/action-menu';
 import { ModelsPage, type ModelsTab } from './models/ModelsPage';
 import { UsageWarningBar } from './shell/UsageWarningBar';
+import { exportPilotReport } from './shell/pilot-export';
 import { TitleBar } from './TitleBar';
 import { WorkspaceScreen, type WorkspaceCommand } from './workspace/WorkspaceScreen';
 import './shell/Shell.css';
@@ -202,6 +203,9 @@ export function App() {
         return;
       case 'add-project':
         openWizard();
+        return;
+      case 'export-pilot-report':
+        void exportPilotReport();
         return;
       case 'open':
         openWorkspace(run.projectId, run.feature);

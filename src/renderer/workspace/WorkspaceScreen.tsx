@@ -1075,6 +1075,7 @@ export function WorkspaceScreen({
       ? null
       : {
           feature: featureName,
+          project: project?.id ?? null,
           node: featureNode,
           interrupted: buildDocs?.interrupted ?? false,
           docs: buildDocs,

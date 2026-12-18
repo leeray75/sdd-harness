@@ -225,6 +225,6 @@ Example request when planning F4: "F4 from docs/PRD.md: the Workspace. Match doc
 
 Open questions:
 
-- [ ] Who is on the pilot team, and when does the two-week baseline start?
+- [x] Who is on the pilot team, and when does the two-week baseline start? Answered in D73 (2026-12-18): the user alone for now, since each report is one computer's and more people means more files; the two-week baseline starts after `p9-pilot-metrics` is merged, and the user types the measured median into the app (`docs/pilot-metrics.md`).
 - [x] Default monthly budget per provider, if any? Answered in D70 (2026-12-14): none. A budget is set by the user, and until then nothing warns; the warnings at 80% and 100% are the only effect, and work is never stopped.
 - [ ] Code-signing accounts for Windows and macOS (needed for internal builds too).

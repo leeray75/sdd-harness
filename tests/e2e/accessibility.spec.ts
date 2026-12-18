@@ -674,6 +674,68 @@ test.describe('the accessibility pass (p9-accessibility)', () => {
     }
   });
 
+  test('the scan finds no violation on the Usage and budgets tab with the Pilot metrics section (AC12, p9-pilot-metrics)', async () => {
+    const server = await startFakeSseServer({ file: 'hello.sse' });
+    const store = makeUsageStore(server.url);
+    const app = await launchWith(store.userData, {});
+    try {
+      const page = await openPage(app, 1280, 680);
+      await railButton(page, 'Models').click();
+      await page
+        .getByRole('navigation', { name: 'Settings sections' })
+        .getByRole('button', { name: 'Usage and budgets', exact: true })
+        .click();
+      const heading = page.getByRole('heading', { name: 'Pilot metrics', level: 2, exact: true });
+      await heading.scrollIntoViewIfNeeded();
+      await expect(heading).toBeVisible();
+      await scan(page, 'Usage and budgets with the Pilot metrics section');
+    } finally {
+      await app.close();
+      await server.close();
+      store.cleanup();
+    }
+  });
+
+  test('the scan finds no violation on Builds with a refused call that has the wrongly-blocked mark (AC12, p9-pilot-metrics)', async () => {
+    const store = makeStore('projects');
+    // A ledger and a task list make the Builds page show a build, and an activity log holds one refused call.
+    const folder = join(store.alpha, 'docs', 'specs', 'feat-a');
+    writeFileSync(join(folder, 'build-ledger.md'), '# Build ledger\n\nphase: writing\n');
+    writeFileSync(join(folder, 'tasks.md'), '# Tasks\n\n- [ ] **T1 — First task.** Do it.\n');
+    const activity = join(store.userData, 'activity', ALPHA_ID);
+    mkdirSync(activity, { recursive: true });
+    writeFileSync(
+      join(activity, 'feat-a.jsonl'),
+      `${JSON.stringify({
+        kind: 'tool',
+        at: new Date(Date.now() - 60_000).toISOString(),
+        job: 'writer',
+        tool: 'run_command',
+        target: 'rm',
+        allowed: false,
+        reason: 'denied by policy',
+      })}\n`,
+    );
+    const app = await launchWith(store.userData, {});
+    try {
+      const page = await openPage(app, 1280, 680);
+      await goWorkspace(page);
+      await page
+        .getByRole('complementary', { name: 'Features' })
+        .getByText('feat-a', { exact: true })
+        .click();
+      await goBuildsFromWorkspace(page);
+      const mark = page
+        .locator('.activity-log')
+        .getByRole('button', { name: /Mark as wrongly blocked/ });
+      await expect(mark).toBeVisible(LONG);
+      await scan(page, 'Builds with the Activity mark');
+    } finally {
+      await app.close();
+      store.cleanup();
+    }
+  });
+
   test('the scan finds no violation on the action menu, open with the shortcut', async () => {
     const store = makeStore('projects');
     const app = await launchWith(store.userData, fakeModelEnv('http://127.0.0.1:9'));

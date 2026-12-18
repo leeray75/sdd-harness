@@ -8,6 +8,8 @@ import {
   type ActivityLine,
   type ActivityRecord,
 } from '../../shared/build-activity';
+import { Button } from '../components/Button';
+import { PILOT_MARK_TEXTS, type PilotMarks } from './pilot-marks';
 import './ActivityLog.css';
 
 // The Activity log of the Builds page's side panel (p7-activity-log, G7, Design Build.dc.html aside). It draws the build's
@@ -29,6 +31,11 @@ export interface ActivityLogProps {
    * is drawn anew with what it holds, so that history is not read, and lines added after it are read once. Unset means true.
    */
   read?: boolean;
+  /**
+   * The pilot marks (p9-pilot-metrics, AC7): each refused line gets a "Mark as wrongly blocked" button, or its marked state
+   * with Undo. Unset: no marks are drawn.
+   */
+  marks?: PilotMarks;
 }
 
 /** The text of the empty state: none at all, or none in the filter in view. */
@@ -43,24 +50,58 @@ export function activityEmptyText(recordCount: number): string {
 export function keyedLines(
   records: readonly ActivityRecord[],
   filter: ActivityFilter,
-): Array<{ key: string; line: ActivityLine }> {
+): Array<{ key: string; line: ActivityLine; refusedAt: string | null }> {
   const seen = new Map<string, number>();
-  const out: Array<{ key: string; line: ActivityLine }> = [];
+  const out: Array<{ key: string; line: ActivityLine; refusedAt: string | null }> = [];
   for (const record of records) {
     const base = JSON.stringify(record);
     const count = seen.get(base) ?? 0;
     seen.set(base, count + 1);
+    // A refused call's time is the mark's key (p9-pilot-metrics, AC7); an allowed call has none.
+    const refusedAt = record.kind === 'tool' && !record.allowed ? record.at : null;
     for (const line of activityLinesOf([record], filter)) {
-      out.push({ key: `${base}#${count}`, line });
+      out.push({ key: `${base}#${count}`, line, refusedAt });
     }
   }
   return out;
+}
+
+/** The mark of a refused call: the button to mark it, or its marked state with the Undo button (AC7). */
+function MarkControl({
+  refusedAt,
+  time,
+  marks,
+}: {
+  refusedAt: string;
+  time: string;
+  marks: PilotMarks;
+}): ReactNode {
+  if (marks.marked.has(refusedAt)) {
+    return (
+      <span className="activity-log__mark-row">
+        <span className="activity-log__mark-state">{PILOT_MARK_TEXTS.marked}</span>
+        <Button size="small" variant="ghost" onClick={() => marks.setMark(refusedAt, false)}>
+          {PILOT_MARK_TEXTS.undo}
+          <span className="sr-only"> the mark of the call at {time}</span>
+        </Button>
+      </span>
+    );
+  }
+  return (
+    <span className="activity-log__mark-row">
+      <Button size="small" variant="ghost" onClick={() => marks.setMark(refusedAt, true)}>
+        {PILOT_MARK_TEXTS.mark}
+        <span className="sr-only"> for the call at {time}</span>
+      </Button>
+    </span>
+  );
 }
 
 export function ActivityLog({
   records,
   initialFilter = 'all',
   read = true,
+  marks,
 }: ActivityLogProps): ReactNode {
   const [filter, setFilter] = useState<ActivityFilter>(initialFilter);
   const listRef = useRef<HTMLOListElement | null>(null);
@@ -123,12 +164,15 @@ export function ActivityLog({
             tabIndex={0}
             onScroll={onScroll}
           >
-            {shown.map(({ key, line }) => (
+            {shown.map(({ key, line, refusedAt }) => (
               <li key={key} className={`activity-log__line activity-log__line--${line.tone}`}>
                 <span className="activity-log__time">{line.time}</span>
                 <span className="activity-log__body">
                   <span className="activity-log__actor">{line.actor}</span>{' '}
                   <span className="activity-log__text">{line.text}</span>
+                  {marks !== undefined && refusedAt !== null ? (
+                    <MarkControl refusedAt={refusedAt} time={line.time} marks={marks} />
+                  ) : null}
                 </span>
               </li>
             ))}

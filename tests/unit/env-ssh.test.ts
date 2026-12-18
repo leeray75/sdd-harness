@@ -780,6 +780,9 @@ describe('watch: the shared polling watcher (AC6)', () => {
 });
 
 describe('git: the same calls and codes as the local module, through the launcher (AC7)', () => {
+  // These tests start many git processes, and a Windows CI runner can stall, so the limit is generous (CI-2).
+  const SLOW = 60_000;
+
   /** Runs git in the local folder of a remote path (a test's own setup). */
   function gitIn(remotePath: string, args: string[]): void {
     execFileSync('git', args, { cwd: local(remotePath), stdio: 'ignore' });
@@ -796,64 +799,84 @@ describe('git: the same calls and codes as the local module, through the launche
     gitIn('/repo', ['commit', '-q', '-m', 'init']);
   }
 
-  it('gives the same values as the local module on the same folder', async () => {
-    makeRepo();
-    expect(await env.git.currentBranch('/repo')).toEqual(
-      await localGit.currentBranch(local('/repo')),
-    );
-    expect(await env.git.defaultBranch('/repo')).toEqual(
-      await localGit.defaultBranch(local('/repo')),
-    );
-    writeFileSync(local('/repo/b.txt'), 'b');
-    const changed = await env.git.changedPaths('/repo');
-    expect(changed).toEqual({ ok: true, value: ['b.txt'] });
-    expect(changed).toEqual(await localGit.changedPaths(local('/repo')));
-    expect(await env.git.ignoredEntries('/repo')).toEqual(
-      await localGit.ignoredEntries(local('/repo')),
-    );
-    expect(await env.git.aheadOfUpstream('/repo')).toEqual(
-      await localGit.aheadOfUpstream(local('/repo')),
-    );
-  });
+  it(
+    'gives the same values as the local module on the same folder',
+    async () => {
+      makeRepo();
+      expect(await env.git.currentBranch('/repo')).toEqual(
+        await localGit.currentBranch(local('/repo')),
+      );
+      expect(await env.git.defaultBranch('/repo')).toEqual(
+        await localGit.defaultBranch(local('/repo')),
+      );
+      writeFileSync(local('/repo/b.txt'), 'b');
+      const changed = await env.git.changedPaths('/repo');
+      expect(changed).toEqual({ ok: true, value: ['b.txt'] });
+      expect(changed).toEqual(await localGit.changedPaths(local('/repo')));
+      expect(await env.git.ignoredEntries('/repo')).toEqual(
+        await localGit.ignoredEntries(local('/repo')),
+      );
+      expect(await env.git.aheadOfUpstream('/repo')).toEqual(
+        await localGit.aheadOfUpstream(local('/repo')),
+      );
+    },
+    SLOW,
+  );
 
-  it('sends the same argument lists as the local module', async () => {
-    makeRepo();
-    await env.git.changedPaths('/repo');
-    const programs = transport.calls
-      .map((call) => splitWords(call.command))
-      .filter((words) => words.includes('git'));
-    expect(
-      programs.some(
-        (words) =>
-          words.slice(-5).join(' ') === 'git status --porcelain=v1 -z --untracked-files=all',
-      ),
-    ).toBe(true);
-  });
+  it(
+    'sends the same argument lists as the local module',
+    async () => {
+      makeRepo();
+      await env.git.changedPaths('/repo');
+      const programs = transport.calls
+        .map((call) => splitWords(call.command))
+        .filter((words) => words.includes('git'));
+      expect(
+        programs.some(
+          (words) =>
+            words.slice(-5).join(' ') === 'git status --porcelain=v1 -z --untracked-files=all',
+        ),
+      ).toBe(true);
+    },
+    SLOW,
+  );
 
-  it('exit 127 is git-missing', async () => {
-    makeRepo();
-    transport.script.noGit = true;
-    expect(await env.git.currentBranch('/repo')).toEqual({ ok: false, code: 'git-missing' });
-  });
+  it(
+    'exit 127 is git-missing',
+    async () => {
+      makeRepo();
+      transport.script.noGit = true;
+      expect(await env.git.currentBranch('/repo')).toEqual({ ok: false, code: 'git-missing' });
+    },
+    SLOW,
+  );
 
-  it('a folder that is not a repository is not-a-repo', async () => {
-    mkdirSync(local('/plain'), { recursive: true });
-    expect(await env.git.currentBranch('/plain')).toEqual({ ok: false, code: 'not-a-repo' });
-  });
+  it(
+    'a folder that is not a repository is not-a-repo',
+    async () => {
+      mkdirSync(local('/plain'), { recursive: true });
+      expect(await env.git.currentBranch('/plain')).toEqual({ ok: false, code: 'not-a-repo' });
+    },
+    SLOW,
+  );
 
-  it('a git call past its limit is stopped on the server and reports timeout', async () => {
-    mkdirSync(local('/repo'), { recursive: true });
-    transport.script.stall = true;
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    try {
-      const pending = env.git.currentBranch('/repo');
-      await vi.advanceTimersByTimeAsync(31_000);
-      expect(await pending).toEqual({ ok: false, code: 'timeout' });
-      expect(transport.calls.some((call) => call.command.startsWith('kill -KILL'))).toBe(true);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
+  it(
+    'a git call past its limit is stopped on the server and reports timeout',
+    async () => {
+      mkdirSync(local('/repo'), { recursive: true });
+      transport.script.stall = true;
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const pending = env.git.currentBranch('/repo');
+        await vi.advanceTimersByTimeAsync(31_000);
+        expect(await pending).toEqual({ ok: false, code: 'timeout' });
+        expect(transport.calls.some((call) => call.command.startsWith('kill -KILL'))).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+    SLOW,
+  );
 });
 
 describe('a lost connection: each call is a result, nothing throws, nothing runs locally (AC8)', () => {

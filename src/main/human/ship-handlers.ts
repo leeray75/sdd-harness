@@ -35,6 +35,8 @@ export interface ShipHandlersDeps {
    * for a build still saving its files and for another ship step (p9-fix-approve-start-race). Unset runs the work at once.
    */
   runStep?: (feature: string, work: () => Promise<HumanActionResult>) => Promise<HumanActionResult>;
+  /** The gate checks of approve-result, before its commit (p9-pilot-metrics, AC3). Unset does nothing. */
+  onGate?: (feature: string, checks: { specOk: boolean; head: string | null }) => unknown;
 }
 
 export interface ShipHandlers {
@@ -90,6 +92,7 @@ export function createShipHandlers(deps: ShipHandlersDeps): ShipHandlers {
         commitFormat: deps.commitFormat ?? DEFAULT_RULES.commitFormat,
         // Only approve-result carries a message (D60); the guard has checked it.
         ...(request.message === undefined ? {} : { message: request.message }),
+        onGate: (checks) => deps.onGate?.(request.feature, checks),
       });
     } catch {
       outcome = { ok: false, reason: ACTION_FAILED };

@@ -44,6 +44,8 @@ const IS_ROOT = typeof process.getuid === 'function' && process.getuid() === 0;
 const WRAPPED =
   (await chooseNetwork(process.platform, await probeNetwork(process.platform))).wrapper !== null;
 
+// The tests that start real git run many processes, and a Windows CI runner can stall, so the limit is generous (CI-2).
+const SLOW = 60_000;
 let base: string;
 let counter = 0;
 let scripts: string;
@@ -250,31 +252,35 @@ describe('AC6: the .git key files', () => {
 });
 
 describe('AC7: the reviewer reverts project files, the writer keeps them', () => {
-  it('reverts a source edit, a new file and a deletion for the reviewer, and keeps ignored and node_modules writes', async () => {
-    const root = fresh();
-    specFixture(root, true);
-    write(root, 'src/gone.ts', 'to be deleted');
-    write(root, '.gitignore', 'out.log\n');
-    const { events, context } = harvest('reviewer');
-    const result = await runCommandInRoot(
-      toolEnvironment(localEnvironment()),
-      root,
-      { program: process.execPath, args: [script('project-stub.cjs')] },
-      context,
-    );
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.output).toContain('reverted changes to project files');
-    expect(readFileSync(join(root, 'src/app.ts'), 'utf8')).toBe('export const a = 1;');
-    expect(existsSync(join(root, 'src/new.ts'))).toBe(false);
-    expect(readFileSync(join(root, 'src/gone.ts'), 'utf8')).toBe('to be deleted');
-    expect(readFileSync(join(root, 'node_modules/pkg/index.js'), 'utf8')).toBe('changed module');
-    expect(revertsOf(events)).toEqual([
-      'src/app.ts=restored',
-      'src/gone.ts=re-created',
-      'src/new.ts=deleted',
-    ]);
-  });
+  it(
+    'reverts a source edit, a new file and a deletion for the reviewer, and keeps ignored and node_modules writes',
+    async () => {
+      const root = fresh();
+      specFixture(root, true);
+      write(root, 'src/gone.ts', 'to be deleted');
+      write(root, '.gitignore', 'out.log\n');
+      const { events, context } = harvest('reviewer');
+      const result = await runCommandInRoot(
+        toolEnvironment(localEnvironment()),
+        root,
+        { program: process.execPath, args: [script('project-stub.cjs')] },
+        context,
+      );
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.output).toContain('reverted changes to project files');
+      expect(readFileSync(join(root, 'src/app.ts'), 'utf8')).toBe('export const a = 1;');
+      expect(existsSync(join(root, 'src/new.ts'))).toBe(false);
+      expect(readFileSync(join(root, 'src/gone.ts'), 'utf8')).toBe('to be deleted');
+      expect(readFileSync(join(root, 'node_modules/pkg/index.js'), 'utf8')).toBe('changed module');
+      expect(revertsOf(events)).toEqual([
+        'src/app.ts=restored',
+        'src/gone.ts=re-created',
+        'src/new.ts=deleted',
+      ]);
+    },
+    SLOW,
+  );
 
   it('keeps the same source edits for the writer', async () => {
     const root = fresh();

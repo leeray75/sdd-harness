@@ -21,6 +21,7 @@ export type ActionRun =
   | { kind: 'switcher' }
   | { kind: 'new-feature' }
   | { kind: 'add-project' }
+  | { kind: 'export-pilot-report' }
   | { kind: 'open'; projectId: string; feature: string };
 
 export interface ActionEntry {
@@ -123,6 +124,13 @@ export function actionEntries(facts: ActionMenuFacts): ActionEntry[] {
     label: 'Add project',
     shortcut: null,
     run: { kind: 'add-project' },
+  });
+  // The pilot report export runs the same save as the Usage and budgets tab's button (p9-pilot-metrics, AC11).
+  entries.push({
+    id: 'export-pilot-report',
+    label: 'Export pilot report',
+    shortcut: null,
+    run: { kind: 'export-pilot-report' },
   });
   if (inView !== null) {
     for (const open of inView.open) {

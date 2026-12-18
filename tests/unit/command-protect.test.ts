@@ -44,6 +44,8 @@ const HAS_SYMLINK = (() => {
 })();
 
 let base: string;
+// The tests that start real git run many processes, and a Windows CI runner can stall, so the limit is generous (CI-2).
+const SLOW = 60_000;
 let counter = 0;
 
 beforeAll(() => {
@@ -190,37 +192,49 @@ describe('snapshotForRun: the writer set', () => {
 });
 
 describe.skipIf(!HAS_GIT)('snapshotForRun: the reviewer set with git', () => {
-  it('holds every non-ignored project file, and not the ignored or node_modules files', async () => {
-    const root = freshRoot();
-    build(root, 'git');
-    write(root, 'out.log', 'ignored log');
-    write(root, 'build/app.js', 'ignored build');
-    write(root, 'node_modules/pkg/index.js', 'module');
-    const snapshot = mustSnapshot(
-      await snapshotForRun(toolEnvironment(localEnvironment()), {
-        root,
-        job: 'reviewer',
-        env: process.env,
-      }),
-    );
-    const keys = [...snapshot.saved.keys()];
-    expect(keys).toEqual(expect.arrayContaining(['src/app.ts', 'src/gone.ts', '.gitignore']));
-    expect(keys).not.toContain('out.log');
-    expect(keys.some((key) => key.startsWith('build/'))).toBe(false);
-    expect(keys.some((key) => key.startsWith('node_modules/'))).toBe(false);
-    expect(keys).not.toContain('.git/index');
-  });
+  it(
+    'holds every non-ignored project file, and not the ignored or node_modules files',
+    async () => {
+      const root = freshRoot();
+      build(root, 'git');
+      write(root, 'out.log', 'ignored log');
+      write(root, 'build/app.js', 'ignored build');
+      write(root, 'node_modules/pkg/index.js', 'module');
+      const snapshot = mustSnapshot(
+        await snapshotForRun(toolEnvironment(localEnvironment()), {
+          root,
+          job: 'reviewer',
+          env: process.env,
+        }),
+      );
+      const keys = [...snapshot.saved.keys()];
+      expect(keys).toEqual(expect.arrayContaining(['src/app.ts', 'src/gone.ts', '.gitignore']));
+      expect(keys).not.toContain('out.log');
+      expect(keys.some((key) => key.startsWith('build/'))).toBe(false);
+      expect(keys.some((key) => key.startsWith('node_modules/'))).toBe(false);
+      expect(keys).not.toContain('.git/index');
+    },
+    SLOW,
+  );
 
-  it('reads the ignored entries through git ls-files, as a read-only query', async () => {
-    const root = freshRoot();
-    build(root, 'git');
-    write(root, 'out.log', 'x');
-    write(root, 'build/app.js', 'ignored build');
-    const ignored = await gitIgnoredEntries(toolEnvironment(localEnvironment()), root, process.env);
-    expect(ignored).not.toBeNull();
-    expect(ignored?.has('out.log')).toBe(true);
-    expect(ignored?.has('build/')).toBe(true);
-  });
+  it(
+    'reads the ignored entries through git ls-files, as a read-only query',
+    async () => {
+      const root = freshRoot();
+      build(root, 'git');
+      write(root, 'out.log', 'x');
+      write(root, 'build/app.js', 'ignored build');
+      const ignored = await gitIgnoredEntries(
+        toolEnvironment(localEnvironment()),
+        root,
+        process.env,
+      );
+      expect(ignored).not.toBeNull();
+      expect(ignored?.has('out.log')).toBe(true);
+      expect(ignored?.has('build/')).toBe(true);
+    },
+    SLOW,
+  );
 });
 
 describe('snapshotForRun: the reviewer set without git', () => {
@@ -410,42 +424,46 @@ describe('restoreAfterRun: the writer', () => {
 });
 
 describe.skipIf(!HAS_GIT)('restoreAfterRun: the reviewer with git', () => {
-  it('reverts tracked and new non-ignored files, and keeps ignored, node_modules and .git/index changes', async () => {
-    const root = freshRoot();
-    build(root, 'git');
-    write(root, 'node_modules/pkg/index.js', 'module');
-    const snapshot = mustSnapshot(
-      await snapshotForRun(toolEnvironment(localEnvironment()), {
-        root,
-        job: 'reviewer',
-        env: process.env,
-      }),
-    );
-    await lockSpecFolder(toolEnvironment(localEnvironment()), snapshot);
+  it(
+    'reverts tracked and new non-ignored files, and keeps ignored, node_modules and .git/index changes',
+    async () => {
+      const root = freshRoot();
+      build(root, 'git');
+      write(root, 'node_modules/pkg/index.js', 'module');
+      const snapshot = mustSnapshot(
+        await snapshotForRun(toolEnvironment(localEnvironment()), {
+          root,
+          job: 'reviewer',
+          env: process.env,
+        }),
+      );
+      await lockSpecFolder(toolEnvironment(localEnvironment()), snapshot);
 
-    writeFileSync(join(root, 'src/app.ts'), 'edited by reviewer');
-    writeFileSync(join(root, 'src/new.ts'), 'new file');
-    unlinkSync(join(root, 'src/gone.ts'));
-    writeFileSync(join(root, 'out.log'), 'an ignored log');
-    mkdirSync(join(root, 'build'), { recursive: true });
-    writeFileSync(join(root, 'build/app.js'), 'ignored build output');
-    writeFileSync(join(root, 'node_modules/pkg/index.js'), 'changed module');
+      writeFileSync(join(root, 'src/app.ts'), 'edited by reviewer');
+      writeFileSync(join(root, 'src/new.ts'), 'new file');
+      unlinkSync(join(root, 'src/gone.ts'));
+      writeFileSync(join(root, 'out.log'), 'an ignored log');
+      mkdirSync(join(root, 'build'), { recursive: true });
+      writeFileSync(join(root, 'build/app.js'), 'ignored build output');
+      writeFileSync(join(root, 'node_modules/pkg/index.js'), 'changed module');
 
-    const result = await restoreAfterRun(toolEnvironment(localEnvironment()), snapshot);
-    expect(result.incomplete).toBe(false);
-    expect(readFileSync(join(root, 'src/app.ts'), 'utf8')).toBe('export const a = 1;');
-    expect(existsSync(join(root, 'src/new.ts'))).toBe(false);
-    expect(readFileSync(join(root, 'src/gone.ts'), 'utf8')).toBe('to be deleted');
-    expect(readFileSync(join(root, 'out.log'), 'utf8')).toBe('an ignored log');
-    expect(readFileSync(join(root, 'build/app.js'), 'utf8')).toBe('ignored build output');
-    expect(readFileSync(join(root, 'node_modules/pkg/index.js'), 'utf8')).toBe('changed module');
-    expect(recordsOf(result.records)).toEqual([
-      'src/app.ts=restored',
-      'src/gone.ts=re-created',
-      'src/new.ts=deleted',
-    ]);
-    expect(result.records.every((record) => record.area === 'project files')).toBe(true);
-  });
+      const result = await restoreAfterRun(toolEnvironment(localEnvironment()), snapshot);
+      expect(result.incomplete).toBe(false);
+      expect(readFileSync(join(root, 'src/app.ts'), 'utf8')).toBe('export const a = 1;');
+      expect(existsSync(join(root, 'src/new.ts'))).toBe(false);
+      expect(readFileSync(join(root, 'src/gone.ts'), 'utf8')).toBe('to be deleted');
+      expect(readFileSync(join(root, 'out.log'), 'utf8')).toBe('an ignored log');
+      expect(readFileSync(join(root, 'build/app.js'), 'utf8')).toBe('ignored build output');
+      expect(readFileSync(join(root, 'node_modules/pkg/index.js'), 'utf8')).toBe('changed module');
+      expect(recordsOf(result.records)).toEqual([
+        'src/app.ts=restored',
+        'src/gone.ts=re-created',
+        'src/new.ts=deleted',
+      ]);
+      expect(result.records.every((record) => record.area === 'project files')).toBe(true);
+    },
+    SLOW,
+  );
 });
 
 describe('restoreAfterRun: the reviewer without git', () => {

@@ -23,7 +23,9 @@ describe('the Activity log region (G6, O4)', () => {
     expect(source).not.toMatch(/setReadState/);
     const page = read('src/renderer/builds/BuildsPage.tsx');
     expect(page).toMatch(/const activityRead = activity !== null && activity\.key === key;/);
-    expect(page).toMatch(/<ActivityLog records=\{activityRecords\} read=\{activityRead\} \/>/);
+    expect(page).toMatch(
+      /<ActivityLog records=\{activityRecords\} read=\{activityRead\} marks=\{pilotMarks\} \/>/,
+    );
   });
 
   it('keys each line by its record, not by its place', () => {

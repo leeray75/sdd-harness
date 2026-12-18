@@ -44,6 +44,9 @@ import { createUsageStore } from './usage/store';
 import { createUsageSettingsStore, USAGE_SETTINGS_FILE_NAME } from './usage/settings';
 import { createBudgetWatch, type BudgetWatch } from './usage/budgets';
 import { createUsagePageCalls, type UsagePageCalls } from './usage/page-calls';
+import { createPilotStore, PILOT_FILE_NAME, writeReportFile, type PilotStore } from './pilot/store';
+import { createPilotCalls, type PilotCalls } from './pilot/calls';
+import { pilotOsNameOf } from '../shared/pilot-metrics';
 
 /** How often an idle app checks whether the local month has changed (p9 G4): within an hour, as the plan says. */
 const USAGE_MONTH_CHECK_MS = 60 * 60 * 1000;
@@ -84,7 +87,8 @@ import { applyNavigationGuards, isTrustedSender } from './security';
 import { specStateOf } from './policy/context';
 import { createBuildCalls, type BuildCalls } from './workflow/build-calls';
 import { readFeatureDocs } from './workflow/feature-docs';
-import { approvalOf, scanSpecFoldersWithLock } from './workflow/spec-lock';
+import { approvalOf, readSpecState, scanSpecFoldersWithLock } from './workflow/spec-lock';
+import { createPilotHooks, type PilotHooks } from './pilot/hooks';
 import { createSpecLockWatcher, type SpecLockWatcher } from './workflow/spec-watch';
 import { createFeatureDocsCalls, type FeatureDocsCalls } from './workflow/feature-docs-calls';
 import { createNextFeatureCalls, type NextFeatureCalls } from './workflow/next-feature-calls';
@@ -668,6 +672,25 @@ function registerIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.usageRemoveBudget, (event: IpcMainInvokeEvent, raw: unknown) =>
     usagePageCallsOrThrow().removeBudget(buildSender(event), raw),
   );
+  // The pilot metrics (p9-pilot-metrics, D73): each call checks the sender and the exact input in main.
+  ipcMain.handle(IPC_CHANNELS.pilotRead, (event: IpcMainInvokeEvent) =>
+    pilotCallsOrThrow().read(buildSender(event)),
+  );
+  ipcMain.handle(IPC_CHANNELS.pilotSaveBaseline, (event: IpcMainInvokeEvent, raw: unknown) =>
+    pilotCallsOrThrow().saveBaseline(buildSender(event), raw),
+  );
+  ipcMain.handle(IPC_CHANNELS.pilotMark, (event: IpcMainInvokeEvent, raw: unknown) =>
+    pilotCallsOrThrow().markBlocked(buildSender(event), raw),
+  );
+  ipcMain.handle(IPC_CHANNELS.pilotFirstShipAsked, (event: IpcMainInvokeEvent, raw: unknown) =>
+    pilotCallsOrThrow().firstShipAsked(buildSender(event), raw),
+  );
+  ipcMain.handle(IPC_CHANNELS.pilotFirstShipAnswer, (event: IpcMainInvokeEvent, raw: unknown) =>
+    pilotCallsOrThrow().answerFirstShip(buildSender(event), raw),
+  );
+  ipcMain.handle(IPC_CHANNELS.pilotExport, (event: IpcMainInvokeEvent) =>
+    pilotCallsOrThrow().exportReport(buildSender(event)),
+  );
   ipcMain.handle(IPC_CHANNELS.usageWarnings, (event: IpcMainInvokeEvent) =>
     usagePageCallsOrThrow().warnings(buildSender(event)),
   );
@@ -923,6 +946,38 @@ function usagePageCallsOrThrow(): UsagePageCalls {
   return usagePageCalls;
 }
 
+/** The pilot metrics calls (p9-pilot-metrics, D73), set up with the usage store. */
+let pilotCalls: PilotCalls | null = null;
+
+function pilotCallsOrThrow(): PilotCalls {
+  if (pilotCalls === null) throw new Error('the projects are not set up yet');
+  return pilotCalls;
+}
+
+/** The pilot record store (p9-pilot-metrics, D73): the first start and the events the hooks save. */
+let pilotStore: PilotStore | null = null;
+
+/** The pilot event hooks (p9-pilot-metrics, AC2, AC3), set up with the store. Each hook is a no-op until then. */
+let pilotHooks: PilotHooks | null = null;
+
+/** Tells the window that the pilot record changed (AC9, AC7). */
+function pushPilotChanged(): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(EVENT_CHANNELS.pilotChanged);
+  }
+}
+
+/** The save dialog of the pilot report (AC10). Opened only from the export call; a cancel or no window gives null. */
+async function chooseReportPath(defaultName: string): Promise<string | null> {
+  if (!mainWindow || mainWindow.isDestroyed()) return null;
+  const result = await dialog.showSaveDialog(mainWindow, {
+    defaultPath: defaultName,
+    filters: [{ name: 'Markdown', extensions: ['md'] }],
+  });
+  if (result.canceled) return null;
+  return result.filePath ?? null;
+}
+
 /** The spike agent's live context reads the dev project's watcher (D36), set up with the registry. */
 let devWatcher: SpecLockWatcher | null = null;
 
@@ -1040,6 +1095,27 @@ async function setUpProjects(): Promise<void> {
     },
   });
   await usageSettings.load();
+  // The pilot record (p9-pilot-metrics, D73): on this computer only, in app data, written as the usage settings are.
+  pilotStore = createPilotStore({
+    filePath: join(app.getPath('userData'), PILOT_FILE_NAME),
+    logger: log,
+    onChange: () => pushPilotChanged(),
+  });
+  await pilotStore.load();
+  pilotCalls = createPilotCalls({
+    isTrustedSender: senderOf,
+    store: pilotStore,
+    usage: async () => (await usageStore.read()).records,
+    now: () => Date.now(),
+    appVersion: () => app.getVersion(),
+    osName: () => pilotOsNameOf(process.platform),
+    chooseReportPath,
+    writeReport: writeReportFile,
+    push: pushPilotChanged,
+    log,
+  });
+  pilotHooks = createPilotHooks({ store: pilotStore, now: () => Date.now(), log });
+  await pilotHooks.start();
   // The budget watch (G4): reads the records once, then counts each batch. It tells the window when the warnings change (G8),
   // and checks the local month every hour while the app is idle.
   budgetWatch = createBudgetWatch({
@@ -1174,6 +1250,8 @@ async function setUpProjects(): Promise<void> {
         commitFormat: project.rules.commitFormat,
         // A closed feature's build activity log is deleted (p7-activity-log, D62).
         onClosed: (feature) => activityStore.remove(project.id, feature),
+        // The gate checks of approve-result, before the commit (p9-pilot-metrics, AC3, D73).
+        onGate: (feature, checks) => pilotHooks?.gateChecks(project.id, feature, checks),
         // The whole call waits for the feature's build to finish saving and for another ship step (p9-fix-approve-start-race).
         runStep: (feature, work) =>
           buildCalls === null ? work() : buildCalls.shipStep(project.id, feature, work),
@@ -1352,6 +1430,8 @@ async function setUpProjects(): Promise<void> {
   humanActions.register('approve-result', async (request) => {
     const result = await approveResultHandler(request);
     if (result.ok || result.reason === SHIP_REASONS.pushKept) {
+      // The approval stood: the gate checks taken before the commit are saved (p9-pilot-metrics, AC2, AC3).
+      await pilotHooks?.resultApproved(request.project, request.feature);
       const linked = sessionStore.findByFeature(request.project, request.feature);
       const view = linked === null ? null : sessionStore.read(request.project, linked.id);
       const approvedSince = view !== null && 'items' in view && hasApprovalSinceBuild(view.items);
@@ -1365,6 +1445,9 @@ async function setUpProjects(): Promise<void> {
   humanActions.register('mark-done', async (request) => {
     const result = await markDoneHandler(request);
     if (result.ok || result.reason === SHIP_REASONS.pushKeptClose) {
+      // The pilot record is saved before the receipt: the receipt mounts the shipped card, which asks the first-ship
+      // question at once, and the question must find the done event (p9-pilot-metrics, AC4, R1-1).
+      await pilotHooks?.done(request.project, request.feature);
       await appendShipReceipt(request.project, request.feature, 'marked-done');
     }
     return result;
@@ -1376,6 +1459,10 @@ async function setUpProjects(): Promise<void> {
     registry: createdRegistry,
     scan: scanSpecFoldersWithLock,
     serverName: (serverId) => servers.get(serverId)?.name ?? null,
+    // The spec-ready hook (p9-pilot-metrics, AC2): a feature whose stage offers Approve spec is marked once.
+    onFolders: (projectId, folders) => {
+      void pilotHooks?.specFolders(projectId, folders);
+    },
     now: () => Date.now(),
     onChanged: () => {
       if (mainWindow && !mainWindow.isDestroyed()) {
@@ -1421,7 +1508,14 @@ async function setUpProjects(): Promise<void> {
     },
     ticketSourceOf: (projectId) => trackerService.ticketSource(projectId),
     sessions: runStore,
-    activity: activityStore,
+    // Each refused build tool call is also saved in the pilot record (p9-pilot-metrics, AC2), with the same time.
+    activity: {
+      ...activityStore,
+      record: (project, feature, record) => {
+        activityStore.record(project, feature, record);
+        void pilotHooks?.activity(record);
+      },
+    },
     usage: usageStore,
     prices: () => usageSettings.prices(),
     health,
@@ -1470,12 +1564,32 @@ async function setUpProjects(): Promise<void> {
     },
     log,
   });
+  /**
+   * The pilot record's spec-approved event (p9-pilot-metrics, AC2): the lock's approval time, and the branch head at that
+   * moment for the gate checks (AC3). Best effort: a project that cannot be reached records nothing.
+   */
+  async function recordSpecApproved(projectId: string, feature: string): Promise<void> {
+    const env = createdRegistry.environmentOf(projectId);
+    const root = createdRegistry.buildOptionsFor(projectId)?.root;
+    if (env === null || root === undefined) return;
+    try {
+      const head = await env.git.headCommit(root);
+      const lock = await readSpecState(env, root);
+      const parsed = lock.kind === 'ok' ? Date.parse(lock.state.approvedAt) : Number.NaN;
+      const approvedAt = Number.isFinite(parsed) ? parsed : Date.now();
+      await pilotHooks?.specApproved(projectId, feature, approvedAt, head.ok ? head.value : null);
+    } catch {
+      log.error('pilot metrics: the spec approval could not be recorded');
+    }
+  }
+
   // approve-spec: the amber receipt as before (D58), then a build waiting for its revision resumes with Mode 3 (D59).
   const approveSpec = createdRegistry.handlerFor('approve-spec');
   humanActions.register('approve-spec', async (request) => {
     const result = await approveSpec(request);
     if (result.ok) {
       await appendApprovedSpecReceipt(request.project, request.feature);
+      await recordSpecApproved(request.project, request.feature);
       buildCallsOrThrow().resumeAfterApproval(request.project, request.feature);
     }
     return result;

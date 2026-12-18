@@ -117,3 +117,16 @@
   font-size: var(--size-meta);
   color: var(--text-muted);
 }
+
+/* The wrongly-blocked mark of a refused line (p9-pilot-metrics, AC7): the button sits on its own row under the text. */
+.activity-log__mark-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-6);
+  margin-top: var(--space-4);
+}
+
+.activity-log__mark-state {
+  color: var(--text-muted);
+}
