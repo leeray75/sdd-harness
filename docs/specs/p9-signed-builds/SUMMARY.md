@@ -87,6 +87,10 @@ Every file git shows matches `changes.md`. The untracked `bash.exe.stackdump` is
 
 No findings. R1-1 and R1-2 are resolved, the dry-run path still runs, and the reviewer accepted the R1-3 rejection.
 
+### CI fix after the push (PASS)
+
+CI-1 (major): the bare `release/` rule in `.gitignore` and `.prettierignore` also matched `scripts/release/`, so the first push left out the release module, and CI failed. The rule is now `/release/` in both files. The implementor accepted and fixed it, and the reviewer confirmed with `git check-ignore`. This round was requested after the result was approved, so it does not count toward the 3-round limit.
+
 ## Spec revisions
 
 none

@@ -21,6 +21,11 @@ Respawns: none
 | --- | --- | --- | --- | --- | --- |
 | (none) | | | | R1-1 and R1-2 resolved; dry-run path still runs (only the step inside `create-draft` is skipped); R1-3 rejection accepted | |
 
+## User-requested round after the push: CI fix (PASS)
+| Finding | Severity | Location | Implementor decision | Reasoning | Action |
+| --- | --- | --- | --- | --- | --- |
+| CI-1 (bare `release/` ignore rule hid `scripts/release/`; CI typecheck and unit tests failed on PR 75) | major | .gitignore, .prettierignore | ACCEPT | The pattern matched any `release` folder | Anchored to `/release/` in both files; Prettier then formatted the two release modules (content unchanged). Reviewer confirmed with `git check-ignore` |
+
 ## Spec problems
 - none
 

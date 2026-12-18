@@ -16,3 +16,5 @@
 | `docs/phases/phase-09-usage-and-pilot.md` | edited | Definition of done now reads that pilot builds install on all three OSes, signed when the accounts exist (D74) (AC9). | T4 |
 | `docs/phases/phase-09-progress.md` | edited | Follow-ups for row 6: the macOS auto-update limit for row 7, the dry-run-from-default-branch note, and the first tag as the real check. Row 6 status left pending until the merge (AC9). | T4 |
 | `docs/specs/p9-signed-builds/tasks.md` | edited | Ticked T1 to T5 after each check passed. | T1, T2, T3, T4, T5 |
+| `.gitignore` | edited | `release/` changed to `/release/` so only electron-builder's root output folder is ignored; the bare pattern also matched `scripts/release/`, so those files were never committed (CI-1). | CI-1, round 1 (CI fix) |
+| `.prettierignore` | edited | Same anchoring as `.gitignore`, so Prettier checks `scripts/release/` too (CI-1). | CI-1, round 1 (CI fix) |
