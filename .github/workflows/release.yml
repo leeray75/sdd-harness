@@ -122,6 +122,10 @@ jobs:
           PUBLISH: ${{ inputs.dry_run && 'never' || 'always' }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # An empty signing variable is removed, as in the macOS step, so electron-builder builds unsigned.
+          for v in WIN_CSC_LINK WIN_CSC_KEY_PASSWORD; do
+            [ -n "${!v:-}" ] || unset "$v"
+          done
           node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-ts-resolve.mjs \
             scripts/release/cli.ts signing-record --os windows --out "$RUNNER_TEMP/signing-windows.json"
           pnpm exec electron-builder --win --publish "$PUBLISH"
@@ -150,6 +154,11 @@ jobs:
             export APPLE_API_KEY="$RUNNER_TEMP/AuthKey.p8"
             printf '%s' "$APPLE_API_KEY_TEXT" > "$APPLE_API_KEY"
           fi
+          # electron-builder treats a variable that is defined but empty as a value (CSC_LINK='' is read as a path
+          # and fails the build), so an empty signing variable is removed before the build.
+          for v in CSC_LINK CSC_KEY_PASSWORD CSC_IDENTITY_AUTO_DISCOVERY APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER; do
+            [ -n "${!v:-}" ] || unset "$v"
+          done
           node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-ts-resolve.mjs \
             scripts/release/cli.ts signing-record --os macos --out "$RUNNER_TEMP/signing-macos.json"
           pnpm exec electron-builder --mac --publish "$PUBLISH"

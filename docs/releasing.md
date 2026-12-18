@@ -39,7 +39,7 @@ A dry run needs no tag.
 
 ## Signing secrets
 
-Add each secret under the repository's Settings, Secrets and variables, Actions. The workflow reads only whether a secret is set and never prints its value. A secret that is empty counts as not set.
+Add each secret under the repository's Settings, Secrets and variables, Actions. The workflow reads only whether a secret is set and never prints its value. A secret that is empty counts as not set. The build steps remove any empty signing variable before electron-builder runs, because electron-builder reads a `CSC_LINK` that is defined but empty as a file path and fails.
 
 | Secret                 | Used for                                                                                                                       |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------ |

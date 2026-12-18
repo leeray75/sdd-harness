@@ -26,6 +26,11 @@ Respawns: none
 | --- | --- | --- | --- | --- | --- |
 | CI-1 (bare `release/` ignore rule hid `scripts/release/`; CI typecheck and unit tests failed on PR 75) | major | .gitignore, .prettierignore | ACCEPT | The pattern matched any `release` folder | Anchored to `/release/` in both files; Prettier then formatted the two release modules (content unchanged). Reviewer confirmed with `git check-ignore` |
 
+## User-requested round after the merge: dry-run fix (PASS)
+| Finding | Severity | Location | Implementor decision | Reasoning | Action |
+| --- | --- | --- | --- | --- | --- |
+| DR-1 (AC8 dry run 50360966578 on main failed macOS: an empty `CSC_LINK` was read as a path) | major | .github/workflows/release.yml | ACCEPT | A defined-but-empty signing variable is still read by electron-builder | The macOS and Windows build steps unset each empty signing variable before electron-builder; one sentence in docs/releasing.md |
+
 ## Spec problems
 - none
 
