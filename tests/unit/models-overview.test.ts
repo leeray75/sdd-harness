@@ -9,6 +9,7 @@ import {
   labelOf,
   modelCountText,
   providerCards,
+  SAME_MODEL_NOTE,
   statusOf,
   TOOL_ROWS,
   toolDisagreements,
@@ -251,7 +252,7 @@ describe('Who does what rows (G2)', () => {
     expect(rows.map((row) => row.note)).toEqual([
       'Needs long context and tools',
       'Needs tools to edit and run tests',
-      'Must differ from the writer',
+      'Needs tools to read code and run tests',
       'Reads files and tickets for the other jobs',
     ]);
     expect(rows.every((row) => !row.warning)).toBe(true);
@@ -295,7 +296,7 @@ describe('Who does what rows (G2)', () => {
     ).toBe('Its provider was removed');
   });
 
-  it('warns "Must differ from the writer" for a reviewer that equals the writer', () => {
+  it('shows the plain same-model note, not a warning, for a reviewer that equals the writer (D76)', () => {
     const same = { provider: 'p-anthropic', model: 'm' };
     const backup = { provider: 'p-anthropic', model: 'b' };
     const row = rowOf(
@@ -305,11 +306,36 @@ describe('Who does what rows (G2)', () => {
       }),
       'reviewer',
     );
-    expect(row.note).toBe('Must differ from the writer');
-    expect(row.warning).toBe(true);
+    expect(row.note).toBe(SAME_MODEL_NOTE);
+    expect(row.note).toBe(
+      'Same model as Writes code. A different model gives a more independent review.',
+    );
+    expect(row.warning).toBe(false);
   });
 
-  it('does not warn "Must differ from the writer" for a reviewer that differs, or with no writer', () => {
+  it('keeps the warnings first for a reviewer on the writer model, and shows no note for a reviewer that differs', () => {
+    const same = { provider: 'p-anthropic', model: 'm' };
+    const removed = rowOf(
+      snapshotOf([hosted()], {
+        writer: { model: same, backup: { provider: 'p-anthropic', model: 'b' } },
+        reviewer: { model: same, backup: { provider: 'gone', model: 'b' } },
+      }),
+      'reviewer',
+    );
+    expect(removed.note).toBe('Its provider was removed');
+    expect(removed.warning).toBe(true);
+    const backupSame = rowOf(
+      snapshotOf([hosted()], {
+        writer: { model: same, backup: same },
+        reviewer: { model: same, backup: same },
+      }),
+      'reviewer',
+    );
+    expect(backupSame.note).toBe('Backup is the same model');
+    expect(backupSame.warning).toBe(true);
+  });
+
+  it('gives the reviewer its usual note when the reviewer differs from the writer, or there is no writer', () => {
     const backup = { provider: 'p-anthropic', model: 'b' };
     const differ = rowOf(
       snapshotOf([hosted()], {
@@ -318,6 +344,7 @@ describe('Who does what rows (G2)', () => {
       }),
       'reviewer',
     );
+    expect(differ.note).toBe('Needs tools to read code and run tests');
     expect(differ.warning).toBe(false);
     const noWriter = rowOf(
       snapshotOf([hosted()], {
@@ -325,6 +352,7 @@ describe('Who does what rows (G2)', () => {
       }),
       'reviewer',
     );
+    expect(noWriter.note).toBe('Needs tools to read code and run tests');
     expect(noWriter.warning).toBe(false);
   });
 

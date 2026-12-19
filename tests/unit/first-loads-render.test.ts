@@ -195,6 +195,7 @@ describe('step 3 list (G4, AC4)', () => {
       onTest: noop,
       onRetry: noop,
       onJobTick: noop,
+      onSameTick: noop,
       onSave: noop,
       onBack: noop,
     };

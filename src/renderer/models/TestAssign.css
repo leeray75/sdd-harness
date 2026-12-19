@@ -189,6 +189,20 @@
   color: var(--text-muted);
 }
 
+/* The Reviews code card's "Use the same model as Writes code" checkbox (D76): a real input with its label, beside the line. */
+.test-assign__same {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  font-size: var(--size-meta);
+}
+
+/* The note when the reviewer is the writer's model (D76): plain text in the muted colour, never an alert. */
+.test-assign__note {
+  font-size: var(--size-meta);
+  color: var(--text-muted);
+}
+
 .test-assign__alert {
   margin: 0;
   color: var(--red-text);

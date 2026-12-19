@@ -1,7 +1,7 @@
-// The test-and-assign step's shared types and derivation (p8-test-and-assign, D66). The call answers the window
+// The test-and-assign step's shared types and derivation (p8-test-and-assign, D66; the reviewer rule of D76). The call answers the window
 // receives, the assignment change Save and use sends, and the pure functions that turn a model's test summary into
-// its "Good for" label, the jobs' suggested models, the job card lines and the changes Save and use applies. Shared by
-// both sides, so it imports only from src/shared/ and no Node, Electron or DOM API.
+// its "Good for" label, the jobs' suggested models, the Reviews code choice, the job card lines and the changes Save
+// and use applies. Shared by both sides, so it imports only from src/shared/ and no Node, Electron or DOM API.
 
 import { JOB_IDS, type JobId } from './agent-protocol';
 import {
@@ -50,10 +50,13 @@ export const SUGGESTION_REASONS: Readonly<
   Record<'writer' | 'reviewer' | 'planner' | 'reader', string>
 > = {
   writer: 'No model here passed all three tests',
-  reviewer: 'No other model here passed Use tools',
+  reviewer: 'No model here passed Use tools',
   planner: 'No model here passed all planning tests',
   reader: 'No model here has the context to read big files',
 };
+
+/** The checkbox on the Reviews code card that picks the writer's model instead of the first suggestion (D76). */
+export const SAME_MODEL_TICK_TEXT = 'Use the same model as Writes code';
 
 /**
  * The "Good for" label of a summary (D66): all three passed is writing code; chat and tool use passed and the edit
@@ -86,7 +89,7 @@ function rankOf(a: ModelProbeSummary, b: ModelProbeSummary): number {
 /** One job's suggestion: the model, or null with the job's fixed reason when no tested model qualifies. */
 export type JobSuggestion = { ref: ModelRef; reason: null } | { ref: null; reason: string };
 
-/** The qualifying test per job (G6). The reviewer's test also excludes the writer's suggested model. */
+/** The qualifying test per job (G6). A reviewer qualifies with Chat and Use tools (D66, unchanged by D76). */
 function qualifies(
   job: 'writer' | 'reviewer' | 'planner' | 'reader',
   summary: ModelProbeSummary,
@@ -106,13 +109,48 @@ function qualifies(
   }
 }
 
+/** Whether two references name the same provider and model. */
+export function sameRef(a: ModelRef, b: ModelRef): boolean {
+  return a.provider === b.provider && a.model === b.model;
+}
+
 /**
- * The suggested model of each job (G6): the fastest tested model that qualifies, ties going to the tested order. A
- * tested model whose provider is no longer saved is not suggested. The reviewer's suggestion is never the writer's.
+ * Whether a model qualifies to review (D76, the rule of D66): it was tested here, its provider is still saved, and it
+ * passed Chat and Use tools.
+ */
+export function qualifiesToReview(
+  ref: ModelRef,
+  tested: readonly TestedModel[],
+  providers: readonly { id: string }[],
+): boolean {
+  if (!providers.some((provider) => provider.id === ref.provider)) return false;
+  return tested.some((entry) => sameRef(entry.ref, ref) && qualifies('reviewer', entry.summary));
+}
+
+/**
+ * The model the writer will have after Save and use (D76): its suggestion when Writes code is ticked and has one;
+ * otherwise its saved model; otherwise its suggestion; otherwise none.
+ */
+export function writerModelOf(
+  writerSuggestion: ModelRef | null,
+  writerTicked: boolean,
+  savedWriter: ModelRef | null,
+): ModelRef | null {
+  if (writerTicked && writerSuggestion !== null) return writerSuggestion;
+  return savedWriter ?? writerSuggestion;
+}
+
+/**
+ * The suggested model of each job (G6, D76): the fastest tested model that qualifies, ties going to the tested order. A
+ * tested model whose provider is no longer saved is not suggested. The reviewer's first suggestion is the fastest
+ * qualifying model that is not the writer's model (see writerModelOf); when there is none, it is the fastest qualifying
+ * model, which is then the writer's model. The writer's suggestion does not depend on the reviewer.
  */
 export function suggestionsOf(
   tested: readonly TestedModel[],
   providers: readonly { id: string }[],
+  assignments: Pick<Assignments, 'writer'> = { writer: { model: null, backup: null } },
+  writerTicked = false,
 ): Record<JobId, JobSuggestion> {
   const saved = tested.filter((entry) => providers.some((p) => p.id === entry.ref.provider));
   // Stable sort: equal speeds keep the tested order.
@@ -121,27 +159,73 @@ export function suggestionsOf(
     job: 'writer' | 'reviewer' | 'planner' | 'reader',
     exclude: ModelRef | null,
   ): JobSuggestion => {
-    const pick = bySpeed.find(
+    const other = bySpeed.find(
       (entry) =>
         qualifies(job, entry.summary) && !(exclude !== null && sameRef(exclude, entry.ref)),
     );
+    // The reviewer falls back to the writer's model when no other model qualifies (D76).
+    const pick =
+      other ??
+      (job === 'reviewer' ? bySpeed.find((entry) => qualifies(job, entry.summary)) : undefined);
     return pick === undefined
       ? { ref: null, reason: SUGGESTION_REASONS[job] }
       : { ref: pick.ref, reason: null };
   };
   const writer = fastest('writer', null);
-  const reviewer = fastest('reviewer', writer.ref);
+  const writerModel = writerModelOf(writer.ref, writerTicked, assignments.writer.model);
   return {
     planner: fastest('planner', null),
     writer,
-    reviewer,
+    reviewer: fastest('reviewer', writerModel),
     reader: fastest('reader', null),
   };
 }
 
-/** Whether two references name the same provider and model. */
-export function sameRef(a: ModelRef, b: ModelRef): boolean {
-  return a.provider === b.provider && a.model === b.model;
+/** The Reviews code choice and the suggestions the card and Save and use both read (D76). */
+export interface TestAssignPlan {
+  /** Each job's suggestion. The reviewer's is the model Reviews code would save (the writer's when the choice is on). */
+  suggestions: Record<JobId, JobSuggestion>;
+  /** The writer's model after Save and use, or null. */
+  writerModel: ModelRef | null;
+  /** Whether the checkbox "Use the same model as Writes code" is shown: it is hidden unless it can change the choice. */
+  sameOffered: boolean;
+  /** Whether the Reviews code card saves the writer's model: the checkbox is shown and ticked. */
+  sameOn: boolean;
+  /** Whether the note shows: the model Reviews code would save is the writer's model. */
+  note: boolean;
+}
+
+/**
+ * The one pure rule of the Reviews code choice (D76, AC6). The card's line, its note and Save and use all read this result.
+ * The checkbox's visibility compares the writer's model with the first suggestion, not with the final model, so it stays
+ * visible once ticked. While it is hidden, its state has no effect.
+ */
+export function testAssignPlanOf(
+  tested: readonly TestedModel[],
+  providers: readonly { id: string }[],
+  assignments: Pick<Assignments, 'writer'>,
+  writerTicked: boolean,
+  sameTicked: boolean,
+): TestAssignPlan {
+  const first = suggestionsOf(tested, providers, assignments, writerTicked);
+  const writerModel = writerModelOf(first.writer.ref, writerTicked, assignments.writer.model);
+  const firstReviewer = first.reviewer.ref;
+  const sameOffered =
+    writerModel !== null &&
+    firstReviewer !== null &&
+    qualifiesToReview(writerModel, tested, providers) &&
+    !sameRef(writerModel, firstReviewer);
+  const sameOn = sameOffered && sameTicked;
+  const reviewer: JobSuggestion =
+    sameOn && writerModel !== null ? { ref: writerModel, reason: null } : first.reviewer;
+  const note = reviewer.ref !== null && writerModel !== null && sameRef(reviewer.ref, writerModel);
+  return {
+    suggestions: { ...first, reviewer },
+    writerModel,
+    sameOffered,
+    sameOn,
+    note,
+  };
 }
 
 /**
