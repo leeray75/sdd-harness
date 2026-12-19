@@ -217,7 +217,7 @@ jobs:
           node-version-file: .nvmrc
 
       - name: Get the signing records of the three builds
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           pattern: signing-*
           path: signing
@@ -225,7 +225,7 @@ jobs:
 
       - name: Get the installers from the build artifacts (dry run)
         if: ${{ inputs.dry_run }}
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           pattern: installers-*
           path: installers
