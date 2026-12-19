@@ -105,7 +105,7 @@ Every row is done and merged. Two of the four items hold, and two need a person 
 
 - **F7 acceptance criteria: hold.** Tokens and cost per feature, job and model, with private servers showing tokens only (`tests/unit/usage-totals.test.ts`, `usage-meter.test.ts`, `usage-page.test.ts`), and the optional monthly budget with its warning from exactly 80% (`usage-page.test.ts`, `usage-budgets.test.ts`, `usage-warning-bar.test.ts`). The comparison with a vendor's own usage page is still a manual check (follow-ups, row 1).
 - **The pilot can measure every metric in the PRD success table: holds.** All five are in the Pilot metrics section and the report (`docs/pilot-metrics.md`, `tests/unit/pilot-metrics.test.ts`). The baseline for metric 2 is the user's two-week measure and has not been taken yet.
-- **Pilot builds install on all three OSes: open.** The installers were built by dry run 50363490932, but none has been installed or started. That run is also older than row 7, so no installer with `electron-updater` in it has been built by the release workflow yet. Steps 1 to 3 of `docs/pilot-checklist.md`.
+- **Pilot builds install on all three OSes: open.** The installers, with the updater in them, were built on `main` at `d853b5c` by [dry run 50423982145](https://github.com/leeray75/sdd-harness/actions/runs/50423982145): seven installers, all unsigned, with their checksums. None has been installed or started yet. Steps 1 to 3 of `docs/pilot-checklist.md`.
 - **Installed builds learn of a newer release: built, not seen in a real install.** Unit tests and the e2e walk cover it with a fake updater. The real update needs two published releases, and none exists yet. Steps 5 and 6 of `docs/pilot-checklist.md`.
 
 ## Phase summary
