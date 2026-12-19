@@ -54,6 +54,7 @@
     "tests/unit/gallery-states-render.test.ts",
     "tests/unit/action-menu-render.test.ts",
     "tests/unit/announcer.test.ts",
-    "tests/unit/log-regions.test.ts"
+    "tests/unit/log-regions.test.ts",
+    "tests/unit/update-bar-render.test.ts"
   ]
 }

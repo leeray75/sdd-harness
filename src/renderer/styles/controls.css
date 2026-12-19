@@ -165,7 +165,8 @@
 .add-card:not(.add-card--selected):not(.add-card--unavailable):hover:not(:has(:disabled)),
 .server-dialog__choice:hover:not(:has(:disabled)),
 .picker__row:hover:not(:has(:disabled)),
-.question-card__option:hover:not(:has(:disabled)) {
+.question-card__option:hover:not(:has(:disabled)),
+.updates__check:hover:not(:has(:disabled)) {
   background: var(--bg-raised);
 }
 
@@ -179,7 +180,8 @@
 .add-card:not(.add-card--selected):not(.add-card--unavailable):active:not(:has(:disabled)),
 .server-dialog__choice:active:not(:has(:disabled)),
 .picker__row:active:not(:has(:disabled)),
-.question-card__option:active:not(:has(:disabled)) {
+.question-card__option:active:not(:has(:disabled)),
+.updates__check:active:not(:has(:disabled)) {
   background: var(--bg-chip);
 }
 

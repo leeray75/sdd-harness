@@ -15,6 +15,10 @@ import { modalIsOpen } from './shell/modal-open';
 import type { ActionEntry } from '../shared/action-menu';
 import { ModelsPage, type ModelsTab } from './models/ModelsPage';
 import { UsageWarningBar } from './shell/UsageWarningBar';
+import { UpdateBar, updateNotesOf } from './shell/UpdateBar';
+import { useUpdateCheck, useUpdateSnapshot } from './shell/use-update';
+import { StatusLine } from './shell/StatusLine';
+import { barOf } from '../shared/app-update';
 import { exportPilotReport } from './shell/pilot-export';
 import { TitleBar } from './TitleBar';
 import { WorkspaceScreen, type WorkspaceCommand } from './workspace/WorkspaceScreen';
@@ -69,6 +73,13 @@ export function App() {
   const [usageWarnings, setUsageWarnings] = useState<BudgetWarning[]>([]);
   const [usageSeen, setUsageSeen] = useState<ReadonlySet<string>>(() => new Set());
   const [modelsTab, setModelsTab] = useState<ModelsTab>('providers');
+  // The app update (p9-auto-update, AC6): the snapshot is read at start and followed on each change. Dismiss keeps the
+  // version it was pressed for, so the bar stays hidden until a newer version is offered.
+  const updateSnapshot = useUpdateSnapshot();
+  const [updateDismissed, setUpdateDismissed] = useState<string | null>(null);
+  const updateBar = updateSnapshot === null ? null : barOf(updateSnapshot, updateDismissed);
+  // The menu's Check for updates (AC7): its result shows in the status line below the bar.
+  const menuCheck = useUpdateCheck(updateSnapshot);
   useEffect(() => {
     const gate = createLatestGate();
     const read = gate.next();
@@ -207,6 +218,9 @@ export function App() {
       case 'export-pilot-report':
         void exportPilotReport();
         return;
+      case 'check-updates':
+        menuCheck.check();
+        return;
       case 'open':
         openWorkspace(run.projectId, run.feature);
         return;
@@ -269,6 +283,14 @@ export function App() {
               onDismiss={() => setUsageSeen(seenAfterDismiss(usageWarnings, usageSeen))}
             />
           ) : null}
+          {updateBar !== null && updateSnapshot !== null ? (
+            <UpdateBar
+              view={updateBar}
+              notes={updateNotesOf(updateSnapshot.state) ?? ''}
+              onDismiss={() => setUpdateDismissed(updateBar.version)}
+            />
+          ) : null}
+          <StatusLine text={menuCheck.status} className="update-status" />
           <div className={page === 'workspace' ? 'app-page' : 'app-page app-page--hidden'}>
             <WorkspaceScreen
               onNavigate={setPage}

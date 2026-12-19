@@ -1,0 +1,33 @@
+/* The Updates section (p9-auto-update, AC7): a row of the version and the last check, and a row of the checkbox and Check now.
+   The checkbox's label is a real label around a real checkbox; every space is a token. */
+
+.updates__row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-12);
+}
+
+.updates__version {
+  font-size: var(--size-control);
+  color: var(--text-primary);
+}
+
+.updates__check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  font-size: var(--size-control);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.updates__check:has(input:disabled) {
+  cursor: default;
+  color: var(--text-muted);
+}
+
+.updates__check input:focus-visible {
+  outline: 2px solid var(--border-strong);
+  outline-offset: 2px;
+}

@@ -8,6 +8,7 @@ How a build becomes installers on GitHub (D74, `.github/workflows/release.yml`).
 - macOS: a disk image and a zip, for arm64 and x64.
 - Linux: an AppImage and a deb, x64.
 - `SHA256SUMS.txt`: one checksum line per installer.
+- The update files that installed apps read to check for a new version (D75): `latest.yml` (Windows), `latest-mac.yml` and the macOS zips, `latest-linux.yml`, and a `.blockmap` for each installer. They are on the release, but `SHA256SUMS.txt` does not list them: it lists installers only.
 - Release notes with a "Signing" section saying which builds are signed.
 
 GitHub turns the spaces in file names into dots when it stores them, so the files on the release are named like `SDD.Harness-0.1.0-x64.exe`. `SHA256SUMS.txt` lists those names.
@@ -23,8 +24,8 @@ GitHub turns the spaces in file names into dots when it stores them, so the file
    ```
 
 3. The Release workflow starts on the tag. It first checks that the tag is `v` plus the `package.json` version. A tag with a suffix, such as `v0.1.0-rc1`, stops the run before any build. Otherwise the three OS jobs build, and when all three succeed, the last job adds `SHA256SUMS.txt` to the draft and sets the signing lines in its notes.
-4. Open the draft under Releases on GitHub. Check that it has the five installer kinds, `SHA256SUMS.txt`, and the signing lines in its notes that match the secrets you expect.
-5. Publish the draft by hand. The workflow never publishes it.
+4. Open the draft under Releases on GitHub. Check that it has the five installer kinds, the update files (`latest*.yml` and the `.blockmap` files), `SHA256SUMS.txt`, and the signing lines in its notes that match the secrets you expect.
+5. Publish the draft by hand. The workflow never publishes it. An installed app sees only a published, non-prerelease release (D75): until you publish, no app is offered the new version, and publishing is the moment every installed app can see it.
 
 If a build fails, fix the cause and delete the tag and any draft it made (`git push --delete origin v0.1.0`, then delete the draft on GitHub), then push the tag again.
 
@@ -33,7 +34,7 @@ If a build fails, fix the cause and delete the tag and any draft it made (`git p
 A dry run builds all three OSes without making a release. It is the check to run before the first tag and after a change to the build.
 
 1. On GitHub, open Actions, then Release, then Run workflow. Choose the branch and leave `dry_run` on (the default).
-2. When the run finishes, download the artifacts: `installers-windows`, `installers-macos`, `installers-linux` (the installers), `signing-*` (each OS's signing state) and `release-dry-run` (`SHA256SUMS.txt` and the release notes).
+2. When the run finishes, download the artifacts: `installers-windows`, `installers-macos`, `installers-linux` (the installers and, for the update check, their `latest*.yml` and `.blockmap` files), `signing-*` (each OS's signing state) and `release-dry-run` (`SHA256SUMS.txt` and the release notes). The `SHA256SUMS.txt` in `release-dry-run` lists installers only.
 
 A dry run needs no tag.
 
@@ -76,4 +77,10 @@ A file that prints `FAILED`, or whose hash differs, was changed after the build:
 
 ## Auto-update
 
-Not part of this release. Row 7 of Phase 9 adds it. On macOS an unsigned app cannot be updated in place, so auto-update there needs the signing secrets first.
+An installed app checks the published releases of this repository at start (10 seconds after it opens), every 6 hours, and on demand from the Ctrl/Cmd+K menu (D75). It needs no token.
+
+- **Windows and the Linux AppImage** download the update in the background and offer "Restart to update". The update also installs on quit.
+- **Unsigned macOS and the deb** (and any other Linux install) say that a version is available and open its release page. They are not updated in place: an unsigned macOS app cannot be, and a deb would need a password prompt.
+- **Signed macOS** updates in place once the macOS signing secrets are set. The app reads its own signature when it starts, so no code change is needed; until then it says "available".
+
+What this means for a release: the draft is invisible to installed apps until you publish it, and the update files (`latest*.yml` and the `.blockmap` files) must be on the release for an app to find the update. The checks of the first real update, from one published release to the next, are in `docs/pilot-checklist.md`.

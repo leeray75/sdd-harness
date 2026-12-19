@@ -51,6 +51,7 @@ A starting point. Claude adjusts it in step 2 and you confirm.
 
 - [ ] F7 acceptance criteria pass
 - [ ] Pilot builds install on all three OSes, signed when the accounts exist (D74)
+- [ ] Installed builds learn of a newer published release: Windows and the AppImage update in place, unsigned macOS and a deb say a version is available and open its release page, the switch is on by default, and the pilot steps are in `docs/pilot-checklist.md` (D75)
 - [ ] The pilot can measure every metric in the PRD success table
 
 ## Instructions for Claude (follow these in order)

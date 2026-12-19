@@ -77,6 +77,7 @@ describe('the preload bridge', () => {
       'servers',
       'sessions',
       'tracker',
+      'update',
       'usage',
       'window',
     ]);
@@ -318,6 +319,39 @@ describe('the usage member (p9-usage-tracking, G7)', () => {
     await harness.usage.resetPrice('gpt-4o');
     expect(electron.invoke).toHaveBeenLastCalledWith('harness:usage-reset-price', {
       model: 'gpt-4o',
+    });
+  });
+});
+
+describe('the update member (p9-auto-update, D75)', () => {
+  beforeEach(async () => {
+    electron.invoke.mockReset();
+    electron.invoke.mockResolvedValue({ ok: true });
+    await import('../../src/preload/index');
+  });
+
+  it('names the five update channels and the push, and sends only the switch value with it', async () => {
+    expect(IPC_CHANNELS.updateState).toBe('harness:update-state');
+    expect(IPC_CHANNELS.updateCheck).toBe('harness:update-check');
+    expect(IPC_CHANNELS.updateRestart).toBe('harness:update-restart');
+    expect(IPC_CHANNELS.updateOpenRelease).toBe('harness:update-open-release');
+    expect(IPC_CHANNELS.updateSetAutoCheck).toBe('harness:update-set-auto-check');
+    expect(EVENT_CHANNELS.updateChanged).toBe('harness:update-changed');
+
+    const harness = electron.exposed.get('harness') as HarnessBridge;
+    expect(Object.keys(harness.update).sort()).toEqual([
+      'check',
+      'onChanged',
+      'openReleasePage',
+      'restart',
+      'setAutoCheck',
+      'state',
+    ]);
+    await harness.update.check();
+    expect(electron.invoke).toHaveBeenLastCalledWith('harness:update-check');
+    await harness.update.setAutoCheck(false);
+    expect(electron.invoke).toHaveBeenLastCalledWith('harness:update-set-auto-check', {
+      autoCheck: false,
     });
   });
 });

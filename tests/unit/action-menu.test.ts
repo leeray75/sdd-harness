@@ -67,8 +67,22 @@ describe('the entries and their order (G3, AC3)', () => {
       'Switch project',
       'Add project',
       'Export pilot report',
+      'Check for updates',
       'Open login',
       'Open billing',
+    ]);
+  });
+
+  it('gives Check for updates no shortcut and the check-updates run (p9-auto-update, AC7)', () => {
+    const entry = actionEntries(factsOf()).find((candidate) => candidate.id === 'check-updates');
+    expect(entry).toEqual({
+      id: 'check-updates',
+      label: 'Check for updates',
+      shortcut: null,
+      run: { kind: 'check-updates' },
+    });
+    expect(filterEntries(actionEntries(factsOf()), 'updates').map((e) => e.id)).toEqual([
+      'check-updates',
     ]);
   });
 

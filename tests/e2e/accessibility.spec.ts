@@ -736,6 +736,38 @@ test.describe('the accessibility pass (p9-accessibility)', () => {
     }
   });
 
+  test("the scan finds no violation on the update bar and What's new (AC8, p9-auto-update)", async () => {
+    // The fake updater's fixture (read only in an unpackaged run): a ready version with notes, and the automatic check off.
+    const { base, userData } = baseFolder('sdd-e2e-a11y-update-');
+    writeFileSync(
+      join(userData, 'update-fake.json'),
+      `${JSON.stringify({ scenario: 'ready', mode: 'in-place', version: '0.2.0', notes: 'Fixes & more' })}\n`,
+    );
+    writeFileSync(
+      join(userData, 'update-settings.json'),
+      `${JSON.stringify({ version: 1, autoCheck: false })}\n`,
+    );
+    const app = await launchWith(userData, {});
+    try {
+      const page = await openPage(app);
+      await page.keyboard.press(MENU_KEY);
+      await page
+        .getByRole('dialog', { name: 'Actions' })
+        .getByRole('option', { name: 'Check for updates', exact: true })
+        .click();
+      const bar = page.locator('.update-bar');
+      await expect(bar).toBeVisible();
+      await scan(page, 'Update bar');
+      await bar.getByRole('button', { name: "What's new", exact: true }).click();
+      await expect(page.getByRole('dialog', { name: "What's new in 0.2.0" })).toBeVisible();
+      await scan(page, "What's new dialog");
+      await page.keyboard.press('Escape');
+    } finally {
+      await app.close();
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
   test('the scan finds no violation on the action menu, open with the shortcut', async () => {
     const store = makeStore('projects');
     const app = await launchWith(store.userData, fakeModelEnv('http://127.0.0.1:9'));

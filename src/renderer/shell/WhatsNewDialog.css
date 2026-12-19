@@ -1,0 +1,27 @@
+/* What's new (p9-auto-update, AC6). The dialog is the shared dialog; only the notes' scroll area is here. Every colour and
+   space is a token. The notes are plain text with their line breaks kept, and the area scrolls when they are long. */
+
+.whats-new {
+  width: min(560px, 92vw);
+}
+
+.whats-new__notes {
+  max-height: 50vh;
+  overflow-y: auto;
+  padding: var(--space-12) var(--space-16);
+  border: 1px solid var(--border-field);
+  border-radius: var(--radius-control);
+}
+
+.whats-new__notes:focus-visible {
+  outline: 2px solid var(--border-strong);
+  outline-offset: 2px;
+}
+
+.whats-new__text {
+  margin: 0;
+  font-size: var(--size-body);
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

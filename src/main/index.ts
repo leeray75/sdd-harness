@@ -47,6 +47,12 @@ import { createUsagePageCalls, type UsagePageCalls } from './usage/page-calls';
 import { createPilotStore, PILOT_FILE_NAME, writeReportFile, type PilotStore } from './pilot/store';
 import { createPilotCalls, type PilotCalls } from './pilot/calls';
 import { pilotOsNameOf } from '../shared/pilot-metrics';
+import type { PlatformFacts, UpdateSnapshot } from '../shared/app-update';
+import { createUpdateSettingsStore, UPDATE_SETTINGS_FILE_NAME } from './update/settings';
+import { createUpdateService, type UpdateService, type UpdaterLike } from './update/updater';
+import { createUpdateCalls, type UpdateCalls } from './update/calls';
+import { createFakeUpdater, readFakeUpdateConfig } from './update/fake';
+import { appBundleOf, macSigned } from './update/signed';
 
 /** How often an idle app checks whether the local month has changed (p9 G4): within an hour, as the plan says. */
 const USAGE_MONTH_CHECK_MS = 60 * 60 * 1000;
@@ -695,6 +701,23 @@ function registerIpcHandlers(): void {
     usagePageCallsOrThrow().warnings(buildSender(event)),
   );
 
+  // The app updates (p9-auto-update, D75): each call checks the sender and the exact input in main.
+  ipcMain.handle(IPC_CHANNELS.updateState, (event: IpcMainInvokeEvent) =>
+    updateCallsOrThrow().state(buildSender(event)),
+  );
+  ipcMain.handle(IPC_CHANNELS.updateCheck, (event: IpcMainInvokeEvent) =>
+    updateCallsOrThrow().check(buildSender(event)),
+  );
+  ipcMain.handle(IPC_CHANNELS.updateRestart, (event: IpcMainInvokeEvent) =>
+    updateCallsOrThrow().restart(buildSender(event)),
+  );
+  ipcMain.handle(IPC_CHANNELS.updateOpenRelease, (event: IpcMainInvokeEvent, raw: unknown) =>
+    updateCallsOrThrow().openRelease(buildSender(event), raw),
+  );
+  ipcMain.handle(IPC_CHANNELS.updateSetAutoCheck, (event: IpcMainInvokeEvent, raw: unknown) =>
+    updateCallsOrThrow().setAutoCheck(buildSender(event), raw),
+  );
+
   // The documents pane (p6-documents-pane, D57). Each handler checks the sender and the exact request shape itself.
   ipcMain.handle(IPC_CHANNELS.featureDocs, (event: IpcMainInvokeEvent, raw: unknown) => {
     return featureDocsCallsOrThrow().read(
@@ -965,6 +988,72 @@ function pushPilotChanged(): void {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send(EVENT_CHANNELS.pilotChanged);
   }
+}
+
+/** The app updater's calls (p9-auto-update, D75), set up at start. Null until then. */
+let updateCalls: UpdateCalls | null = null;
+
+function updateCallsOrThrow(): UpdateCalls {
+  if (updateCalls === null) throw new Error('the projects are not set up yet');
+  return updateCalls;
+}
+
+/** Tells the window the update snapshot changed (AC5). */
+function pushUpdateChanged(snapshot: UpdateSnapshot): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(EVENT_CHANNELS.updateChanged, snapshot);
+  }
+}
+
+/**
+ * Sets up the app updater (p9-auto-update, D75) before the window opens. A packaged run gets the real updater (its
+ * facts: the platform, the AppImage variable, and on macOS the signing state). An unpackaged run gets the fake updater
+ * only when the test-data folder holds the e2e fixture (AC8); otherwise it has no updater and never checks. The switch
+ * is read from app data, and its timer starts only when the check is on.
+ */
+async function setUpUpdates(): Promise<void> {
+  const userData = app.getPath('userData');
+  const settings = createUpdateSettingsStore({
+    filePath: join(userData, UPDATE_SETTINGS_FILE_NAME),
+    logger: log,
+  });
+  await settings.load();
+  const fake = await readFakeUpdateConfig(userData, app.isPackaged);
+  let updater: UpdaterLike | null = null;
+  let facts: PlatformFacts = {
+    platform: process.platform,
+    appImage: Boolean(process.env['APPIMAGE']),
+    signed: null,
+  };
+  if (fake !== null) {
+    updater = createFakeUpdater(fake);
+    facts = {
+      platform: fake.mode === 'in-place' ? 'win32' : 'linux',
+      appImage: false,
+      signed: null,
+    };
+  } else if (app.isPackaged) {
+    const { electronUpdater } = await import('./update/real-updater');
+    updater = electronUpdater();
+    if (process.platform === 'darwin') {
+      facts = { ...facts, signed: await macSigned(appBundleOf(process.execPath)) };
+    }
+  }
+  const service: UpdateService = createUpdateService({
+    updater,
+    facts,
+    currentVersion: app.getVersion(),
+    settings,
+    openExternal: (url) => shell.openExternal(url),
+    now: () => Date.now(),
+    log,
+  });
+  updateCalls = createUpdateCalls({
+    isTrustedSender: senderOf,
+    service,
+    push: pushUpdateChanged,
+  });
+  service.start();
 }
 
 /** The save dialog of the pilot report (AC10). Opened only from the export call; a cancel or no window gives null. */
@@ -1734,6 +1823,7 @@ if (secretsCommand) {
 } else {
   void app.whenReady().then(async () => {
     await setUpProjects();
+    await setUpUpdates();
     registerIpcHandlers();
     mainWindow = createMainWindow();
     // Each agent tool call reads the open feature and its spec state from the dev project's

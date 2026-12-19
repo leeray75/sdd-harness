@@ -27,6 +27,7 @@ import {
 } from './usage-view';
 import { UsageDialogHost } from './UsageDialogs';
 import { PilotSection } from './PilotSection';
+import { UpdatesSection } from './UpdatesSection';
 import './UsagePage.css';
 
 /** A dash for a level that has none (a private server, or no budget), and for a price that is not known. */
@@ -466,6 +467,7 @@ export function UsagePage() {
         <UsageDialogHost dialog={state.dialog} onDone={closeDialog} />
       )}
       <PilotSection />
+      <UpdatesSection />
     </>
   );
 }
