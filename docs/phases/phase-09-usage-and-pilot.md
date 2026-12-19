@@ -26,6 +26,7 @@ Usage and cost tracking, budgets, the states not drawn, an accessibility pass, a
 - Every state in design-notes section 9
 - Accessibility pass against section 10
 - Signed builds and auto-update for the pilot; metrics needed for the success table
+- One model for both jobs (`p9-same-model-review`, row 8, D76): Test and assign offers the writer's model for Reviews code when no other tested model qualifies, a checkbox picks it over a different model, and a plain note says a different model gives a more independent review. The "Must differ from the writer" warning is gone.
 
 ## Out of scope
 

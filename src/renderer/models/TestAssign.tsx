@@ -4,6 +4,7 @@ import { Skeleton } from '../components/Skeleton';
 import type { JobId } from '../../shared/agent-protocol';
 import {
   JOB_TITLES,
+  SAME_MODEL_NOTE,
   type Assignments,
   type ModelProbeSummary,
   type ModelsSnapshot,
@@ -14,7 +15,8 @@ import {
   backupBlockedOf,
   cardLineOf,
   goodForOf,
-  suggestionsOf,
+  SAME_MODEL_TICK_TEXT,
+  testAssignPlanOf,
   type AssignAnswer,
   type JobSuggestion,
   type ListingAnswer,
@@ -110,6 +112,12 @@ export interface JobCardView {
   disabled: boolean;
   ticked: boolean;
   line: string;
+  /** Reviews code only: the "Use the same model as Writes code" checkbox is shown (D76). */
+  sameBox: boolean;
+  /** The checkbox's state. It has no effect while the checkbox is hidden. */
+  sameTicked: boolean;
+  /** The note when the card's model is the writer's model (D76), or null. */
+  note: string | null;
 }
 
 /** What the view draws. Every value is derived or fixed; the handlers are the only way back to the page. */
@@ -129,6 +137,7 @@ export interface TestAssignViewProps {
   onTest: () => void;
   onRetry: () => void;
   onJobTick: (job: JobId, value: boolean) => void;
+  onSameTick: (value: boolean) => void;
   onSave: () => void;
   onBack: () => void;
 }
@@ -210,9 +219,23 @@ function ResultRowView({ row }: { row: ResultRow }) {
   );
 }
 
-/** One job card: a checkbox with the job's title, and its line. A job with no suggestion is disabled with its reason. */
-function JobCard({ card, onTick }: { card: JobCardView; onTick: (value: boolean) => void }) {
+/**
+ * One job card: a checkbox with the job's title, and its line. A job with no suggestion is disabled with its reason. The
+ * Reviews code card also shows the same-model checkbox (D76) when it is offered, and the note when the model is the writer's.
+ */
+function JobCard({
+  card,
+  onTick,
+  onSameTick,
+}: {
+  card: JobCardView;
+  onTick: (value: boolean) => void;
+  onSameTick: (value: boolean) => void;
+}) {
   const lineId = useId();
+  const noteId = useId();
+  const sameId = useId();
+  const describedBy = card.note === null ? lineId : `${lineId} ${noteId}`;
   return (
     <div className={`test-assign__card${card.disabled ? ' test-assign__card--off' : ''}`}>
       <label className="test-assign__job">
@@ -220,7 +243,7 @@ function JobCard({ card, onTick }: { card: JobCardView; onTick: (value: boolean)
           type="checkbox"
           checked={card.ticked && !card.disabled}
           disabled={card.disabled}
-          aria-describedby={lineId}
+          aria-describedby={describedBy}
           onChange={(event) => onTick(event.target.checked)}
         />
         {card.title}
@@ -228,6 +251,22 @@ function JobCard({ card, onTick }: { card: JobCardView; onTick: (value: boolean)
       <span id={lineId} className="test-assign__line">
         {card.line}
       </span>
+      {card.sameBox ? (
+        <label className="test-assign__same" htmlFor={sameId}>
+          <input
+            id={sameId}
+            type="checkbox"
+            checked={card.sameTicked}
+            onChange={(event) => onSameTick(event.target.checked)}
+          />
+          {SAME_MODEL_TICK_TEXT}
+        </label>
+      ) : null}
+      {card.note === null ? null : (
+        <span id={noteId} className="test-assign__note">
+          {card.note}
+        </span>
+      )}
     </div>
   );
 }
@@ -376,6 +415,7 @@ export function TestAssignView(props: TestAssignViewProps) {
                 key={card.job}
                 card={card}
                 onTick={(value) => props.onJobTick(card.job, value)}
+                onSameTick={props.onSameTick}
               />
             ))}
           </div>
@@ -455,6 +495,8 @@ export function TestAssign({ provider, fromWizard, snapshot, onBack, onSaved }: 
     reviewer: false,
     reader: false,
   });
+  // "Use the same model as Writes code" (D76). Off by default; it has no effect while its checkbox is hidden.
+  const [sameTicked, setSameTicked] = useState(false);
   const [saving, setSaving] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
 
@@ -476,7 +518,9 @@ export function TestAssign({ provider, fromWizard, snapshot, onBack, onSaved }: 
   const running = current !== null || queued.length > 0;
   const providers: readonly SnapshotProvider[] = snapshot?.providers ?? [];
   const assignments = snapshot?.assignments ?? NO_ASSIGNMENTS;
-  const suggestions = suggestionsOf(tested, providers);
+  // The one rule of the Reviews code choice (D76): the card's lines and notes and Save and use all read this plan.
+  const plan = testAssignPlanOf(tested, providers, assignments, jobTicks.writer, sameTicked);
+  const suggestions = plan.suggestions;
   const rows = resultRowsOf(
     order,
     (model) => summaryOfProvider(tested, provider.id, model),
@@ -486,6 +530,7 @@ export function TestAssign({ provider, fromWizard, snapshot, onBack, onSaved }: 
   );
   const cards: JobCardView[] = CARD_ORDER.map((job) => {
     const suggestion: JobSuggestion = suggestions[job];
+    const reviewer = job === 'reviewer';
     return {
       job,
       title: JOB_TITLES[job],
@@ -498,6 +543,9 @@ export function TestAssign({ provider, fromWizard, snapshot, onBack, onSaved }: 
         provider.id,
         backupBlockedOf(job, assignments[job].model, tested),
       ),
+      sameBox: reviewer && plan.sameOffered,
+      sameTicked: reviewer && sameTicked,
+      note: reviewer && plan.note ? SAME_MODEL_NOTE : null,
     };
   });
 
@@ -572,6 +620,7 @@ export function TestAssign({ provider, fromWizard, snapshot, onBack, onSaved }: 
       onTest={() => void runTests()}
       onRetry={retry}
       onJobTick={(job, value) => setJobTicks((previous) => ({ ...previous, [job]: value }))}
+      onSameTick={setSameTicked}
       onSave={() => void saveAndUse()}
       onBack={onBack}
     />

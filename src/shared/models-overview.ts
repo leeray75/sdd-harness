@@ -132,9 +132,16 @@ export const READER_CONTEXT_FLOOR = 64000;
 export const JOB_NOTES: Readonly<Record<JobId, string>> = {
   planner: 'Needs long context and tools',
   writer: 'Needs tools to edit and run tests',
-  reviewer: 'Must differ from the writer',
+  reviewer: 'Needs tools to read code and run tests',
   reader: 'Reads files and tickets for the other jobs',
 };
+
+/**
+ * The plain note when the reviewer's model is the writer's model (D76). It is not a warning: nothing is blocked. Shown on
+ * the Test and assign step's Reviews code card and in Who does what. Shared by both screens, so the text is kept once.
+ */
+export const SAME_MODEL_NOTE =
+  'Same model as Writes code. A different model gives a more independent review.';
 
 /** The job names, in the Who does what table. */
 export const JOB_TITLES: Readonly<Record<JobId, string>> = {
@@ -273,16 +280,12 @@ export function warningOf(
   slot: JobSlot,
   snapshot: Pick<ModelsSnapshot, 'providers' | 'assignments'>,
 ): string | null {
-  const { providers, assignments } = snapshot;
+  const { providers } = snapshot;
   const { model, backup } = slot;
   if (model === null) return 'Choose a model';
   const removed = (ref: ModelRef | null) =>
     ref !== null && !providers.some((provider) => provider.id === ref.provider);
   if (removed(model) || removed(backup)) return 'Its provider was removed';
-  if (job === 'reviewer') {
-    const writer = assignments.writer.model;
-    if (writer !== null && sameRef(writer, model)) return 'Must differ from the writer';
-  }
   if (backup !== null && sameRef(backup, model)) return 'Backup is the same model';
   if (backup === null) return 'Choose a backup';
   if (job === 'reader') {
@@ -307,15 +310,19 @@ export interface WhoRow {
 
 /** The Who does what rows, one per job, in the design's order. */
 export function whoDoesWhat(snapshot: ModelsSnapshot): WhoRow[] {
+  const writer = snapshot.assignments.writer.model;
   return JOB_IDS.map((job) => {
     const slot = snapshot.assignments[job];
     const warning = warningOf(job, slot, snapshot);
+    // The reviewer on the writer's model gets the plain note after the warnings (D76); it is never a warning.
+    const sameAsWriter =
+      job === 'reviewer' && slot.model !== null && writer !== null && sameRef(writer, slot.model);
     return {
       job,
       title: JOB_TITLES[job],
       model: labelOf(slot.model, snapshot.providers),
       backup: labelOf(slot.backup, snapshot.providers),
-      note: warning ?? JOB_NOTES[job],
+      note: warning ?? (sameAsWriter ? SAME_MODEL_NOTE : JOB_NOTES[job]),
       warning: warning !== null,
     };
   });

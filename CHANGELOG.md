@@ -6,6 +6,12 @@ All notable changes to SDD Harness are recorded here. The format follows [Keep a
 
 ### Added
 
+- **One model for both jobs** (`p9-same-model-review`, row 8 of Phase 9, D76): one model can do both Writes code and Reviews code, also when it is the only tested model.
+  - Test and assign: the Reviews code card offers the writer's model when no other tested model passed Chat and Use tools; when another model qualifies, that one is still the first suggestion. A checkbox "Use the same model as Writes code" (off by default, shown only when it differs from the suggestion) picks the writer's model. Save and use saves what the card shows.
+  - A reviewer on the writer's model shows "Same model as Writes code. A different model gives a more independent review." as a plain note, on the card and in Who does what. It is not a warning and nothing is blocked. "Must differ from the writer" is gone, and the reviewer's usual note is "Needs tools to read code and run tests".
+  - The card's reason when no model qualifies is "No model here passed Use tools".
+  - A build with one model in both jobs runs two runners, each job with its own backup switch; a unit test proves it.
+
 - **App updates** (`p9-auto-update`, row 7 of Phase 9, D75): an installed app learns that a newer published version exists, and the Usage and budgets tab, the action menu and a bar above the pages show it.
   - A packaged app checks the public GitHub Releases of `leeray75/sdd-harness` 10 seconds after it opens, every 6 hours, and on demand from the Ctrl/Cmd+K menu's "Check for updates". No token is needed. Only a published, non-prerelease release is seen; a draft is never offered.
   - Windows NSIS and the Linux AppImage download the update in the background, and the bar offers "Restart to update"; the update also installs on quit. Unsigned macOS, a deb and any other Linux install say "Version `<v>` is available." and open its release page. A signed macOS build updates in place by itself.

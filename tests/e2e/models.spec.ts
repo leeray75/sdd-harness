@@ -618,7 +618,7 @@ test('the whole flow: add a server, test a model in step 3, use it for writing c
       mkdirSync(SHOTS, { recursive: true });
       await page.screenshot({ path: join(SHOTS, 'test-assign-step3-1440x900.png') });
 
-      // 3. Tick the Writes code job and press Save and use: the page returns to the overview.
+      // 3. Tick the Writes code job and the Reviews code job, and press Save and use: the page returns to the overview.
       const writes = page.getByRole('checkbox', { name: 'Writes code', exact: true });
       await expect(writes).toBeEnabled();
       // The card says the untested model stays out of the backup slot.
@@ -626,6 +626,13 @@ test('the whole flow: add a server, test a model in step 3, use it for writing c
         page.getByText(/replaces qwen3-coder-30b · gpu-box, which can't be the backup/),
       ).toBeVisible();
       await writes.check();
+      // The one tested model is also the writer's, so Reviews code offers it (D76) and the card shows the note.
+      const reviews = page.getByRole('checkbox', { name: 'Reviews code', exact: true });
+      await expect(reviews).toBeEnabled();
+      await reviews.check();
+      await expect(reviews).toHaveAccessibleDescription(
+        /Same model as Writes code\. A different model gives a more independent review\./,
+      );
       await page.getByRole('button', { name: 'Save and use', exact: true }).click();
       await expect(
         page.getByRole('heading', { name: 'Models and agents', level: 1, exact: true }),
@@ -637,9 +644,16 @@ test('the whole flow: add a server, test a model in step 3, use it for writing c
 
       // 4. Who does what: the writer uses the tested model, and the backup is the one it had (kept, not refused).
       const who = page.getByRole('table', { name: 'Who does what', exact: true });
-      const writerRow = who.getByRole('row', { name: /Writes code/ });
+      // The row names are anchored: the reviewer's note also says "Same model as Writes code".
+      const writerRow = who.getByRole('row', { name: /^Writes code/ });
       await expect(writerRow).toContainText(`${PROBE_MODEL} · vLLM`);
       await expect(writerRow).toContainText('claude-haiku-5-5');
+      // The reviewer uses the same tested model, and its row shows the plain note, not a warning (D76).
+      const reviewerRow = who.getByRole('row', { name: /^Reviews code/ });
+      await expect(reviewerRow).toContainText(`${PROBE_MODEL} · vLLM`);
+      await expect(reviewerRow).toContainText(
+        'Same model as Writes code. A different model gives a more independent review.',
+      );
     } finally {
       await app.close();
     }

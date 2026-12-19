@@ -66,6 +66,7 @@ function propsOf(overrides: Partial<TestAssignViewProps> = {}): TestAssignViewPr
     onTest: noop,
     onRetry: noop,
     onJobTick: noop,
+    onSameTick: noop,
     onSave: noop,
     onBack: noop,
     ...overrides,
@@ -83,6 +84,9 @@ function card(overrides: Partial<JobCardView> & Pick<JobCardView, 'job'>): JobCa
     disabled: false,
     ticked: false,
     line: 'x · no model is set for this job yet',
+    sameBox: false,
+    sameTicked: false,
+    note: null,
     ...overrides,
   };
 }
@@ -410,5 +414,60 @@ describe('the provider card opens step 3 (AC8)', () => {
     expect(html).toContain('Test models for gpu-box');
     expect(html).toContain('Test models for Anthropic');
     expect(html.match(/>Test models</g)).toHaveLength(2);
+  });
+});
+
+describe('the Reviews code card: the same-model checkbox and the note (D76, AC4, AC5)', () => {
+  const SAME_NOTE = 'Same model as Writes code. A different model gives a more independent review.';
+  const reviewer = (overrides: Partial<JobCardView> = {}) =>
+    card({
+      job: 'reviewer',
+      title: 'Reviews code',
+      line: 'probe-model · no model is set for this job yet',
+      ...overrides,
+    });
+
+  it('shows the checkbox, off, only when the card offers it, with its real label', () => {
+    const offered = markupOf({
+      anyTested: true,
+      cards: [reviewer({ sameBox: true })],
+    });
+    expect(offered).toContain('Use the same model as Writes code');
+    expect(offered).toContain('type="checkbox"');
+    const label = offered.indexOf('Use the same model as Writes code');
+    expect(offered.slice(label - 120, label)).not.toContain('checked=""');
+    const hidden = markupOf({ anyTested: true, cards: [reviewer({ sameBox: false })] });
+    expect(hidden).not.toContain('Use the same model as Writes code');
+  });
+
+  it('draws the checkbox ticked after it is ticked, and keeps it on the card', () => {
+    const html = markupOf({
+      anyTested: true,
+      cards: [reviewer({ sameBox: true, sameTicked: true, note: SAME_NOTE })],
+    });
+    expect(html).toContain('Use the same model as Writes code');
+    const sameBox = html.slice(html.indexOf('Use the same model as Writes code') - 200);
+    expect(sameBox).toContain('checked=""');
+  });
+
+  it('shows the note as plain text, not an alert, and makes it part of the Reviews code checkbox description', () => {
+    const html = markupOf({
+      anyTested: true,
+      cards: [reviewer({ note: SAME_NOTE })],
+    });
+    expect(html).toContain(SAME_NOTE.replace(/'/g, '&#x27;'));
+    expect(html).toContain('class="test-assign__note"');
+    expect(html).not.toContain('test-assign__alert');
+    const noteId = /<span id="([^"]+)" class="test-assign__note">/.exec(html)?.[1];
+    const lineId = /<span id="([^"]+)" class="test-assign__line">/.exec(html)?.[1];
+    expect(noteId).toBeDefined();
+    expect(lineId).toBeDefined();
+    expect(html).toContain(`aria-describedby="${lineId} ${noteId}"`);
+  });
+
+  it('shows no note and no checkbox for a card that has neither', () => {
+    const html = markupOf({ anyTested: true, cards: [reviewer()] });
+    expect(html).not.toContain('test-assign__note');
+    expect(html).not.toContain('Use the same model as Writes code');
   });
 });

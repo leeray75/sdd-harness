@@ -90,12 +90,15 @@ function build(options: {
   writerBackup: ScriptedTurn[] | null;
   reviewerMain: ScriptedTurn[];
   reviewerBackup?: ScriptedTurn[];
+  /** D76: the reviewer is routed to the writer's model and provider, each job keeps its own backup. */
+  sameModel?: boolean;
 }) {
   const writerMain = createScriptedProvider({ writer: options.writerMain });
   const writerBackup = createScriptedProvider({ writer: options.writerBackup ?? [] });
   const reviewerMain = createScriptedProvider({ reviewer: options.reviewerMain });
   const reviewerBackup = createScriptedProvider({ reviewer: options.reviewerBackup ?? [] });
   const records: ActivityRecord[] = [];
+  const runners: { model: string }[] = [];
   const health = createHealth();
   const log = { info: vi.fn(), error: vi.fn(), warn: vi.fn() };
   const resolve: BuildCallsDeps['resolve'] = async (_project, job): Promise<RouteResult> =>
@@ -103,8 +106,8 @@ function build(options: {
       ? {
           ok: true,
           provider: reviewerMain,
-          model: 'review-main',
-          providerId: 'prov-review',
+          model: options.sameModel === true ? 'write-main' : 'review-main',
+          providerId: options.sameModel === true ? 'prov-write' : 'prov-review',
           source: 'defaults',
           backup: {
             provider: reviewerBackup,
@@ -159,8 +162,9 @@ function build(options: {
     wait: async (ms) => {
       waits.push(ms);
     },
-    createRunner: async (runnerOptions) =>
-      createInProcessJobRunner({
+    createRunner: async (runnerOptions) => {
+      runners.push({ model: runnerOptions.model });
+      return createInProcessJobRunner({
         env: runnerOptions.env,
         root: runnerOptions.root,
         provider: runnerOptions.provider,
@@ -168,9 +172,10 @@ function build(options: {
         contextNow: () => ({ ...DEFAULT_POLICY_CONTEXT, feature: FEATURE, spec: 'approved' }),
         toolRunner: async () => ({ ok: true as const, output: 'ok' }),
         activity: runnerOptions.activity,
-      }),
+      });
+    },
   });
-  return { calls, records, health, log, waits, writerMain, writerBackup, reviewerMain };
+  return { calls, records, health, log, waits, runners, writerMain, writerBackup, reviewerMain };
 }
 
 async function finished(info: ReturnType<typeof vi.fn>): Promise<void> {
@@ -268,5 +273,45 @@ describe('a build whose writer switches to its backup (AC9)', () => {
     expect(
       h.records.some((record) => record.kind === 'app' && record.event.kind === 'model-switched'),
     ).toBe(false);
+  });
+});
+
+describe('a build with one model in both jobs (D76, AC8)', () => {
+  it('makes two runners, moves only the writer to its backup, and the ledger names the model for both jobs', async () => {
+    const h = build({
+      sameModel: true,
+      writerMain: [{ text: IMPL_OK }, { error: 'server' }, { error: 'server' }],
+      writerBackup: [{ text: ANALYSIS_1 }],
+      reviewerMain: [{ text: REVIEW_ISSUES_1 }, { text: REVIEW_PASS_2 }],
+    });
+    expect(await h.calls.start(TRUSTED, { project: PROJECT, feature: FEATURE })).toEqual({
+      ok: true,
+    });
+    await finished(h.log.info);
+    expect(h.log.info).toHaveBeenCalledWith('build: done');
+
+    // Two runners, one per job, each on the shared model.
+    expect(h.runners).toEqual([{ model: 'write-main' }, { model: 'write-main' }]);
+
+    // The writer switched to its own backup after two server errors; the reviewer's switch is its own and never moved.
+    expect(h.waits).toEqual([2000]);
+    expect(h.writerMain.requests).toHaveLength(3);
+    expect(h.writerBackup.requests).toHaveLength(1);
+    expect(h.reviewerMain.requests).toHaveLength(2);
+
+    // The activity log has one switch line, for the writer only.
+    const lines = h.records.flatMap((record) =>
+      record.kind === 'app' && record.event.kind === 'model-switched' ? [lineOf(record).text] : [],
+    );
+    expect(lines).toEqual([
+      'writer switched to the backup model write-bak: write-main had a server error',
+    ]);
+
+    // The ledger names the writer's backup in use, and the reviewer's shared model as it is.
+    const ledger = await ledgerOf();
+    expect(ledger.models).toEqual({
+      writer: 'write-bak (backup for write-main)',
+      reviewer: 'write-main',
+    });
   });
 });
